@@ -16,8 +16,8 @@ RUN dotnet publish backend/src/ProjectHub.Api/ProjectHub.Api.csproj -c Release -
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-RUN mkdir -p /app/App_Data/vault /app/App_Data/dpkeys \
-    && chown -R app:app /app/App_Data
+RUN mkdir -p /app/App_Data/vault /app/App_Data/dpkeys /app/.dpkeys \
+    && chown -R app:app /app/App_Data /app/.dpkeys
 
 COPY --from=build /app/publish .
 USER app
