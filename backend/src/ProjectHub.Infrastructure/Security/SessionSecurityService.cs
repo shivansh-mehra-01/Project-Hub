@@ -83,6 +83,7 @@ public class SessionSecurityService : ISessionSecurityService
                 u.IsActive,
                 u.IsDeleted,
                 u.IsActivated,
+                HasPassword = !string.IsNullOrWhiteSpace(u.PasswordHash),
                 u.SecurityStamp,
                 u.Role,
                 u.IsProjectCoordinator,
@@ -102,7 +103,7 @@ public class SessionSecurityService : ISessionSecurityService
             return (false, "User account not found.");
         }
 
-        if (user.IsDeleted || !user.IsActive || (!string.IsNullOrWhiteSpace(sid) && !user.IsActivated))
+        if (user.IsDeleted || !user.IsActive || (!string.IsNullOrWhiteSpace(sid) && !user.IsActivated && !user.HasPassword))
         {
             return (false, "User account is inactive or deleted.");
         }

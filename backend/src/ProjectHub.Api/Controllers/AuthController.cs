@@ -352,7 +352,8 @@ public class AuthController : ControllerBase
             .Include(u => u.Department)
             .FirstOrDefaultAsync(u => u.Id == existingRecord.UserId && !u.IsDeleted, cancellationToken);
 
-        if (user == null || !user.IsActive || !user.IsActivated ||
+        if (user == null || !user.IsActive ||
+            (!user.IsActivated && string.IsNullOrWhiteSpace(user.PasswordHash)) ||
             (user.Role != UserRole.SuperAdmin && user.College != null && !user.College.IsActive))
         {
             await _sessionSecurity.RevokeSessionAsync(session.Id, "UserInactiveOrSuspended", cancellationToken);
