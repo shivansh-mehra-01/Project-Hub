@@ -34,9 +34,17 @@ export default function LoginPage() {
   const router = useRouter();
   const { hydrateSessionUser } = useProjectHubStore();
 
-  // Mode: "login" | "otp"
-  const [viewMode, setViewMode] = useState<"login" | "otp">("login");
+  // Mode: "login" | "otp" | "force-password-change"
+  const [viewMode, setViewMode] = useState<"login" | "otp" | "force-password-change">("login");
   const [otpStep, setOtpStep] = useState<1 | 2>(1);
+
+  // First-Login Force Password Change State
+  const [pendingUser, setPendingUser] = useState<UserProfileDto | null>(null);
+  const [tempPassword, setTempPassword] = useState("");
+  const [firstNewPassword, setFirstNewPassword] = useState("");
+  const [firstConfirmPassword, setFirstConfirmPassword] = useState("");
+  const [isChangingFirstPassword, setIsChangingFirstPassword] = useState(false);
+  const [firstPasswordError, setFirstPasswordError] = useState("");
 
   // Standard Login State
   const [email, setEmail] = useState("");
@@ -201,6 +209,16 @@ export default function LoginPage() {
       });
 
       setAuthSession(null, auth.user);
+      if (auth.user.mustChangePassword) {
+        setPendingUser(auth.user);
+        setTempPassword(password);
+        setFirstNewPassword("");
+        setFirstConfirmPassword("");
+        setFirstPasswordError("");
+        setViewMode("force-password-change");
+        return;
+      }
+
       showToast(`Welcome back, ${auth.user.fullName}!`, "success");
       resetAuthFormState();
       navigateToWorkspace(auth.user);
@@ -212,6 +230,37 @@ export default function LoginPage() {
       }
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleFirstLoginPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (firstNewPassword.length < 8) {
+      setFirstPasswordError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (firstNewPassword !== firstConfirmPassword) {
+      setFirstPasswordError("Passwords do not match.");
+      return;
+    }
+    try {
+      setIsChangingFirstPassword(true);
+      setFirstPasswordError("");
+      await authApi.changePassword({
+        currentPassword: tempPassword,
+        newPassword: firstNewPassword,
+        confirmPassword: firstConfirmPassword,
+      });
+      showToast("Password updated! Welcome to Collabex.", "success");
+      if (pendingUser) {
+        const updatedUser = { ...pendingUser, mustChangePassword: false };
+        setAuthSession(null, updatedUser);
+        navigateToWorkspace(updatedUser);
+      }
+    } catch (err: any) {
+      setFirstPasswordError(err?.message || "Could not update password.");
+    } finally {
+      setIsChangingFirstPassword(false);
     }
   };
 
@@ -471,14 +520,8 @@ export default function LoginPage() {
                   )}
                 </button>
 
-                {/* Onboarding & Forgot Password Links */}
-                <div className="flex items-center justify-between pt-1 gap-2">
-                  <a
-                    href="/onboarding"
-                    className="text-sm font-medium text-slate-600 hover:text-[#047857] hover:underline min-h-[36px] flex items-center"
-                  >
-                    Activate via college roster
-                  </a>
+                {/* Forgot Password Link */}
+                <div className="flex items-center justify-end pt-1">
                   <button
                     type="button"
                     onClick={() => switchToOtp()}
@@ -487,9 +530,56 @@ export default function LoginPage() {
                     Forgot password?
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 text-center pt-1">
-                  First time? Use &apos;Forgot password&apos; to set your password.
+              </form>
+            </div>
+          )}
+
+          {/* VIEW 3: FIRST-LOGIN FORCE PASSWORD CHANGE */}
+          {viewMode === "force-password-change" && (
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 font-heading tracking-tight">
+                  Set New Password
+                </h2>
+                <p className="text-xs text-slate-500">
+                  For your security, please set a personal password before accessing your workspace.
                 </p>
+              </div>
+              <form onSubmit={handleFirstLoginPasswordChange} className="space-y-4">
+                {firstPasswordError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {firstPasswordError}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700">New Password</label>
+                  <input
+                    type="password"
+                    value={firstNewPassword}
+                    onChange={(e) => setFirstNewPassword(e.target.value)}
+                    placeholder="At least 8 characters (A-Z, a-z, 0-9, symbol)"
+                    className="w-full h-11 rounded-lg border border-slate-200 px-3 text-sm focus:border-[#047857] focus:outline-none"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700">Confirm Password</label>
+                  <input
+                    type="password"
+                    value={firstConfirmPassword}
+                    onChange={(e) => setFirstConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your new password"
+                    className="w-full h-11 rounded-lg border border-slate-200 px-3 text-sm focus:border-[#047857] focus:outline-none"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isChangingFirstPassword}
+                  className="w-full h-11 rounded-lg bg-[#047857] hover:bg-[#065f46] text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {isChangingFirstPassword ? "Updating..." : "Save Password & Continue →"}
+                </button>
               </form>
             </div>
           )}

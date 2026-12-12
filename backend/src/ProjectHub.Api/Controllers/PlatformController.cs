@@ -395,7 +395,8 @@ public class PlatformController : ControllerBase
             Email = principalEmail,
             EnrollmentOrEmployeeCode = $"EMP-{code}-001",
             Role = UserRole.CollegeAdmin,
-            PasswordHash = null,
+            PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+            PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
             IsActivated = false,
@@ -590,7 +591,8 @@ public class PlatformController : ControllerBase
         {
             existingUser.Role = UserRole.CollegeAdmin;
             existingUser.FullName = principalName;
-            existingUser.PasswordHash = null;
+            existingUser.PasswordHash = PasswordHelper.HashPassword("Welcome@123");
+            existingUser.PasswordChangedAtUtc = null;
             existingUser.IsActivated = false;
             existingUser.IsEmailVerified = false;
             existingUser.ActivationTokenHashed = activationTokenHash;
@@ -627,7 +629,8 @@ public class PlatformController : ControllerBase
             Email = principalEmail,
             EnrollmentOrEmployeeCode = $"EMP-{tenant.TenantCode}-001",
             Role = UserRole.CollegeAdmin,
-            PasswordHash = null,
+            PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+            PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
             IsActivated = false,

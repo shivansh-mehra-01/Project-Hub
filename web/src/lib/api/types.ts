@@ -73,6 +73,7 @@ export interface UserProfileDto {
   gitHubHandle?: string;
   jiraKey?: string;
   phoneNumber?: string | null;
+  mustChangePassword?: boolean;
 }
 
 export interface AuthResponse {

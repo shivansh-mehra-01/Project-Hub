@@ -184,7 +184,7 @@ public class AuthController : ControllerBase
 
         if (user == null || !user.IsActive ||
             (user.Role != UserRole.SuperAdmin && user.College != null && !user.College.IsActive) ||
-            !user.IsActivated || string.IsNullOrWhiteSpace(user.PasswordHash))
+            string.IsNullOrWhiteSpace(user.PasswordHash))
         {
             return Unauthorized(new { message = "Invalid email or password." });
         }
@@ -541,6 +541,10 @@ public class AuthController : ControllerBase
 
         _tenantContext.CollegeId = user.CollegeId;
         user.PasswordHash = PasswordHelper.HashPassword(request.NewPassword);
+        user.IsActivated = true;
+        user.IsEmailVerified = true;
+        user.ActivationTokenHashed = null;
+        user.ActivationTokenExpiresAtUtc = null;
         user.PasswordChangedAtUtc = DateTime.UtcNow;
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         user.UpdatedAtUtc = DateTime.UtcNow;
