@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using ProjectHub.Api.Authorization;
 using ProjectHub.Application.Common.Models;
+using ProjectHub.Application.Common.Validation;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
 using ProjectHub.Domain.Enums;
@@ -100,328 +102,6 @@ public class CoordinatorController : ControllerBase
         return (null, "No authorized department assignment found for this Project Coordinator.");
     }
 
-    [HttpPost("roster/student")]
-    [HttpPost("students")]
-    public async Task<ActionResult<SingleStudentProvisionedResponse>> AddSingleStudent([FromBody] AddSingleStudentRequest request)
-    {
-        var collegeId = _tenantContext.CollegeId!.Value;
-        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
-        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
-
-        if (string.IsNullOrWhiteSpace(request.FullName) ||
-            string.IsNullOrWhiteSpace(request.EnrollmentNumber) ||
-            string.IsNullOrWhiteSpace(request.Email))
-        {
-            return BadRequest(new { message = "Full name, enrollment number (USN), and institutional email are required." });
-        }
-
-        if (request.DepartmentId != Guid.Empty && coordDeptId.HasValue && request.DepartmentId != coordDeptId.Value && !_tenantContext.IsSuperAdmin)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Project Coordinators are strictly restricted to provisioning students within their appointed department." });
-        }
-
-        var effectiveDeptId = coordDeptId ?? request.DepartmentId;
-        if (effectiveDeptId == Guid.Empty)
-        {
-            return BadRequest(new { message = "Valid Department ID is required." });
-        }
-
-        var email = request.Email.Trim().ToLowerInvariant();
-        if (email.Any(char.IsWhiteSpace) ||
-            !System.Net.Mail.MailAddress.TryCreate(email, out var parsedMail) ||
-            !parsedMail.Host.Contains('.') ||
-            parsedMail.Host.EndsWith('.'))
-        {
-            return BadRequest(new { message = "A valid email address is required." });
-        }
-
-        var enrollmentNumber = request.EnrollmentNumber.Trim().ToUpperInvariant();
-
-        // 1. Reject duplicate EnrollmentNumber or Email within the same CollegeId with 409 Conflict
-        var isDuplicate = await _context.Users
-            .IgnoreQueryFilters()
-            .AnyAsync(u => u.CollegeId == collegeId &&
-                           (u.Email == email || u.EnrollmentOrEmployeeCode == enrollmentNumber) &&
-                           !u.IsDeleted);
-
-        if (isDuplicate)
-        {
-            return Conflict(new { message = "A student with this Email address or University Enrollment Number (USN) is already registered in this institution." });
-        }
-
-        // 3. Resolve Department & CourseProgram
-        var department = await _context.Departments
-            .Include(d => d.CourseProgram)
-            .FirstOrDefaultAsync(d => d.Id == effectiveDeptId && d.CollegeId == collegeId && !d.IsDeleted);
-
-        if (department == null)
-        {
-            return BadRequest(new { message = "Department not found in this institution." });
-        }
-
-        var courseProgramId = department.CourseProgramId ??
-            await _context.CoursePrograms
-                .Where(cp => cp.CollegeId == collegeId && !cp.IsDeleted)
-                .Select(cp => cp.Id)
-                .FirstOrDefaultAsync();
-
-        if (courseProgramId == Guid.Empty)
-        {
-            var defaultProgram = new CourseProgram
-            {
-                CollegeId = collegeId,
-                Name = "Bachelor of Technology",
-                Code = "BTECH",
-                TotalSemesters = 8,
-                Level = AcademicProgramLevel.UG,
-                IsActive = true
-            };
-            await _context.CoursePrograms.AddAsync(defaultProgram);
-            await _context.SaveChangesAsync();
-            courseProgramId = defaultProgram.Id;
-        }
-
-        // 4. Resolve Active Academic Session and SemesterTerm
-        var activeSession = await _context.AcademicSessions
-            .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.IsActive && !s.IsDeleted);
-        var sessionId = activeSession?.Id;
-
-        var semNumber = request.SemesterNumber is >= 1 and <= 12 ? request.SemesterNumber : 6;
-
-        var semesterTerm = await _context.SemesterTerms.FirstOrDefaultAsync(t =>
-            t.CollegeId == collegeId &&
-            t.DepartmentId == effectiveDeptId &&
-            (!sessionId.HasValue || t.AcademicSessionId == sessionId.Value) &&
-            t.SemesterNumber == semNumber &&
-            !t.IsDeleted);
-
-        if (semesterTerm == null)
-        {
-            semesterTerm = new SemesterTerm
-            {
-                CollegeId = collegeId,
-                DepartmentId = effectiveDeptId,
-                AcademicSessionId = sessionId,
-                SemesterNumber = semNumber,
-                SemesterName = $"Semester {semNumber}",
-                Parity = (semNumber % 2 == 1) ? SemesterParity.Odd : SemesterParity.Even,
-                IsActive = true
-            };
-            await _context.SemesterTerms.AddAsync(semesterTerm);
-            await _context.SaveChangesAsync();
-        }
-
-        // 5. Create Pre-activated Student UserAccount (no default password; activation via email/OTP)
-        var rawActivationToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
-            .Replace("+", "-").Replace("/", "_").TrimEnd('=');
-        var activationTokenHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawActivationToken)));
-
-        var newUser = new UserAccount
-        {
-            CollegeId = collegeId,
-            DepartmentId = effectiveDeptId,
-            FullName = request.FullName.Trim(),
-            Email = email,
-            EnrollmentOrEmployeeCode = enrollmentNumber,
-            Role = UserRole.Student,
-            PasswordHash = null,
-            IsActivated = false,
-            IsActive = true,
-            ActivationTokenHashed = activationTokenHash,
-            ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24)
-        };
-
-        await _context.Users.AddAsync(newUser);
-        _emailOutbox.QueueAccountActivation(newUser.Email, newUser.FullName, rawActivationToken, newUser.ActivationTokenExpiresAtUtc ?? DateTime.UtcNow.AddHours(24), collegeId);
-        await _context.SaveChangesAsync();
-
-        // 6. Create StudentAcademicEnrollment Record
-        var admissionBatch = string.IsNullOrWhiteSpace(request.AdmissionBatch) ? "2023-2027" : request.AdmissionBatch.Trim();
-
-        var enrollment = new StudentAcademicEnrollment
-        {
-            CollegeId = collegeId,
-            StudentUserId = newUser.Id,
-            CourseProgramId = courseProgramId,
-            DepartmentId = effectiveDeptId,
-            CurrentSemesterTermId = semesterTerm.Id,
-            AdmissionBatch = admissionBatch,
-            AcademicStatus = AcademicStatus.Active
-        };
-
-        await _context.StudentAcademicEnrollments.AddAsync(enrollment);
-
-        _logger.LogInformation("[STUDENT ONBOARDING] Dispatched activation link for newly provisioned student {Email} ({Usn}).",
-            newUser.Email, newUser.EnrollmentOrEmployeeCode);
-
-        // 8. Record ExceptionAuditLog
-        var defaultTeam = await _context.ProjectTeams.FirstOrDefaultAsync(t => t.CollegeId == collegeId && t.DepartmentId == effectiveDeptId && !t.IsDeleted);
-        var requesterId = _tenantContext.UserId ?? newUser.Id;
-
-        var auditLog = new ExceptionAuditLog
-        {
-            CollegeId = collegeId,
-            DepartmentId = effectiveDeptId,
-            ProjectTeamId = defaultTeam?.Id,
-            ActionType = ExceptionActionType.SingleStudentProvisioned,
-            TargetUserId = newUser.Id,
-            Reason = $"Single student onboarded and provisioned by Coordinator ({requesterId}) with 24-hr OTP dispatch.",
-            PreviousValueJson = "{}",
-            NewValueJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                studentUserId = newUser.Id,
-                fullName = newUser.FullName,
-                enrollmentNumber = newUser.EnrollmentOrEmployeeCode,
-                email = newUser.Email,
-                semesterNumber = semNumber,
-                admissionBatch = admissionBatch
-            }),
-            RequestedByUserId = requesterId,
-            ApprovedByUserId = requesterId,
-            ApprovedAtUtc = DateTime.UtcNow
-        };
-
-        await _context.ExceptionAuditLogs.AddAsync(auditLog);
-        await _context.SaveChangesAsync();
-
-        string? devOtp = null;
-
-        return StatusCode(StatusCodes.Status201Created, new SingleStudentProvisionedResponse
-        {
-            StudentUserId = newUser.Id,
-            FullName = newUser.FullName,
-            EnrollmentNumber = newUser.EnrollmentOrEmployeeCode,
-            Email = newUser.Email,
-            Message = "Student account provisioned successfully. An activation link has been dispatched to their institutional email.",
-            DevOtp = devOtp
-        });
-    }
-
-    [HttpPost("roster/import")]
-    [HttpPost("import-roster")]
-    public async Task<ActionResult<RosterImportResultDto>> ImportRoster([FromBody] RosterImportRequest request)
-    {
-        var collegeId = _tenantContext.CollegeId!.Value;
-        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
-        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
-
-        if (request.DepartmentId != Guid.Empty && coordDeptId.HasValue && request.DepartmentId != coordDeptId.Value && !_tenantContext.IsSuperAdmin)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Project Coordinators are strictly restricted to importing rosters into their appointed department." });
-        }
-
-        var targetDeptId = coordDeptId ?? request.DepartmentId;
-        if (targetDeptId == Guid.Empty)
-        {
-            return BadRequest(new { message = "Valid Department ID is required." });
-        }
-
-        var department = await _context.Departments
-            .FirstOrDefaultAsync(d => d.Id == targetDeptId && d.CollegeId == collegeId && !d.IsDeleted);
-
-        if (department == null)
-        {
-            return BadRequest(new { message = "Department not found in this institution." });
-        }
-
-        var inserted = 0;
-        var updated = 0;
-        var warnings = new List<string>();
-        var activationDispatches = new List<(string Email, string FullName, string RawToken)>();
-
-        foreach (var row in request.Rows)
-        {
-            if (string.IsNullOrWhiteSpace(row.Email) || string.IsNullOrWhiteSpace(row.EnrollmentOrEmployeeCode))
-            {
-                warnings.Add($"Skipping invalid row with missing Email or Code: {row.FullName}");
-                continue;
-            }
-
-            var email = row.Email.Trim().ToLowerInvariant();
-            var code = row.EnrollmentOrEmployeeCode.Trim().ToUpperInvariant();
-
-            // Role Security Rule: Roster import can only provision or update Student accounts.
-            if (row.Role != UserRole.Student && (int)row.Role != 0)
-            {
-                warnings.Add($"Row '{row.FullName}' ({email}): Role override to '{row.Role}' rejected. Coordinator roster import only provisions Student accounts.");
-            }
-
-            var existing = await _context.Users
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync(u => (u.Email == email || u.EnrollmentOrEmployeeCode == code) &&
-                                          u.CollegeId == collegeId &&
-                                          !u.IsDeleted);
-
-            if (existing != null)
-            {
-                // CRITICAL PRIVILEGE PROTECTION:
-                // An existing non-student account (HOD, CollegeAdmin, SuperAdmin, Faculty) MUST NEVER be modified by roster import!
-                if (existing.Role != UserRole.Student)
-                {
-                    warnings.Add($"Skipping existing account '{existing.Email}' (Role: {existing.Role}). Coordinator roster import is strictly prohibited from modifying institutional staff or administrator accounts.");
-                    continue;
-                }
-
-                // Department boundary protection:
-                if (existing.DepartmentId.HasValue && existing.DepartmentId.Value != targetDeptId && !_tenantContext.IsSuperAdmin)
-                {
-                    warnings.Add($"Skipping existing student '{existing.Email}': Student is currently registered in another department.");
-                    continue;
-                }
-
-                // Update permitted student profile attributes only (NEVER touch Role, PasswordHash, DelegatedResponsibility, or IsProjectCoordinator)
-                existing.FullName = row.FullName.Trim();
-                existing.EnrollmentOrEmployeeCode = code;
-                existing.DepartmentId = targetDeptId;
-                existing.SkillsCsv = row.SkillsCsv;
-                existing.GitHubHandle = row.GitHubHandle;
-                updated++;
-            }
-            else
-            {
-                var rawActivationToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
-                    .Replace("+", "-").Replace("/", "_").TrimEnd('=');
-                var activationTokenHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawActivationToken)));
-
-                var newUser = new UserAccount
-                {
-                    CollegeId = collegeId,
-                    DepartmentId = targetDeptId,
-                    FullName = row.FullName.Trim(),
-                    Email = email,
-                    EnrollmentOrEmployeeCode = code,
-                    Role = UserRole.Student, // STRICT: ALWAYS UserRole.Student
-                    PasswordHash = null,
-                    IsActivated = false,
-                    IsActive = true,
-                    ActivationTokenHashed = activationTokenHash,
-                    ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
-                    SkillsCsv = row.SkillsCsv,
-                    GitHubHandle = row.GitHubHandle
-                };
-                await _context.Users.AddAsync(newUser);
-                activationDispatches.Add((newUser.Email, newUser.FullName, rawActivationToken));
-                inserted++;
-            }
-        }
-
-        var expiresAtUtc = DateTime.UtcNow.AddHours(24);
-        foreach (var dispatch in activationDispatches)
-        {
-            _emailOutbox.QueueAccountActivation(dispatch.Email, dispatch.FullName, dispatch.RawToken, expiresAtUtc, collegeId);
-        }
-
-        await _context.SaveChangesAsync();
-
-        return Ok(new RosterImportResultDto
-        {
-            TotalProcessed = request.Rows.Count,
-            InsertedCount = inserted,
-            UpdatedCount = updated,
-            Warnings = warnings
-        });
-    }
-
     [HttpGet("teams")]
     public async Task<ActionResult<List<ProjectProposalDto>>> GetTeams([FromQuery] Guid? trackId)
     {
@@ -431,7 +111,10 @@ public class CoordinatorController : ControllerBase
 
         var query = _context.ProjectTeams
             .Include(t => t.GuideUser)
+            .Include(t => t.PreferredGuideUser)
+            .Include(t => t.AcademicTrack)
             .Include(t => t.Members)
+                .ThenInclude(m => m.User)
             .Where(t => t.CollegeId == collegeId && !t.IsDeleted);
 
         if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue)
@@ -456,7 +139,24 @@ public class CoordinatorController : ControllerBase
                 GuideName = t.GuideUser != null ? t.GuideUser.FullName : null,
                 MemberCount = t.Members.Count(m => !m.IsDeleted),
                 SimilarityScorePct = t.SimilarityScorePct,
-                SimilarProjectCode = t.SimilarProjectCode
+                SimilarProjectCode = t.SimilarProjectCode,
+                TrackName = t.AcademicTrack != null ? t.AcademicTrack.Name : null,
+                PreferredGuideUserId = t.PreferredGuideUserId,
+                PreferredGuideName = t.PreferredGuideUser != null ? t.PreferredGuideUser.FullName : null,
+                GuidePreferenceStatus = t.GuidePreferenceStatus.ToString(),
+                Members = t.Members
+                    .Where(m => !m.IsDeleted && m.User != null)
+                    .OrderByDescending(m => m.IsTeamLead)
+                    .ThenBy(m => m.User!.FullName)
+                    .Select(m => new HodProjectMemberDto
+                    {
+                        UserId = m.UserId,
+                        FullName = m.User!.FullName,
+                        EnrollmentNumber = m.User.EnrollmentOrEmployeeCode,
+                        IsTeamLead = m.IsTeamLead,
+                        ModuleResponsibility = m.ModuleResponsibility
+                    })
+                    .ToList()
             })
             .ToListAsync();
 
@@ -506,106 +206,110 @@ public class CoordinatorController : ControllerBase
             return BadRequest(new { message = "Selected user is not an eligible faculty mentor." });
         }
 
-        // Phase 5.2 Concurrency Hardening: Wrap allocation in explicit transaction and acquire pessimistic row lock
-        await using var tx = await _context.Database.BeginTransactionAsync();
-
-        if (_context.Database.IsNpgsql())
+        // Phase 5.2 Concurrency Hardening: Wrap allocation in execution strategy + explicit transaction and acquire pessimistic row lock
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
         {
-            await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT \"Id\" FROM \"UserAccounts\" WHERE \"Id\" = {request.GuideUserId} FOR UPDATE;");
-        }
+            await using var tx = await _context.Database.BeginTransactionAsync();
 
-        var team = await _context.ProjectTeams
-            .Include(t => t.GuideUser)
-            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
-
-        if (team == null) return NotFound(new { message = "Team not found." });
-
-        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && team.DepartmentId != coordDeptId.Value)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Coordinators can only assign guides to teams within their appointed department." });
-        }
-
-        var guide = await _context.Users
-            .FirstOrDefaultAsync(u => u.Id == request.GuideUserId && u.CollegeId == collegeId && !u.IsDeleted);
-
-        if (guide == null || (guide.Role != UserRole.Faculty && guide.Role != UserRole.HOD))
-        {
-            return BadRequest(new { message = "Selected user is not an eligible faculty mentor." });
-        }
-
-        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && guide.DepartmentId != coordDeptId.Value)
-        {
-            return BadRequest(new { message = "Selected faculty mentor belongs to another department." });
-        }
-
-        var currentLoad = await _context.ProjectTeams
-            .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Id != team.Id);
-
-        if (currentLoad >= guide.MaxMentorTeams)
-        {
-            return BadRequest(new { message = $"Faculty member '{guide.FullName}' has reached their maximum mentorship capacity of {guide.MaxMentorTeams} teams." });
-        }
-
-        if (request.Reason != null && request.Reason.Trim().Length > 500)
-        {
-            return BadRequest(new { message = "Allocation reason cannot exceed 500 characters." });
-        }
-
-        var previousGuideId = team.GuideUserId;
-        var previousGuideName = team.GuideUser?.FullName;
-        var reason = !string.IsNullOrWhiteSpace(request.Reason)
-            ? request.Reason.Trim()
-            : (previousGuideId.HasValue ? "Guide reassigned by Coordinator" : "Guide allocated by Coordinator");
-
-        team.GuideUserId = guide.Id;
-        team.GuidePreferenceStatus = GuidePreferenceStatus.Allocated;
-        team.GuideAllocatedAtUtc = DateTime.UtcNow;
-        team.GuideAllocatedByUserId = _tenantContext.UserId;
-        team.GuideAllocationRemarks = reason;
-        if (team.Status == ProjectStatus.Draft)
-        {
-            team.Status = ProjectStatus.PendingGuide;
-        }
-
-        var excLog = new ExceptionAuditLog
-        {
-            CollegeId = collegeId,
-            DepartmentId = team.DepartmentId,
-            ProjectTeamId = team.Id,
-            ActionType = ExceptionActionType.ReassignGuide,
-            TargetUserId = guide.Id,
-            Reason = reason,
-            PreviousValueJson = System.Text.Json.JsonSerializer.Serialize(new { guideUserId = previousGuideId, guideName = previousGuideName }),
-            NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { guideUserId = guide.Id, guideName = guide.FullName }),
-            RequestedByUserId = _tenantContext.UserId ?? guide.Id,
-            ApprovedByUserId = _tenantContext.UserId ?? guide.Id,
-            ApprovedAtUtc = DateTime.UtcNow
-        };
-        await _context.ExceptionAuditLogs.AddAsync(excLog);
-
-        var audit = new PlatformAuditLog
-        {
-            ActorUserId = _tenantContext.UserId,
-            Action = previousGuideId.HasValue ? "COORDINATOR_GUIDE_REASSIGNED" : "COORDINATOR_GUIDE_ALLOCATED",
-            TargetTenantId = collegeId,
-            TargetEntity = "ProjectTeam",
-            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            if (_context.Database.IsNpgsql())
             {
-                teamId = team.Id,
-                teamCode = team.TeamCode,
-                previousGuideId,
-                newGuideId = guide.Id,
-                reason
-            }),
-            OccurredAtUtc = DateTime.UtcNow
-        };
-        await _context.PlatformAuditLogs.AddAsync(audit);
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT \"Id\" FROM \"UserAccounts\" WHERE \"Id\" = {request.GuideUserId} FOR UPDATE;");
+            }
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            var team = await _context.ProjectTeams
+                .Include(t => t.GuideUser)
+                .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
 
-        return Ok(new { success = true, teamId = team.Id, guideId = guide.Id, guideName = guide.FullName });
+            if (team == null) return NotFound(new { message = "Team not found." });
+
+            if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && team.DepartmentId != coordDeptId.Value)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Coordinators can only assign guides to teams within their appointed department." });
+            }
+
+            var guide = await _context.Users
+                .FirstOrDefaultAsync(u => u.Id == request.GuideUserId && u.CollegeId == collegeId && !u.IsDeleted);
+
+            if (guide == null || (guide.Role != UserRole.Faculty && guide.Role != UserRole.HOD))
+            {
+                return BadRequest(new { message = "Selected user is not an eligible faculty mentor." });
+            }
+
+            if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && guide.DepartmentId != coordDeptId.Value)
+            {
+                return BadRequest(new { message = "Selected faculty mentor belongs to another department." });
+            }
+
+            var currentLoad = await _context.ProjectTeams
+                .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Id != team.Id);
+
+            if (currentLoad >= guide.MaxMentorTeams)
+            {
+                return BadRequest(new { message = $"Faculty member '{guide.FullName}' has reached their maximum mentorship capacity of {guide.MaxMentorTeams} teams." });
+            }
+
+            if (request.Reason != null && request.Reason.Trim().Length > 500)
+            {
+                return BadRequest(new { message = "Allocation reason cannot exceed 500 characters." });
+            }
+
+            var previousGuideId = team.GuideUserId;
+            var previousGuideName = team.GuideUser?.FullName;
+            var reason = !string.IsNullOrWhiteSpace(request.Reason)
+                ? request.Reason.Trim()
+                : (previousGuideId.HasValue ? "Guide reassigned by Coordinator" : "Guide allocated by Coordinator");
+
+            team.GuideUserId = guide.Id;
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Allocated;
+            team.GuideAllocatedAtUtc = DateTime.UtcNow;
+            team.GuideAllocatedByUserId = _tenantContext.UserId;
+            team.GuideAllocationRemarks = reason;
+            if (team.Status == ProjectStatus.Draft)
+            {
+                team.Status = ProjectStatus.PendingGuide;
+            }
+
+            var excLog = new ExceptionAuditLog
+            {
+                CollegeId = collegeId,
+                DepartmentId = team.DepartmentId,
+                ProjectTeamId = team.Id,
+                ActionType = ExceptionActionType.ReassignGuide,
+                TargetUserId = guide.Id,
+                Reason = reason,
+                PreviousValueJson = System.Text.Json.JsonSerializer.Serialize(new { guideUserId = previousGuideId, guideName = previousGuideName }),
+                NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { guideUserId = guide.Id, guideName = guide.FullName }),
+                RequestedByUserId = _tenantContext.UserId ?? guide.Id,
+                ApprovedByUserId = _tenantContext.UserId ?? guide.Id,
+                ApprovedAtUtc = DateTime.UtcNow
+            };
+            await _context.ExceptionAuditLogs.AddAsync(excLog);
+
+            var audit = new PlatformAuditLog
+            {
+                ActorUserId = _tenantContext.UserId,
+                Action = previousGuideId.HasValue ? "COORDINATOR_GUIDE_REASSIGNED" : "COORDINATOR_GUIDE_ALLOCATED",
+                TargetTenantId = collegeId,
+                TargetEntity = "ProjectTeam",
+                MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    teamId = team.Id,
+                    teamCode = team.TeamCode,
+                    previousGuideId,
+                    newGuideId = guide.Id,
+                    reason
+                }),
+                OccurredAtUtc = DateTime.UtcNow
+            };
+            await _context.PlatformAuditLogs.AddAsync(audit);
+
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            return Ok(new { success = true, teamId = team.Id, guideId = guide.Id, guideName = guide.FullName });
+        });
     }
 
     [HttpPost("teams/{teamId}/reject-guide-request")]
@@ -1015,5 +719,663 @@ public class CoordinatorController : ControllerBase
 
         var csvBytes = System.Text.Encoding.UTF8.GetBytes(csv.ToString());
         return File(csvBytes, "text/csv", $"RGPV_Project_Marks_{deptCode}.csv");
+    }
+
+    [HttpGet("project-ideas")]
+    public async Task<ActionResult<List<ProjectIdeaItemDto>>> GetProjectIdeas([FromQuery] Guid? trackId)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        var query = _context.ProjectIdeas
+            .Include(i => i.AcademicTrack)
+            .Include(i => i.SubmittedByUser)
+            .Include(i => i.ReviewedByUser)
+            .Where(i => i.CollegeId == collegeId && !i.IsDeleted);
+
+        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue)
+        {
+            query = query.Where(i => i.DepartmentId == coordDeptId.Value);
+        }
+        if (trackId.HasValue && trackId.Value != Guid.Empty)
+        {
+            query = query.Where(i => i.AcademicTrackId == trackId.Value);
+        }
+
+        var ideaEntities = await query
+            .OrderBy(i => i.Status == ProjectIdeaStatus.PendingApproval ? 0 : 1)
+            .ThenByDescending(i => i.CreatedAtUtc)
+            .ToListAsync();
+
+        var ideas = ideaEntities.Select(i => new ProjectIdeaItemDto
+        {
+            Id = i.Id,
+            AcademicTrackId = i.AcademicTrackId,
+            TrackName = i.AcademicTrack != null ? i.AcademicTrack.Name : string.Empty,
+            Title = i.Title,
+            ProblemStatement = i.ProblemStatement,
+            ProposedSolution = i.ProposedSolution,
+            Abstract = i.Abstract,
+            DomainTag = i.DomainTag,
+            SdgCode = i.SdgCode,
+            SecondarySdgCodes = ProjectIdeaCatalog.ParseSdgCsv(i.SecondarySdgCodesCsv),
+            Source = i.Source,
+            Status = i.Status,
+            SubmittedByUserId = i.SubmittedByUserId,
+            SubmittedByName = i.SubmittedByUser != null ? i.SubmittedByUser.FullName : string.Empty,
+            ReviewedByName = i.ReviewedByUser != null ? i.ReviewedByUser.FullName : null,
+            ReviewedAtUtc = i.ReviewedAtUtc,
+            ReviewRemarks = i.ReviewRemarks,
+            ClaimedByTeamId = i.ClaimedByTeamId,
+            CreatedAtUtc = i.CreatedAtUtc
+        }).ToList();
+
+        return Ok(ideas);
+    }
+
+    [HttpPost("project-ideas")]
+    public async Task<ActionResult<ProjectIdeaItemDto>> AddExistingProjectIdea([FromBody] SubmitProjectIdeaRequest request)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        if (!coordDeptId.HasValue)
+        {
+            return BadRequest(new { message = "Coordinator must belong to a department to add approved project ideas." });
+        }
+
+        var track = await ResolveIdeaTrackAsync(collegeId, coordDeptId.Value, request.AcademicTrackId);
+        if (track == null)
+        {
+            return BadRequest(new { message = "No active project window found in your department." });
+        }
+
+        var existingTitles = await GetExistingIdeaTitlesAsync(collegeId, coordDeptId.Value, track.Id);
+        var batchTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (idea, errors) = ValidateAndBuildExistingIdea(request, collegeId, coordDeptId.Value, track.Id, callerId, existingTitles, batchTitles);
+        if (idea == null || errors.Count > 0)
+        {
+            return BadRequest(new { message = errors.FirstOrDefault() ?? "Invalid project idea.", errors });
+        }
+
+        var caller = await _context.Users.FirstOrDefaultAsync(u => u.Id == callerId && !u.IsDeleted);
+        await _context.ProjectIdeas.AddAsync(idea);
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = callerId,
+            ActorEmail = caller?.Email ?? string.Empty,
+            Action = "COORDINATOR_EXISTING_IDEA_ADDED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectIdea",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new { ideaId = idea.Id, title = idea.Title, trackId = track.Id }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+
+        return Ok(MapCoordinatorIdeaDto(idea, track.Name, caller?.FullName ?? "Coordinator"));
+    }
+
+    [HttpGet("project-ideas/template")]
+    public IActionResult DownloadProjectIdeasTemplate()
+    {
+        using var workbook = new XLWorkbook();
+        var ws = workbook.Worksheets.Add("Project Ideas");
+
+        var headers = new[] { "Project Title", "Problem Statement", "Proposed Solution", "Domain", "SDG Goals (Optional)" };
+        for (int col = 1; col <= headers.Length; col++)
+        {
+            var cell = ws.Cell(1, col);
+            cell.Value = headers[col - 1];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+        }
+
+        // Sample row so coordinators can see expected format immediately
+        ws.Cell(2, 1).Value = "Smart Campus Energy Monitor";
+        ws.Cell(2, 2).Value = "Campus buildings consume excess electricity due to unmonitored HVAC and lighting schedules.";
+        ws.Cell(2, 3).Value = "Deploy IoT power sensors with a real-time dashboard and automated threshold alerts.";
+        ws.Cell(2, 4).Value = "IoT";
+        ws.Cell(2, 5).Value = "7, 11";
+
+        ws.Columns().AdjustToContents();
+
+        // Reference sheet listing predefined Domains and UN SDG numbers for easy lookup
+        var refWs = workbook.Worksheets.Add("Allowed Domains & SDGs");
+        refWs.Cell(1, 1).Value = "Predefined Domains (Required)";
+        refWs.Cell(1, 2).Value = "SDG Number";
+        refWs.Cell(1, 3).Value = "UN SDG Name (Optional — enter numbers like 4, 9, 11)";
+        for (int c = 1; c <= 3; c++)
+        {
+            refWs.Cell(1, c).Style.Font.Bold = true;
+            refWs.Cell(1, c).Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+        }
+        for (int i = 0; i < ProjectIdeaCatalog.PredefinedDomains.Count; i++)
+        {
+            refWs.Cell(i + 2, 1).Value = ProjectIdeaCatalog.PredefinedDomains[i];
+        }
+        for (int i = 0; i < ProjectIdeaCatalog.OfficialSdgs.Count; i++)
+        {
+            var sdg = ProjectIdeaCatalog.OfficialSdgs[i];
+            refWs.Cell(i + 2, 2).Value = sdg.Number;
+            refWs.Cell(i + 2, 3).Value = sdg.DisplayLabel;
+        }
+        refWs.Columns().AdjustToContents();
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return File(
+            stream.ToArray(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Project_Ideas_Template.xlsx");
+    }
+
+    [HttpPost("project-ideas/bulk-preview")]
+    public async Task<ActionResult<BulkIdeaPreviewResponse>> PreviewBulkProjectIdeas(IFormFile file, [FromQuery] Guid? trackId)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+        if (!coordDeptId.HasValue) return BadRequest(new { message = "Coordinator must belong to a department." });
+
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new { message = "Please upload a non-empty Excel (.xlsx) file." });
+        }
+        if (file.Length > 5 * 1024 * 1024)
+        {
+            return BadRequest(new { message = "Excel file size cannot exceed 5 MB." });
+        }
+        if (!file.FileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "Only .xlsx Excel files are supported. Please use the provided template." });
+        }
+
+        var track = await ResolveIdeaTrackAsync(collegeId, coordDeptId.Value, trackId);
+        if (track == null)
+        {
+            return BadRequest(new { message = "No active project window found in your department." });
+        }
+
+        var existingTitles = await GetExistingIdeaTitlesAsync(collegeId, coordDeptId.Value, track.Id);
+        var batchTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var previewRows = new List<BulkIdeaPreviewRowDto>();
+
+        try
+        {
+            using var stream = file.OpenReadStream();
+            using var workbook = new XLWorkbook(stream);
+            var ws = workbook.Worksheets.FirstOrDefault();
+            if (ws == null)
+            {
+                return BadRequest(new { message = "The uploaded Excel workbook contains no worksheets." });
+            }
+
+            // Verify expected header columns (4 required columns + optional 5th SDG Goals column for backward compatibility)
+            var expectedHeaders = new[] { "Project Title", "Problem Statement", "Proposed Solution", "Domain" };
+            for (int col = 1; col <= expectedHeaders.Length; col++)
+            {
+                var actual = ws.Cell(1, col).GetString().Trim();
+                if (!string.Equals(actual, expectedHeaders[col - 1], StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"Invalid template header in column {col}: expected '{expectedHeaders[col - 1]}', found '{actual}'. Please use the Download Excel Template option." });
+                }
+            }
+
+            var col5Header = ws.Cell(1, 5).GetString().Trim();
+            var hasSdgColumn = !string.IsNullOrWhiteSpace(col5Header);
+            if (hasSdgColumn &&
+                !col5Header.StartsWith("SDG", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { message = $"Invalid template header in column 5: expected 'SDG Goals (Optional)', found '{col5Header}'. Please use the Download Excel Template option." });
+            }
+
+            var lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
+            for (int rowNum = 2; rowNum <= lastRow; rowNum++)
+            {
+                var title = ws.Cell(rowNum, 1).GetString().Trim();
+                var problem = ws.Cell(rowNum, 2).GetString().Trim();
+                var solution = ws.Cell(rowNum, 3).GetString().Trim();
+                var domain = ws.Cell(rowNum, 4).GetString().Trim();
+                var sdgCell = hasSdgColumn ? ws.Cell(rowNum, 5).GetString().Trim() : string.Empty;
+
+                // Skip completely blank trailing rows
+                if (string.IsNullOrWhiteSpace(title) &&
+                    string.IsNullOrWhiteSpace(problem) &&
+                    string.IsNullOrWhiteSpace(solution) &&
+                    string.IsNullOrWhiteSpace(domain) &&
+                    string.IsNullOrWhiteSpace(sdgCell))
+                {
+                    continue;
+                }
+
+                var (primarySdg, secondarySdgs, sdgErrors) = ProjectIdeaCatalog.ParseBulkSdgCell(sdgCell);
+                var req = new SubmitProjectIdeaRequest
+                {
+                    AcademicTrackId = track.Id,
+                    Title = title,
+                    ProblemStatement = problem,
+                    ProposedSolution = solution,
+                    DomainTag = domain,
+                    SdgCode = primarySdg,
+                    SecondarySdgCodes = secondarySdgs
+                };
+
+                var (builtIdea, errors) = ValidateAndBuildExistingIdea(req, collegeId, coordDeptId.Value, track.Id, Guid.Empty, existingTitles, batchTitles);
+                if (sdgErrors.Count > 0)
+                {
+                    errors.AddRange(sdgErrors);
+                }
+
+                previewRows.Add(new BulkIdeaPreviewRowDto
+                {
+                    RowNumber = rowNum,
+                    Title = title,
+                    ProblemStatement = problem,
+                    ProposedSolution = solution,
+                    DomainTag = builtIdea?.DomainTag ?? domain,
+                    SdgCode = primarySdg,
+                    SecondarySdgCodes = secondarySdgs,
+                    IsValid = errors.Count == 0,
+                    Errors = errors
+                });
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException)
+        {
+            return BadRequest(new { message = "Could not read the Excel file. Please ensure it is a valid .xlsx workbook." });
+        }
+
+        if (previewRows.Count == 0)
+        {
+            return BadRequest(new { message = "No project idea rows were found in the uploaded file." });
+        }
+
+        var validCount = previewRows.Count(r => r.IsValid);
+        return Ok(new BulkIdeaPreviewResponse
+        {
+            TotalRows = previewRows.Count,
+            ValidRows = validCount,
+            InvalidRows = previewRows.Count - validCount,
+            Rows = previewRows
+        });
+    }
+
+    [HttpPost("project-ideas/bulk")]
+    public async Task<ActionResult<List<ProjectIdeaItemDto>>> BulkImportProjectIdeas([FromBody] BulkImportProjectIdeasRequest request)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+        if (!coordDeptId.HasValue) return BadRequest(new { message = "Coordinator must belong to a department." });
+
+        if (request?.Ideas == null || request.Ideas.Count == 0)
+        {
+            return BadRequest(new { message = "At least one project idea is required for bulk import." });
+        }
+        if (request.Ideas.Count > 200)
+        {
+            return BadRequest(new { message = "Bulk import is limited to 200 ideas per batch." });
+        }
+
+        var track = await ResolveIdeaTrackAsync(collegeId, coordDeptId.Value, request.AcademicTrackId);
+        if (track == null)
+        {
+            return BadRequest(new { message = "No active project window found in your department." });
+        }
+
+        var existingTitles = await GetExistingIdeaTitlesAsync(collegeId, coordDeptId.Value, track.Id);
+        var batchTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var builtIdeas = new List<ProjectIdea>();
+        var rowErrors = new List<string>();
+
+        for (int i = 0; i < request.Ideas.Count; i++)
+        {
+            var (idea, errors) = ValidateAndBuildExistingIdea(
+                request.Ideas[i], collegeId, coordDeptId.Value, track.Id, callerId, existingTitles, batchTitles);
+            if (idea == null || errors.Count > 0)
+            {
+                rowErrors.Add($"Row {i + 1}: {string.Join("; ", errors)}");
+            }
+            else
+            {
+                builtIdeas.Add(idea);
+            }
+        }
+
+        if (rowErrors.Count > 0)
+        {
+            return BadRequest(new
+            {
+                message = $"Import blocked: {rowErrors.Count} row(s) contain validation or duplicate errors.",
+                errors = rowErrors
+            });
+        }
+
+        var caller = await _context.Users.FirstOrDefaultAsync(u => u.Id == callerId && !u.IsDeleted);
+        await _context.ProjectIdeas.AddRangeAsync(builtIdeas);
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = callerId,
+            ActorEmail = caller?.Email ?? string.Empty,
+            Action = "COORDINATOR_BULK_IDEAS_ADDED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectIdea",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                trackId = track.Id,
+                importedCount = builtIdeas.Count,
+                ideaIds = builtIdeas.Select(b => b.Id).ToList()
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+
+        var callerName = caller?.FullName ?? "Coordinator";
+        return Ok(builtIdeas.Select(i => MapCoordinatorIdeaDto(i, track.Name, callerName)).ToList());
+    }
+
+    private async Task<AcademicTrack?> ResolveIdeaTrackAsync(Guid collegeId, Guid deptId, Guid? requestedTrackId)
+    {
+        if (requestedTrackId.HasValue && requestedTrackId.Value != Guid.Empty)
+        {
+            return await _context.AcademicTracks.FirstOrDefaultAsync(t =>
+                t.Id == requestedTrackId.Value &&
+                t.CollegeId == collegeId &&
+                t.DepartmentId == deptId &&
+                !t.IsDeleted);
+        }
+
+        return await _context.AcademicTracks
+            .Where(t => t.CollegeId == collegeId &&
+                        t.DepartmentId == deptId &&
+                        t.Status == AcademicTrackStatus.Open &&
+                        t.IsActive &&
+                        !t.IsDeleted)
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<HashSet<string>> GetExistingIdeaTitlesAsync(Guid collegeId, Guid deptId, Guid trackId)
+    {
+        var titles = await _context.ProjectIdeas
+            .Where(i => i.CollegeId == collegeId && i.DepartmentId == deptId && i.AcademicTrackId == trackId && !i.IsDeleted)
+            .Select(i => i.Title)
+            .ToListAsync();
+        return new HashSet<string>(titles.Select(t => t.Trim()), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static (ProjectIdea? Idea, List<string> Errors) ValidateAndBuildExistingIdea(
+        SubmitProjectIdeaRequest request,
+        Guid collegeId,
+        Guid deptId,
+        Guid trackId,
+        Guid callerId,
+        HashSet<string> existingTitlesInDb,
+        HashSet<string> batchTitles)
+    {
+        var errors = new List<string>();
+        var title = request.Title?.Trim() ?? string.Empty;
+        var problem = request.ProblemStatement?.Trim() ?? string.Empty;
+        var solution = request.ProposedSolution?.Trim() ?? string.Empty;
+        var rawAbstract = request.Abstract?.Trim() ?? string.Empty;
+        var domain = request.DomainTag?.Trim() ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(title) || title.Length < 5)
+        {
+            errors.Add("Project Title must be at least 5 characters.");
+        }
+        else if (title.Length > 200)
+        {
+            errors.Add("Project Title cannot exceed 200 characters.");
+        }
+        else if (existingTitlesInDb.Contains(title))
+        {
+            errors.Add($"Duplicate title '{title}' already exists in this project window.");
+        }
+        else if (!batchTitles.Add(title))
+        {
+            errors.Add($"Duplicate title '{title}' appears multiple times in the upload.");
+        }
+
+        // Structured 5-field validation (supports legacy Abstract-only callers only if neither ProblemStatement nor ProposedSolution is provided)
+        bool hasStructuredFields = !string.IsNullOrEmpty(problem) || !string.IsNullOrEmpty(solution) || string.IsNullOrEmpty(rawAbstract);
+        string composedAbstract;
+        if (hasStructuredFields)
+        {
+            if (string.IsNullOrWhiteSpace(problem) || problem.Length < 10)
+            {
+                errors.Add("Problem Statement must be at least 10 characters.");
+            }
+            else if (problem.Length > 1500)
+            {
+                errors.Add("Problem Statement cannot exceed 1500 characters.");
+            }
+
+            if (string.IsNullOrWhiteSpace(solution) || solution.Length < 10)
+            {
+                errors.Add("Proposed Solution must be at least 10 characters.");
+            }
+            else if (solution.Length > 1500)
+            {
+                errors.Add("Proposed Solution cannot exceed 1500 characters.");
+            }
+
+            composedAbstract = $"Problem Statement: {problem}\n\nProposed Solution: {solution}";
+        }
+        else
+        {
+            if (rawAbstract.Length < 20)
+            {
+                errors.Add("Description must be at least 20 characters.");
+            }
+            composedAbstract = rawAbstract;
+        }
+
+        var canonicalDomain = ProjectIdeaCatalog.NormalizeDomain(domain);
+        if (canonicalDomain == null)
+        {
+            errors.Add("Domain must be selected from the predefined project domains.");
+        }
+
+        var (primarySdg, secondarySdgs, sdgErrors) = ProjectIdeaCatalog.ValidateSdgSelection(
+            request.SdgCode,
+            request.SecondarySdgCodes);
+        if (sdgErrors.Count > 0)
+        {
+            errors.AddRange(sdgErrors);
+        }
+
+        if (errors.Count > 0)
+        {
+            return (null, errors);
+        }
+
+        var idea = new ProjectIdea
+        {
+            CollegeId = collegeId,
+            DepartmentId = deptId,
+            AcademicTrackId = trackId,
+            Title = title,
+            ProblemStatement = problem,
+            ProposedSolution = solution,
+            Abstract = composedAbstract,
+            DomainTag = canonicalDomain!,
+            SdgCode = primarySdg,
+            SecondarySdgCodesCsv = secondarySdgs.Count > 0 ? string.Join(",", secondarySdgs) : null,
+            Source = ProjectIdeaSource.Existing,
+            Status = ProjectIdeaStatus.Approved,
+            SubmittedByUserId = callerId,
+            ReviewedByUserId = callerId,
+            ReviewedAtUtc = DateTime.UtcNow
+        };
+
+        return (idea, errors);
+    }
+
+    private static ProjectIdeaItemDto MapCoordinatorIdeaDto(ProjectIdea idea, string trackName, string callerName) => new()
+    {
+        Id = idea.Id,
+        AcademicTrackId = idea.AcademicTrackId,
+        TrackName = trackName,
+        Title = idea.Title,
+        ProblemStatement = idea.ProblemStatement,
+        ProposedSolution = idea.ProposedSolution,
+        Abstract = idea.Abstract,
+        DomainTag = idea.DomainTag,
+        SdgCode = idea.SdgCode,
+        SecondarySdgCodes = ProjectIdeaCatalog.ParseSdgCsv(idea.SecondarySdgCodesCsv),
+        Source = idea.Source,
+        Status = idea.Status,
+        SubmittedByUserId = idea.SubmittedByUserId,
+        SubmittedByName = callerName,
+        ReviewedByName = callerName,
+        ReviewedAtUtc = idea.ReviewedAtUtc,
+        CreatedAtUtc = idea.CreatedAtUtc
+    };
+
+    [HttpPost("project-ideas/{ideaId}/review")]
+    public async Task<IActionResult> ReviewProjectIdea(Guid ideaId, [FromBody] ReviewProjectIdeaRequest request)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        var idea = await _context.ProjectIdeas
+            .FirstOrDefaultAsync(i => i.Id == ideaId && i.CollegeId == collegeId && !i.IsDeleted);
+        if (idea == null) return NotFound(new { message = "Project idea not found." });
+
+        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && idea.DepartmentId != coordDeptId.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only review ideas within your department." });
+        }
+
+        if (idea.Status != ProjectIdeaStatus.PendingApproval)
+        {
+            return BadRequest(new { message = $"Only ideas in PendingApproval status can be reviewed. Current status is {idea.Status}." });
+        }
+
+        if (!request.IsApproved && (string.IsNullOrWhiteSpace(request.Remarks) || request.Remarks.Trim().Length < 5))
+        {
+            return BadRequest(new { message = "Remarks of at least 5 characters are required when requesting revisions." });
+        }
+
+        idea.Status = request.IsApproved ? ProjectIdeaStatus.Approved : ProjectIdeaStatus.RevisionRequested;
+        idea.ReviewedByUserId = callerId;
+        idea.ReviewedAtUtc = DateTime.UtcNow;
+        idea.ReviewRemarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
+
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = callerId,
+            Action = request.IsApproved ? "COORDINATOR_IDEA_APPROVED" : "COORDINATOR_IDEA_REVISION_REQUESTED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectIdea",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new { ideaId = idea.Id, status = idea.Status.ToString(), remarks = idea.ReviewRemarks }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return Ok(new { success = true, ideaId = idea.Id, status = idea.Status.ToString() });
+    }
+
+    [HttpPost("teams/{teamId}/approve")]
+    public async Task<IActionResult> ApproveTeam(Guid teamId)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        var team = await _context.ProjectTeams
+            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
+        if (team == null) return NotFound(new { message = "Team not found." });
+
+        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && team.DepartmentId != coordDeptId.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Project Coordinators are restricted to approving teams within their appointed department." });
+        }
+
+        if (team.Status != ProjectStatus.PendingCoordinator)
+        {
+            return BadRequest(new { message = $"Only teams in PendingCoordinator status can be approved. Current status is {team.Status}." });
+        }
+
+        var prevStatus = team.Status;
+        team.Status = ProjectStatus.ActiveBuild;
+        team.IsRosterLocked = true;
+
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = callerId,
+            Action = "COORDINATOR_TEAM_APPROVED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectTeam",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                teamId = team.Id,
+                teamCode = team.TeamCode,
+                previousStatus = prevStatus.ToString(),
+                newStatus = team.Status.ToString()
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return Ok(new { success = true, teamId = team.Id, status = team.Status.ToString(), message = "Team approved. Project lifecycle is now active." });
+    }
+
+    [HttpPost("teams/{teamId}/return")]
+    public async Task<IActionResult> ReturnTeam(Guid teamId, [FromBody] ReturnProposalRequest? request)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        var team = await _context.ProjectTeams
+            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
+        if (team == null) return NotFound(new { message = "Team not found." });
+
+        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue && team.DepartmentId != coordDeptId.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Project Coordinators are restricted to returning teams within their appointed department." });
+        }
+
+        if (team.Status != ProjectStatus.PendingCoordinator)
+        {
+            return BadRequest(new { message = $"Only teams in PendingCoordinator status can be returned. Current status is {team.Status}." });
+        }
+
+        var remarks = request?.Remarks ?? request?.Reason ?? "Returned for revision by Project Coordinator";
+        var prevStatus = team.Status;
+        team.Status = ProjectStatus.Draft;
+        team.IsRosterLocked = false;
+
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = callerId,
+            Action = "COORDINATOR_TEAM_RETURNED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectTeam",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                teamId = team.Id,
+                teamCode = team.TeamCode,
+                previousStatus = prevStatus.ToString(),
+                newStatus = team.Status.ToString(),
+                remarks
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return Ok(new { success = true, teamId = team.Id, status = team.Status.ToString(), remarks });
     }
 }

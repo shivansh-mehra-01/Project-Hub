@@ -87,122 +87,64 @@ public class FacultySecurityAndWorkflowTests : IClassFixture<CustomWebApplicatio
     // =========================================================================
 
     [Fact]
-    public async Task Coordinator_ImportRoster_CannotEscalateRoles_StrictlyForcesStudentRole()
+    public async Task Coordinator_And_Hod_CannotAccessRemovedStudentOnboardingEndpoints()
     {
-        // Arrange: FacultyNair is the active CSE coordinator at SISTec
-        var client = CreateAuthenticatedClient(
+        var coordinatorClient = CreateAuthenticatedClient(
             DbInitializer.FacultyNairUserId,
             DbInitializer.SistecTenantId,
             DbInitializer.CseDepartmentId,
             UserRole.Faculty,
             isCoordinator: true);
 
-        var targetEmail = $"escalation_test_{Guid.NewGuid():N}@sistec.ac.in";
-        var payload = new RosterImportRequest
+        var hodClient = CreateAuthenticatedClient(
+            DbInitializer.HodSharmaUserId,
+            DbInitializer.SistecTenantId,
+            DbInitializer.CseDepartmentId,
+            UserRole.HOD);
+
+        foreach (var client in new[] { coordinatorClient, hodClient })
         {
-            DepartmentId = DbInitializer.CseDepartmentId,
-            Rows = new List<RosterRowInput>
+            var importRes1 = await client.PostAsJsonAsync("/api/coordinator/import-roster", new RosterImportRequest
             {
-                new()
+                DepartmentId = DbInitializer.CseDepartmentId,
+                Rows = new List<RosterRowInput>
                 {
-                    FullName = "Malicious Escalated User",
-                    Email = targetEmail,
-                    EnrollmentOrEmployeeCode = $"SEC-{Guid.NewGuid():N}".Substring(0, 15).ToUpperInvariant(),
-                    Role = UserRole.SuperAdmin // Attempt privilege escalation!
+                    new()
+                    {
+                        FullName = "Blocked Student",
+                        Email = $"blocked_{Guid.NewGuid():N}@sistec.ac.in",
+                        EnrollmentOrEmployeeCode = "0176CS229999",
+                        Role = UserRole.Student
+                    }
                 }
-            }
-        };
+            });
+            Assert.Equal(HttpStatusCode.NotFound, importRes1.StatusCode);
 
-        // Act
-        var response = await client.PostAsJsonAsync("/api/coordinator/import-roster", payload);
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<RosterImportResultDto>();
-        Assert.NotNull(result);
-        Assert.True(result.Warnings.Any(w => w.Contains("privilege") || w.Contains("Student")),
-            "Import result should include warning about prohibited role escalation.");
-
-        // Verify in DB that the created account has Role == Student, NEVER SuperAdmin
-        var (db, _, scope) = CreateTestDbContext();
-        using (scope)
-        {
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == targetEmail);
-            Assert.NotNull(user);
-            Assert.Equal(UserRole.Student, user.Role);
-        }
-    }
-
-    [Fact]
-    public async Task Coordinator_ImportRoster_CannotOverwriteOrElevateExistingStaffOrAdminAccounts()
-    {
-        // Arrange: Coordinator attempts to overwrite existing HOD Sharma account
-        var client = CreateAuthenticatedClient(
-            DbInitializer.FacultyNairUserId,
-            DbInitializer.SistecTenantId,
-            DbInitializer.CseDepartmentId,
-            UserRole.Faculty,
-            isCoordinator: true);
-
-        var payload = new RosterImportRequest
-        {
-            DepartmentId = DbInitializer.CseDepartmentId,
-            Rows = new List<RosterRowInput>
+            var importRes2 = await client.PostAsJsonAsync("/api/coordinator/roster/import", new RosterImportRequest
             {
-                new()
-                {
-                    FullName = "HOD Overwrite Attempt",
-                    Email = "hod@sistec.ac.in",
-                    EnrollmentOrEmployeeCode = "EMP-CSE-001",
-                    Role = UserRole.Student
-                }
-            }
-        };
+                DepartmentId = DbInitializer.CseDepartmentId,
+                Rows = new List<RosterRowInput>()
+            });
+            Assert.Equal(HttpStatusCode.NotFound, importRes2.StatusCode);
 
-        // Act
-        var response = await client.PostAsJsonAsync("/api/coordinator/import-roster", payload);
+            var addRes1 = await client.PostAsJsonAsync("/api/coordinator/roster/student", new AddSingleStudentRequest
+            {
+                DepartmentId = DbInitializer.CseDepartmentId,
+                FullName = "Blocked Single Student",
+                Email = $"blocked_single_{Guid.NewGuid():N}@sistec.ac.in",
+                EnrollmentNumber = "0176CS229998"
+            });
+            Assert.Equal(HttpStatusCode.NotFound, addRes1.StatusCode);
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<RosterImportResultDto>();
-        Assert.NotNull(result);
-        Assert.True(result.Warnings.Any(w => w.Contains("privileged persona") || w.Contains("strictly prohibited")),
-            "Import should produce warning when targeting staff/admin accounts.");
-
-        // Verify HOD account role was NOT altered
-        var (db, _, scope) = CreateTestDbContext();
-        using (scope)
-        {
-            var hod = await db.Users.FirstOrDefaultAsync(u => u.Id == DbInitializer.HodSharmaUserId);
-            Assert.NotNull(hod);
-            Assert.Equal(UserRole.HOD, hod.Role);
+            var addRes2 = await client.PostAsJsonAsync("/api/coordinator/students", new AddSingleStudentRequest
+            {
+                DepartmentId = DbInitializer.CseDepartmentId,
+                FullName = "Blocked Single Student 2",
+                Email = $"blocked_single2_{Guid.NewGuid():N}@sistec.ac.in",
+                EnrollmentNumber = "0176CS229997"
+            });
+            Assert.Equal(HttpStatusCode.NotFound, addRes2.StatusCode);
         }
-    }
-
-    [Fact]
-    public async Task Coordinator_AddSingleStudent_CrossDepartmentAttempt_IsForbidden()
-    {
-        // Arrange: CSE coordinator tries to provision student directly into ECE
-        var client = CreateAuthenticatedClient(
-            DbInitializer.FacultyNairUserId,
-            DbInitializer.SistecTenantId,
-            DbInitializer.CseDepartmentId,
-            UserRole.Faculty,
-            isCoordinator: true);
-
-        var payload = new AddSingleStudentRequest
-        {
-            DepartmentId = DbInitializer.EceDepartmentId, // Target cross-department!
-            FullName = "Cross Dept Student",
-            Email = $"cross_dept_{Guid.NewGuid():N}@sistec.ac.in",
-            EnrollmentNumber = "0187CS221999"
-        };
-
-        // Act
-        var response = await client.PostAsJsonAsync("/api/coordinator/roster/student", payload);
-
-        // Assert
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

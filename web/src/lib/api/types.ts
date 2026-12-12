@@ -364,6 +364,39 @@ export interface CollegeStaffDto {
   isActivated: boolean;
   createdAtUtc: string;
   lastLoginAtUtc?: string;
+  admissionBatch?: string;
+  currentSemester?: number;
+  academicYear?: number;
+  courseProgramName?: string;
+  academicStatus?: string;
+}
+
+export interface StudentProgressionItemDto {
+  studentUserId: string;
+  fullName: string;
+  enrollmentNumber?: string;
+  departmentCode?: string;
+  admissionBatch: string;
+  currentSemester?: number;
+  targetSemester?: number;
+  action: "Promote" | "Graduate" | "Exclude";
+  reason: string;
+}
+
+export interface StudentProgressionPreviewDto {
+  activeSessionLabel?: string;
+  totalEvaluated: number;
+  eligibleToPromoteCount: number;
+  graduatingCount: number;
+  excludedCount: number;
+  items: StudentProgressionItemDto[];
+}
+
+export interface StudentProgressionExecuteResultDto {
+  promotedCount: number;
+  graduatedCount: number;
+  excludedCount: number;
+  message: string;
 }
 
 export interface CreateCollegeStaffRequest {
@@ -561,6 +594,7 @@ export interface CreateCollegeTrackRequest {
   finalVivaWeightPct?: number;
   sharedProjectRubricPct?: number;
   individualStudentRubricPct?: number;
+  coordinatorUserId?: string;
 }
 
 export interface CollegeSettingsDto {
@@ -749,6 +783,7 @@ export interface UpdateDepartmentTrackRequest {
   finalVivaWeightPct?: number;
   sharedProjectRubricPct?: number;
   individualStudentRubricPct?: number;
+  coordinatorUserId?: string;
 }
 
 export interface HodDepartmentStudentDto {
@@ -792,6 +827,17 @@ export interface ProjectProposalDto {
   memberCount: number;
   similarityScorePct?: number;
   similarProjectCode?: string;
+  trackName?: string;
+  preferredGuideUserId?: string;
+  preferredGuideName?: string;
+  guidePreferenceStatus?: string;
+  members?: Array<{
+    userId: string;
+    fullName: string;
+    enrollmentNumber: string;
+    isTeamLead: boolean;
+    moduleResponsibility?: string;
+  }>;
 }
 
 export interface FacultyWorkloadDto {
@@ -870,6 +916,7 @@ export interface SingleStudentProvisionedResponse {
 
 export interface AssignGuideRequest {
   guideUserId: string;
+  reason?: string;
 }
 
 export interface ScheduleVivaPanelRequest {
@@ -1039,6 +1086,7 @@ export interface WeeklyLogDto {
 export interface StudentWorkspaceDto {
   teamId: string;
   teamCode: string;
+  coordinatorName?: string;
   title: string;
   abstract: string;
   domainTag: string;
@@ -1187,6 +1235,7 @@ export interface DashboardProjectSummaryDto {
   trackName: string;
   guideName?: string;
   guideEmail?: string;
+  coordinatorName?: string;
   isLeader: boolean;
   memberCount: number;
   domainTag: string;
@@ -1307,6 +1356,7 @@ export interface ProjectIdeaDto {
   guideUserId?: string;
   guideName?: string;
   guideEmail?: string;
+  coordinatorName?: string;
   isLeader: boolean;
   isRosterLocked: boolean;
   similarityScorePct?: number;
@@ -1646,9 +1696,85 @@ export interface CreateStudentTeamRequest {
   domainTag?: string;
   sdgCode?: string;
   academicTrackId?: string;
+  projectIdeaId?: string;
   creatorRole?: string;
   requiredSkillsCsv?: string;
   publishImmediately?: boolean;
+}
+
+export type ProjectIdeaSource = "Existing" | "StudentSubmitted";
+export type ProjectIdeaStatus = "PendingApproval" | "Approved" | "RevisionRequested" | "Rejected";
+
+export interface ProjectIdeaItemDto {
+  id: string;
+  academicTrackId: string;
+  trackName: string;
+  title: string;
+  problemStatement: string;
+  proposedSolution: string;
+  abstract: string;
+  domainTag: string;
+  sdgCode: string;
+  secondarySdgCodes: string[];
+  source: ProjectIdeaSource;
+  status: ProjectIdeaStatus;
+  submittedByUserId: string;
+  submittedByName: string;
+  reviewedByName?: string;
+  reviewedAtUtc?: string;
+  reviewRemarks?: string;
+  claimedByTeamId?: string;
+  createdAtUtc: string;
+}
+
+export interface StudentProjectIdeasResponse {
+  existingIdeas: ProjectIdeaItemDto[];
+  myIdeas: ProjectIdeaItemDto[];
+}
+
+export interface SubmitProjectIdeaRequest {
+  academicTrackId?: string;
+  title: string;
+  problemStatement?: string;
+  proposedSolution?: string;
+  abstract?: string;
+  domainTag?: string;
+  sdgCode?: string;
+  secondarySdgCodes?: string[];
+}
+
+export interface BulkIdeaPreviewRowDto {
+  rowNumber: number;
+  title: string;
+  problemStatement: string;
+  proposedSolution: string;
+  domainTag: string;
+  sdgCode: string;
+  secondarySdgCodes: string[];
+  isValid: boolean;
+  errors: string[];
+}
+
+export interface BulkIdeaPreviewResponse {
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  rows: BulkIdeaPreviewRowDto[];
+}
+
+export interface BulkImportProjectIdeasRequest {
+  academicTrackId?: string;
+  ideas: SubmitProjectIdeaRequest[];
+}
+
+export interface ReviewProjectIdeaRequest {
+  isApproved: boolean;
+  remarks?: string;
+}
+
+export interface SubmitTeamForApprovalRequest {
+  preferredGuideUserId?: string;
+  remarks?: string;
 }
 
 export interface UpdateTeamDetailsRequest {

@@ -3,29 +3,41 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface StepperGPSProps {
-  currentStep: number; // 1 to 5
+  currentStep: number; // 1 to 4
+  viewingStep?: number;
+  onStepClick?: (step: number) => void;
   className?: string;
 }
 
 const steps = [
-  { step: 1, label: "Profile", sub: "Activation & Skills" },
-  { step: 2, label: "Team & Idea", sub: "Roster Lock & Proposal" },
-  { step: 3, label: "Approvals", sub: "Guide & HOD Sign-off" },
-  { step: 4, label: "Build & Logs", sub: "Sprints & Friday Checks" },
-  { step: 5, label: "Viva & Archive", sub: "Defense & Final Archive" },
+  { step: 1, label: "Team Formation", sub: "Members & Guide" },
+  { step: 2, label: "Approval", sub: "Coordinator Review" },
+  { step: 3, label: "Active Build", sub: "Tasks, Logs & Milestones" },
+  { step: 4, label: "Viva & Closure", sub: "Evaluation & Archive" },
 ];
 
-export const StepperGPS: React.FC<StepperGPSProps> = ({ currentStep, className }) => {
+export const StepperGPS: React.FC<StepperGPSProps> = ({ currentStep, viewingStep, onStepClick, className }) => {
   return (
     <div className={cn("w-full bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-2xs", className)}>
       <div className="flex items-center justify-between overflow-x-auto gap-2">
         {steps.map((s, idx) => {
           const isCompleted = s.step < currentStep;
           const isCurrent = s.step === currentStep;
+          const isViewing = viewingStep === s.step;
+          const isClickable = Boolean(onStepClick && s.step <= currentStep);
 
           return (
             <React.Fragment key={s.step}>
-              <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={!isClickable}
+                onClick={() => isClickable && onStepClick?.(s.step)}
+                className={cn(
+                  "flex items-center gap-2.5 shrink-0 text-left rounded-lg px-1.5 py-1 transition-colors",
+                  isClickable ? "cursor-pointer hover:bg-slate-50" : "cursor-default",
+                  isViewing && !isCurrent ? "ring-1 ring-brand-primary/40 bg-brand-primary/5" : ""
+                )}
+              >
                 <div
                   className={cn(
                     "h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all tabular-nums",
@@ -55,7 +67,7 @@ export const StepperGPS: React.FC<StepperGPSProps> = ({ currentStep, className }
                     {s.sub}
                   </span>
                 </div>
-              </div>
+              </button>
 
               {idx < steps.length - 1 && (
                 <div

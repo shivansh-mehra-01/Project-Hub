@@ -58,6 +58,7 @@ public record StudentWorkspaceDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
     public string DomainTag { get; init; } = string.Empty;
@@ -250,6 +251,7 @@ public record DashboardProjectSummaryDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
     public string DomainTag { get; init; } = string.Empty;
@@ -312,6 +314,7 @@ public record ArchivedProjectSummaryDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
     public string DomainTag { get; init; } = string.Empty;
@@ -425,6 +428,7 @@ public record CreateStudentTeamRequest
     public string? DomainTag { get; init; }
     public string? SdgCode { get; init; }
     public Guid? AcademicTrackId { get; init; }
+    public Guid? ProjectIdeaId { get; init; }
     public string? CreatorRole { get; init; }
     public string? RequiredSkillsCsv { get; init; }
     public bool PublishImmediately { get; init; } = false;
@@ -484,6 +488,7 @@ public record StudentTeamRosterDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string? TeamName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
@@ -555,6 +560,7 @@ public record StudentGuidePreferenceDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string ProjectTitle { get; init; } = string.Empty;
     public ProjectHub.Domain.Enums.ProjectStatus Status { get; init; }
     public bool IsRosterLocked { get; init; }
@@ -616,6 +622,7 @@ public record PublishedTeamSummaryDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? CoordinatorName { get; init; }
     public string? TeamName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;

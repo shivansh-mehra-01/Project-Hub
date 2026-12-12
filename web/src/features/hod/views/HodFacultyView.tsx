@@ -20,10 +20,14 @@ import { hodApi, ApiError, FacultyWorkloadDto } from "@/lib/api";
 import { HodMetricCard } from "../components/HodMetricCard";
 import { HodConfirmationDialog } from "../components/HodConfirmationDialog";
 
-export const HodFacultyView: React.FC = () => {
-  useDashboardHeader({
-    title: "Faculty Directory",
-  });
+export const HodFacultyView: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  useDashboardHeader(
+    embedded
+      ? undefined
+      : {
+          title: "Faculty Directory",
+        }
+  );
 
   const [faculty, setFaculty] = useState<FacultyWorkloadDto[]>([]);
   const [loading, setLoading] = useState(true);

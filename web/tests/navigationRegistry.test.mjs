@@ -93,8 +93,7 @@ test("getSidebarNav returns strictly role-scoped items with profile moved to foo
     [
       "/hod",
       "/hod/projects",
-      "/hod/students",
-      "/hod/faculty",
+      "/hod/people",
       "/hod/approvals",
       "/hod/reports",
     ]

@@ -3,12 +3,10 @@
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Search,
-  CheckCircle2,
   ExternalLink,
   Sparkles,
   AlertTriangle,
   Send,
-  Plus,
   Edit3,
   RefreshCw,
 } from "lucide-react";
@@ -95,10 +93,6 @@ export const StudentExploreView: React.FC = () => {
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
 
-  const hasActiveProject = ideas.some(
-    (i) => i.status === "ActiveBuild" || i.status === "Approved" || i.status === "Archived"
-  );
-
   const loadData = useCallback(async () => {
     try {
       const [pastRes, ideasRes, guidesRes] = await Promise.all([
@@ -150,20 +144,6 @@ export const StudentExploreView: React.FC = () => {
     };
   }, [searchQuery, domainFilter, sdgFilter]);
 
-  const handleOpenCreateModal = () => {
-    setIsEditingExisting(false);
-    setIsResubmitting(false);
-    setCurrentIdeaId(null);
-    setIdeaTitle("");
-    setIdeaAbstract("");
-    setIdeaDomain("Artificial Intelligence & ML");
-    setIdeaSdg("SDG-9");
-    setSubmissionRemarks("");
-    setSimilarityResult(null);
-    setIdeaGuideId(facultyGuides[0]?.id ?? "");
-    setIsIdeaModalOpen(true);
-  };
-
   const handleOpenEditModal = (idea: ProjectIdeaDto, isResubmitFlow = false) => {
     setIsEditingExisting(true);
     setIsResubmitting(isResubmitFlow);
@@ -211,31 +191,21 @@ export const StudentExploreView: React.FC = () => {
   };
 
   const handleSaveDraft = async () => {
+    if (!isEditingExisting || !currentIdeaId) return;
     if (ideaTitle.trim().length < 5 || ideaAbstract.trim().length < 20) {
       showToast("Title (min 5 chars) and Abstract (min 20 chars) are required.", "error");
       return;
     }
     setIsSavingDraft(true);
     try {
-      if (isEditingExisting && currentIdeaId) {
-        await studentApi.updateIdea(currentIdeaId, {
-          title: ideaTitle.trim(),
-          abstract: ideaAbstract.trim(),
-          domainTag: ideaDomain,
-          sdgCode: ideaSdg,
-          guideUserId: ideaGuideId || undefined,
-        });
-        showToast("Draft updated.", "success");
-      } else {
-        await studentApi.createIdea({
-          title: ideaTitle.trim(),
-          abstract: ideaAbstract.trim(),
-          domainTag: ideaDomain,
-          sdgCode: ideaSdg,
-          guideUserId: ideaGuideId || undefined,
-        });
-        showToast("Project idea saved.", "success");
-      }
+      await studentApi.updateIdea(currentIdeaId, {
+        title: ideaTitle.trim(),
+        abstract: ideaAbstract.trim(),
+        domainTag: ideaDomain,
+        sdgCode: ideaSdg,
+        guideUserId: ideaGuideId || undefined,
+      });
+      showToast("Draft updated.", "success");
       setIsIdeaModalOpen(false);
       await loadData();
       setFilter("ideas");
@@ -247,6 +217,7 @@ export const StudentExploreView: React.FC = () => {
   };
 
   const handleSubmitProposal = async () => {
+    if (!isEditingExisting || !currentIdeaId) return;
     if (ideaTitle.trim().length < 5 || ideaAbstract.trim().length < 20) {
       showToast("Title (min 5 chars) and Abstract (min 20 chars) are required.", "error");
       return;
@@ -257,31 +228,19 @@ export const StudentExploreView: React.FC = () => {
     }
     setIsSubmittingProposal(true);
     try {
-      let targetId = currentIdeaId;
-      if (!isEditingExisting || !targetId) {
-        const created = await studentApi.createIdea({
-          title: ideaTitle.trim(),
-          abstract: ideaAbstract.trim(),
-          domainTag: ideaDomain,
-          sdgCode: ideaSdg,
-          guideUserId: ideaGuideId,
-        });
-        targetId = created.id;
-      } else {
-        await studentApi.updateIdea(targetId, {
-          title: ideaTitle.trim(),
-          abstract: ideaAbstract.trim(),
-          domainTag: ideaDomain,
-          sdgCode: ideaSdg,
-          guideUserId: ideaGuideId,
-        });
-      }
+      await studentApi.updateIdea(currentIdeaId, {
+        title: ideaTitle.trim(),
+        abstract: ideaAbstract.trim(),
+        domainTag: ideaDomain,
+        sdgCode: ideaSdg,
+        guideUserId: ideaGuideId,
+      });
 
-      if (isResubmitting && targetId) {
-        await studentApi.resubmitProposal(targetId, { remarks: submissionRemarks || undefined });
+      if (isResubmitting) {
+        await studentApi.resubmitProposal(currentIdeaId, { remarks: submissionRemarks || undefined });
         showToast("Proposal resubmitted.", "success");
-      } else if (targetId) {
-        await studentApi.submitProposal(targetId, { remarks: submissionRemarks || undefined });
+      } else {
+        await studentApi.submitProposal(currentIdeaId, { remarks: submissionRemarks || undefined });
         showToast("Proposal submitted for review.", "success");
       }
       setIsIdeaModalOpen(false);
@@ -333,17 +292,7 @@ export const StudentExploreView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {hasActiveProject && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-emerald-900 font-medium">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span>Your team has an active project. New topic registrations are locked.</span>
-          </div>
-          <Badge variant="success" size="sm">Locked</Badge>
-        </div>
-      )}
-
-      {/* Tabs & Primary Action */}
+      {/* Tabs */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 select-none">
         <div className="flex gap-1.5 p-1 bg-white rounded-lg border border-slate-200">
           <button
@@ -368,16 +317,6 @@ export const StudentExploreView: React.FC = () => {
             )}
           </button>
         </div>
-
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={handleOpenCreateModal}
-          disabled={hasActiveProject}
-          leftIcon={<Plus className="h-4 w-4" />}
-        >
-          Register Project Idea
-        </Button>
       </div>
 
       {/* Archive Search & Filters */}
@@ -464,10 +403,8 @@ export const StudentExploreView: React.FC = () => {
         )
       ) : ideas.length === 0 ? (
         <EmptyState
-          title="No Project Ideas Yet"
-          description="Register a project idea when you are ready."
-          actionLabel="Register Project Idea"
-          onAction={handleOpenCreateModal}
+          title="No Project Proposals Yet"
+          description="Start a project from your Workspace when a project window is open."
         />
       ) : (
         <div className="space-y-4">
@@ -498,22 +435,12 @@ export const StudentExploreView: React.FC = () => {
 
                   {isDraft && idea.isLeader && (
                     <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleOpenEditModal(idea, isReturned)}
-                        leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                      <a
+                        href="/student"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
                       >
-                        {isReturned ? "Revise" : "Edit"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => handleQuickSubmit(idea, isReturned)}
-                        leftIcon={<Send className="h-3.5 w-3.5" />}
-                      >
-                        {isReturned ? "Resubmit" : "Submit"}
-                      </Button>
+                        Manage in Workspace
+                      </a>
                     </div>
                   )}
                 </div>
@@ -559,9 +486,7 @@ export const StudentExploreView: React.FC = () => {
         title={
           isResubmitting
             ? "Revise & Resubmit Proposal"
-            : isEditingExisting
-            ? "Edit Project Idea"
-            : "Register Project Idea"
+            : "Edit Project Idea"
         }
         footer={
           <div className="flex items-center justify-between w-full">

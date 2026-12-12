@@ -11,13 +11,14 @@ import {
   Layers,
   LogOut,
   Menu,
-  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CollabexLogo } from "@/components/brand/CollabexLogo";
 import { getAuthToken, hodApi } from "@/lib/api";
-import { CommandPalette, formatRoleLabel } from "../components/CommandPalette";
+import { formatRoleLabel } from "../components/CommandPalette";
 import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import { RoleType } from "@/mocks/store-types";
 import { getSidebarNav, getBreadcrumbs, PUBLIC_ROUTES, RouteGuard, SidebarNavItem } from "@/navigation";
@@ -53,6 +54,8 @@ export const getRoleSubtitle = (role: RoleType, isCoordinator?: boolean): string
 export interface HeaderConfig {
   title?: string;
   breadcrumb?: string;
+  centerSlot?: React.ReactNode;
+  sidebarSlot?: React.ReactNode;
 }
 
 export const DashboardHeaderContext = React.createContext<{
@@ -66,11 +69,11 @@ export const DashboardHeaderContext = React.createContext<{
 export const useDashboardHeader = (config?: HeaderConfig) => {
   const { setHeader } = useContext(DashboardHeaderContext);
   useEffect(() => {
-    if (config?.title || config?.breadcrumb) {
+    if (config?.title || config?.breadcrumb || config?.centerSlot || config?.sidebarSlot) {
       setHeader(config);
       return () => setHeader(null);
     }
-  }, [config?.title, config?.breadcrumb, setHeader]);
+  }, [config?.title, config?.breadcrumb, config?.centerSlot, config?.sidebarSlot, setHeader]);
   return { setHeader };
 };
 
@@ -78,6 +81,8 @@ export interface AppShellProps {
   children: React.ReactNode;
   pageTitle?: string;
   breadcrumb?: string;
+  headerCenterSlot?: React.ReactNode;
+  sidebarSlot?: React.ReactNode;
   activeTab?: string;
 }
 
@@ -87,6 +92,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   pageTitle,
   breadcrumb,
+  headerCenterSlot,
+  sidebarSlot,
   activeTab,
 }) => {
   const isInsideShell = useContext(AppShellContext);
@@ -101,8 +108,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     <AppShellContext.Provider value={true}>
       <DashboardHeaderContext.Provider value={{ header: headerConfig, setHeader: setHeaderConfig }}>
         <AppShellInner
-          pageTitle={headerConfig?.title || pageTitle}
-          breadcrumb={headerConfig?.breadcrumb || breadcrumb}
+          pageTitle={headerConfig?.title ?? pageTitle}
+          breadcrumb={headerConfig?.breadcrumb ?? breadcrumb}
+          headerCenterSlot={headerConfig?.centerSlot || headerCenterSlot}
+          sidebarSlot={headerConfig?.sidebarSlot || sidebarSlot}
           activeTab={activeTab}
         >
           {children}
@@ -116,6 +125,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
   children,
   pageTitle,
   breadcrumb,
+  headerCenterSlot,
+  sidebarSlot,
   activeTab,
 }) => {
   const pathname = usePathname();
@@ -160,8 +171,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showCampusMenu, setShowCampusMenu] = useState(false);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState("Gandhi Nagar (Main)");
 
   // Drawer Escape key listener and body scroll lock
@@ -191,19 +202,6 @@ const AppShellInner: React.FC<AppShellProps> = ({
       localStorage.removeItem("projecthub_theme");
       document.documentElement.removeAttribute("data-theme");
     }
-  }, []);
-
-  // Keyboard shortcut listener for Cmd+K / Ctrl+K
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setShowCommandPalette((prev) => !prev);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   // Role-scoped notifications (strictly isolated by role & team with deep-linking paths)
@@ -341,8 +339,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
   );
 
   const breadcrumbsInfo = getBreadcrumbs(pathname, effectiveRole);
-  const displayTitle = pageTitle || breadcrumbsInfo.pageTitle;
-  const rawBreadcrumb = breadcrumb || breadcrumbsInfo.breadcrumb;
+  const displayTitle = pageTitle ?? breadcrumbsInfo.pageTitle;
+  const rawBreadcrumb = breadcrumb ?? breadcrumbsInfo.breadcrumb;
   const displayBreadcrumb =
     rawBreadcrumb && rawBreadcrumb !== displayTitle ? rawBreadcrumb : undefined;
   const currentActiveTab = activeTab;
@@ -550,7 +548,12 @@ const AppShellInner: React.FC<AppShellProps> = ({
       {/* ========================================================================= */}
       {/* 1. DESKTOP FIXED SIDEBAR (256px, Dark L-Frame Anchor)                     */}
       {/* ========================================================================= */}
-      <aside className="hidden lg:flex w-64 flex-col border-r border-white/[0.08] bg-[#111827] text-white fixed inset-y-0 z-30 select-none">
+      <aside
+        className={cn(
+          "hidden w-64 flex-col border-r border-white/[0.08] bg-[#111827] text-white fixed inset-y-0 z-30 select-none transition-all duration-200",
+          isSidebarCollapsed ? "lg:hidden" : "lg:flex"
+        )}
+      >
         
         {/* Top-Left Brand Lockup & Multi-Campus Switcher (Locked to 56px / h-14) */}
         <div className="h-14 flex items-center justify-between px-4 border-b border-white/[0.08] relative">
@@ -619,9 +622,10 @@ const AppShellInner: React.FC<AppShellProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        {/* Navigation Tabs */}
         <nav className="flex-1 px-3 py-2.5 space-y-1.5 overflow-y-auto">
-          {effectiveRole === "SuperAdmin" ? (
+          {sidebarSlot ? (
+            sidebarSlot
+          ) : effectiveRole === "SuperAdmin" ? (
             <div className="space-y-0.5">
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
                 Platform Console
@@ -692,10 +696,15 @@ const AppShellInner: React.FC<AppShellProps> = ({
       {/* ========================================================================= */}
       {/* 2. MAIN CANVAS WRAPPER (offset on desktop by 256px / lg:pl-64)             */}
       {/* ========================================================================= */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div
+        className={cn(
+          "flex-1 flex flex-col min-w-0 transition-all duration-200",
+          isSidebarCollapsed ? "lg:pl-0" : "lg:pl-64"
+        )}
+      >
         
         {/* Top Header (Locked to 56px / h-14 with 1px Hairline Border) */}
-        <header className="h-14 border-b border-white/[0.08] bg-[#111827] sticky top-0 z-20 px-3 sm:px-6 flex items-center justify-between select-none">
+        <header className="h-14 border-b border-white/[0.08] bg-[#111827] sticky top-0 z-20 px-3 sm:px-6 flex items-center justify-between gap-3 select-none">
           
           {/* Breadcrumb Hierarchy & Mobile Menu Toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
@@ -709,11 +718,30 @@ const AppShellInner: React.FC<AppShellProps> = ({
               <Menu className="w-5 h-5" strokeWidth={1.75} />
             </button>
 
+            {/* Desktop Sidebar Collapse / Expand Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsSidebarCollapsed((prev) => !prev)}
+              aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              {isSidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" strokeWidth={1.75} />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.75} />
+              )}
+            </button>
+
             <CollabexLogo variant="dark" size="sm" className="lg:hidden shrink-0" />
-            <span className="hidden sm:inline-block lg:hidden h-3.5 w-px bg-white/20" />
-            <span className="text-sm font-semibold text-white tracking-tight font-heading truncate max-w-[140px] sm:max-w-[240px] md:max-w-none">
-              {displayTitle}
-            </span>
+            {displayTitle && (
+              <>
+                <span className="hidden sm:inline-block lg:hidden h-3.5 w-px bg-white/20" />
+                <span className="text-sm font-semibold text-white tracking-tight font-heading truncate max-w-[140px] sm:max-w-[240px] md:max-w-none">
+                  {displayTitle}
+                </span>
+              </>
+            )}
             {displayBreadcrumb && (
               <>
                 <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0 hidden sm:inline" strokeWidth={1.75} />
@@ -724,22 +752,15 @@ const AppShellInner: React.FC<AppShellProps> = ({
             )}
           </div>
 
-          {/* Center/Right Actions: Command Search + Status Pill + Notifications */}
-          <div className="flex items-center gap-1.5 sm:gap-3">
-            {/* Global Command Search (⌘K) */}
-            <button
-              type="button"
-              onClick={() => setShowCommandPalette(true)}
-              className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-slate-200 text-xs px-2 sm:px-3 py-1.5 min-h-[36px] sm:min-h-0 rounded-md flex items-center gap-2 transition-colors cursor-pointer group"
-              title="Search campus or jump to... (⌘K)"
-            >
-              <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-200" strokeWidth={1.75} />
-              <span className="hidden md:inline text-xs font-sans">Search or jump to...</span>
-              <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/10 border border-white/10 text-slate-300">
-                ⌘K
-              </kbd>
-            </button>
+          {/* Optional Center Slot (e.g., Student Workspace Phase Switcher) */}
+          {headerCenterSlot && (
+            <div className="hidden md:flex items-center justify-center shrink-0">
+              {headerCenterSlot}
+            </div>
+          )}
 
+          {/* Center/Right Actions: Status Pill + Notifications */}
+          <div className="flex items-center gap-1.5 sm:gap-3">
             {/* Context-Aware Dark-Mode Status Pill */}
             {effectiveRole === "SuperAdmin" ? (
               <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 border border-white/10 text-slate-200">
@@ -934,7 +955,11 @@ const AppShellInner: React.FC<AppShellProps> = ({
 
             {/* Navigation Tabs */}
             <nav className="flex-1 px-3 py-3 space-y-2 overflow-y-auto">
-              {effectiveRole === "SuperAdmin" ? (
+              {sidebarSlot ? (
+                <div onClick={() => setIsMobileDrawerOpen(false)}>
+                  {sidebarSlot}
+                </div>
+              ) : effectiveRole === "SuperAdmin" ? (
                 <div className="space-y-0.5">
                   <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
                     Platform Console
@@ -977,14 +1002,6 @@ const AppShellInner: React.FC<AppShellProps> = ({
           </aside>
         </div>
       )}
-
-      {/* ========================================================================= */}
-      {/* 4. GLOBAL COMMAND PALETTE MODAL                                           */}
-      {/* ========================================================================= */}
-      <CommandPalette
-        isOpen={showCommandPalette}
-        onClose={() => setShowCommandPalette(false)}
-      />
 
       {/* Global Logout Confirmation Modal */}
       <LogoutConfirmationModal

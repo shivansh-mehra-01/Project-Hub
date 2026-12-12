@@ -77,6 +77,7 @@ public record UpdateDepartmentTrackRequest
     public int FinalVivaWeightPct { get; init; } = 40;
     public int SharedProjectRubricPct { get; init; } = 60;
     public int IndividualStudentRubricPct { get; init; } = 40;
+    public Guid? CoordinatorUserId { get; init; }
 }
 
 public record SemesterBatchMappingDto
@@ -112,6 +113,11 @@ public record ProjectProposalDto
     public int MemberCount { get; init; }
     public decimal? SimilarityScorePct { get; init; }
     public string? SimilarProjectCode { get; init; }
+    public string? TrackName { get; init; }
+    public Guid? PreferredGuideUserId { get; init; }
+    public string? PreferredGuideName { get; init; }
+    public string? GuidePreferenceStatus { get; init; }
+    public List<HodProjectMemberDto> Members { get; init; } = new();
 }
 
 public record HodProjectMemberDto

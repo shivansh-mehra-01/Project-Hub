@@ -125,6 +125,14 @@ export const collegeApi = {
     return apiClient.get<CollegeStaffDto[]>(`/api/college/students${qs}`);
   },
 
+  previewStudentProgression: () =>
+    apiClient.post<import("./types").StudentProgressionPreviewDto>("/api/college/students/progression/preview", {}),
+
+  executeStudentProgression: (confirmGraduation = false) =>
+    apiClient.post<import("./types").StudentProgressionExecuteResultDto>("/api/college/students/progression/execute", {
+      confirmGraduation,
+    }),
+
   previewBulkStudents: (data: BulkStudentUploadRequest) =>
     apiClient.post<RosterImportPreviewDto>("/api/college/students/bulk/preview", data),
 

@@ -548,6 +548,17 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     isSidebarItem: false,
   },
   {
+    path: "/hod/people",
+    label: "Students & Faculty",
+    breadcrumbGroup: "HOD Console",
+    breadcrumbTitle: "Students & Faculty",
+    iconName: "Users",
+    allowedRoles: ["HOD"],
+    description: "Department student enrollment, faculty mentorship quotas & coordinator appointments",
+    isSidebarItem: true,
+    sidebarOrder: 3,
+  },
+  {
     path: "/hod/students",
     label: "Students",
     breadcrumbGroup: "HOD Console",
@@ -555,8 +566,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "GraduationCap",
     allowedRoles: ["HOD"],
     description: "Department student roster, semester enrollment & cohort assignment",
-    isSidebarItem: true,
-    sidebarOrder: 3,
+    isSidebarItem: false,
   },
   {
     path: "/hod/faculty",
@@ -566,8 +576,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "Users",
     allowedRoles: ["HOD"],
     description: "Faculty mentorship capacity quotas & coordinator appointments",
-    isSidebarItem: true,
-    sidebarOrder: 4,
+    isSidebarItem: false,
   },
   {
     path: "/hod/approvals",

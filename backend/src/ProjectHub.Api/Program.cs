@@ -129,6 +129,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 if (context.Principal == null)
@@ -146,8 +156,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-// 5. Policy-Based Authorization
+// 5. Policy-Based Authorization & Real-Time SignalR
 builder.Services.AddProjectHubAuthorization();
+builder.Services.AddSignalR();
+builder.Services.AddScoped<ProjectHub.Api.Hubs.ITeamRealtimeNotifier, ProjectHub.Api.Hubs.TeamRealtimeNotifier>();
 
 // 6. OpenAPI & Documentation
 builder.Services.AddOpenApi("v1");
@@ -357,7 +369,16 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options =>
+{
+    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+    {
+        if (httpContext.Request.Path.StartsWithSegments("/hubs"))
+        {
+            diagnosticContext.Set("QueryString", "[REDACTED]");
+        }
+    };
+});
 
 app.UseCors("AllowFrontend");
 
@@ -422,6 +443,7 @@ if (docsEnabled)
 // System Endpoints
 app.MapHealthEndpoints();
 app.MapControllers();
+app.MapHub<ProjectHub.Api.Hubs.TeamFormationHub>("/hubs/team-formation");
 
 // Root endpoint
 if (docsEnabled)

@@ -15,17 +15,20 @@ namespace ProjectHub.Infrastructure.Security;
 public class SessionSecurityService : ISessionSecurityService
 {
     private readonly ProjectHubDbContext _context;
+    private readonly ITenantContext _tenantContext;
     private readonly IHostEnvironment _environment;
     private readonly IConnectionMultiplexer? _redis;
     private readonly ILogger<SessionSecurityService> _logger;
 
     public SessionSecurityService(
         ProjectHubDbContext context,
+        ITenantContext tenantContext,
         IHostEnvironment environment,
         ILogger<SessionSecurityService> logger,
         IConnectionMultiplexer? redis = null)
     {
         _context = context;
+        _tenantContext = tenantContext;
         _environment = environment;
         _logger = logger;
         _redis = redis;
@@ -62,6 +65,12 @@ public class SessionSecurityService : ISessionSecurityService
             {
                 _logger.LogWarning(ex, "Redis revocation check failed for session {SessionId}; falling back to database.", sid);
             }
+        }
+
+        if (!_tenantContext.HasTenant &&
+            Guid.TryParse(principal.FindFirst("college_id")?.Value, out var claimCollegeId))
+        {
+            _tenantContext.CollegeId = claimCollegeId;
         }
 
         var user = await _context.Users

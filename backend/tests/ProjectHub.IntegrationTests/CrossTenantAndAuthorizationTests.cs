@@ -303,114 +303,30 @@ public class CrossTenantAndAuthorizationTests : IClassFixture<CustomWebApplicati
     }
 
     [Fact]
-    public async Task Coordinator_AddSingleStudent_EnforcesValidation_DispatchesOtp_AndRejectsDuplicates()
+    public async Task Coordinator_And_Hod_StudentOnboardingRoutes_AreRemoved()
     {
-        // 1. Get Coordinator token
-        var coordinatorToken = await GetTokenForPersonaAsync("Coordinator");
-
-        // 2. Reject malformed email address
-        var badDomainReq = new HttpRequestMessage(HttpMethod.Post, "/api/coordinator/roster/student")
+        foreach (var persona in new[] { "Coordinator", "HOD" })
         {
-            Content = JsonContent.Create(new AddSingleStudentRequest
+            var token = await GetTokenForPersonaAsync(persona);
+
+            foreach (var route in new[]
             {
-                FullName = "Rohan Sharma",
-                EnrollmentNumber = "0176CS221098",
-                Email = "not-a-valid-email",
-                DepartmentId = DbInitializer.CseDepartmentId,
-                SemesterNumber = 6,
-                AdmissionBatch = "2023-2027"
+                "/api/coordinator/roster/student",
+                "/api/coordinator/students",
+                "/api/coordinator/roster/import",
+                "/api/coordinator/import-roster"
             })
-        };
-        badDomainReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", coordinatorToken);
-
-        var badDomainRes = await _client.SendAsync(badDomainReq);
-        Assert.Equal(HttpStatusCode.BadRequest, badDomainRes.StatusCode);
-
-        // 3. Provision new student with valid institutional domain
-        var validReq = new HttpRequestMessage(HttpMethod.Post, "/api/coordinator/roster/student")
-        {
-            Content = JsonContent.Create(new AddSingleStudentRequest
             {
-                FullName = "Aditya Verma",
-                EnrollmentNumber = "0176CS221099",
-                Email = "0176cs221099@sistec.ac.in",
-                DepartmentId = DbInitializer.CseDepartmentId,
-                SemesterNumber = 6,
-                AdmissionBatch = "2023-2027"
-            })
-        };
-        validReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", coordinatorToken);
+                var req = new HttpRequestMessage(HttpMethod.Post, route)
+                {
+                    Content = JsonContent.Create(new { })
+                };
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var validRes = await _client.SendAsync(validReq);
-        Assert.Equal(HttpStatusCode.Created, validRes.StatusCode);
-
-        var provisioned = await validRes.Content.ReadFromJsonAsync<SingleStudentProvisionedResponse>();
-        Assert.NotNull(provisioned);
-        Assert.Equal("Aditya Verma", provisioned.FullName);
-        Assert.Equal("0176CS221099", provisioned.EnrollmentNumber);
-        Assert.Equal("0176cs221099@sistec.ac.in", provisioned.Email);
-        Assert.Null(provisioned.DevOtp);
-
-        // 4. Duplicate request must return 409 Conflict
-        var dupReq = new HttpRequestMessage(HttpMethod.Post, "/api/coordinator/roster/student")
-        {
-            Content = JsonContent.Create(new AddSingleStudentRequest
-            {
-                FullName = "Aditya Verma",
-                EnrollmentNumber = "0176CS221099",
-                Email = "0176cs221099@sistec.ac.in",
-                DepartmentId = DbInitializer.CseDepartmentId,
-                SemesterNumber = 6,
-                AdmissionBatch = "2023-2027"
-            })
-        };
-        dupReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", coordinatorToken);
-
-        var dupRes = await _client.SendAsync(dupReq);
-        Assert.Equal(HttpStatusCode.Conflict, dupRes.StatusCode);
-
-        // 5. Newly provisioned student requests OTP and activates password via /api/auth/reset-password
-        var otpReqRes = await _client.PostAsJsonAsync("/api/auth/request-password-otp", new RequestPasswordOtpRequest
-        {
-            Email = "0176cs221099@sistec.ac.in"
-        });
-        otpReqRes.EnsureSuccessStatusCode();
-        var otpReqBody = await otpReqRes.Content.ReadFromJsonAsync<RequestPasswordOtpResponse>();
-        Assert.NotNull(otpReqBody?.DevOtp);
-
-        var resetRes = await _client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
-        {
-            Email = "0176cs221099@sistec.ac.in",
-            Otp = otpReqBody.DevOtp,
-            NewPassword = "NewStudentPass@123"
-        });
-        Assert.Equal(HttpStatusCode.OK, resetRes.StatusCode);
-
-        // 6. Verify student can login with newly activated password
-        var loginRes = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Email = "0176cs221099@sistec.ac.in",
-            Password = "NewStudentPass@123"
-        });
-        Assert.Equal(HttpStatusCode.OK, loginRes.StatusCode);
-
-        // 7. Student persona attempting to call coordinator roster provisioning must be Forbidden (403)
-        var studentAuth = await loginRes.Content.ReadFromJsonAsync<AuthResponse>();
-        var forbiddenReq = new HttpRequestMessage(HttpMethod.Post, "/api/coordinator/roster/student")
-        {
-            Content = JsonContent.Create(new AddSingleStudentRequest
-            {
-                FullName = "Hacker Student",
-                EnrollmentNumber = "0176CS221111",
-                Email = "0176cs221111@sistec.ac.in",
-                DepartmentId = DbInitializer.CseDepartmentId,
-                SemesterNumber = 6
-            })
-        };
-        forbiddenReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", studentAuth!.Token);
-
-        var forbiddenRes = await _client.SendAsync(forbiddenReq);
-        Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+                var res = await _client.SendAsync(req);
+                Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+            }
+        }
     }
 
     [Fact]

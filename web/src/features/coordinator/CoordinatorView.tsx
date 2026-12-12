@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -10,9 +10,14 @@ import {
   MapPin,
   ShieldCheck,
   ShieldAlert,
-  UserPlus,
   CheckCircle2,
   RotateCcw,
+  Search,
+  Eye,
+  Users,
+  UserCheck,
+  UserCog,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { Button } from "@/design-system/components/Button";
@@ -21,10 +26,13 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/compon
 import { Input } from "@/design-system/components/Input";
 import { Textarea } from "@/design-system/components/Textarea";
 import { Modal } from "@/design-system/components/Modal";
+import { SearchableSelect } from "@/design-system/components/SearchableSelect";
+import { SdgMultiSelect } from "@/design-system/components/SdgMultiSelect";
 import { SlideOverDrawer } from "@/design-system/components/SlideOverDrawer";
 import { EmptyState } from "@/design-system/patterns/EmptyState";
+import { PREDEFINED_DOMAINS, formatSdgLabel } from "@/features/shared/projectIdeaCatalog";
 import { coordinatorApi, getUserProfile, authApi } from "@/lib/api";
-import { ExceptionActionType, ProjectProposalDto, UserProfileDto, VivaPanelDto } from "@/lib/api/types";
+import { BulkIdeaPreviewResponse, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, UserProfileDto, VivaPanelDto } from "@/lib/api/types";
 import { showToast } from "@/lib/toast";
 
 interface DepartmentFacultyItem {
@@ -40,18 +48,39 @@ export const CoordinatorView: React.FC = () => {
   useDashboardHeader({ title: "Coordinator" });
 
   const [profile, setProfile] = useState<UserProfileDto | null>(() => getUserProfile());
-  const [activeSubTab, setActiveSubTab] = useState<"teams" | "roster" | "panels" | "reports">(() => {
+  const [activeSubTab, setActiveSubTab] = useState<"teams" | "ideas" | "panels" | "reports">(() => {
     if (typeof window !== "undefined") {
       const tab = new URLSearchParams(window.location.search).get("tab");
-      if (tab === "roster" || tab === "panels" || tab === "reports") return tab;
+      if (tab === "ideas" || tab === "panels" || tab === "reports") return tab;
     }
     return "teams";
   });
 
   const [teams, setTeams] = useState<ProjectProposalDto[]>([]);
+  const [projectIdeas, setProjectIdeas] = useState<ProjectIdeaItemDto[]>([]);
   const [faculty, setFaculty] = useState<DepartmentFacultyItem[]>([]);
   const [panels, setPanels] = useState<VivaPanelDto[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Add Approved Idea (Single & Bulk Excel) & Idea Revision modals
+  const [isAddIdeaOpen, setIsAddIdeaOpen] = useState(false);
+  const [newIdeaTitle, setNewIdeaTitle] = useState("");
+  const [newIdeaProblem, setNewIdeaProblem] = useState("");
+  const [newIdeaSolution, setNewIdeaSolution] = useState("");
+  const [newIdeaDomain, setNewIdeaDomain] = useState("");
+  const [newIdeaPrimarySdg, setNewIdeaPrimarySdg] = useState("");
+  const [newIdeaSecondarySdgs, setNewIdeaSecondarySdgs] = useState<string[]>([]);
+  const [savingIdea, setSavingIdea] = useState(false);
+
+  const ideaExcelInputRef = useRef<HTMLInputElement>(null);
+  const [isBulkIdeaOpen, setIsBulkIdeaOpen] = useState(false);
+  const [bulkPreview, setBulkPreview] = useState<BulkIdeaPreviewResponse | null>(null);
+  const [bulkPreviewLoading, setBulkPreviewLoading] = useState(false);
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+
+  const [revisionIdea, setRevisionIdea] = useState<ProjectIdeaItemDto | null>(null);
+  const [revisionRemarks, setRevisionRemarks] = useState("");
 
   // Exception / Override Drawer
   const [overrideTeam, setOverrideTeam] = useState<ProjectProposalDto | null>(null);
@@ -64,6 +93,23 @@ export const CoordinatorView: React.FC = () => {
   const [returnTargetTeam, setReturnTargetTeam] = useState<ProjectProposalDto | null>(null);
   const [returnRemarks, setReturnRemarks] = useState("");
 
+  // Teams & Approvals Filters & Detail Drawer
+  const [teamsError, setTeamsError] = useState<string | null>(null);
+  const [teamSearch, setTeamSearch] = useState("");
+  const [teamFilter, setTeamFilter] = useState<"all" | "pending" | "needs_guide">("all");
+  const [teamTrackFilter, setTeamTrackFilter] = useState("all");
+  const [teamStatusFilter, setTeamStatusFilter] = useState("all");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [approvingTeamId, setApprovingTeamId] = useState<string | null>(null);
+
+  // Assign / Change Guide Modal
+  const [guideModalTeam, setGuideModalTeam] = useState<ProjectProposalDto | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState("");
+  const [guideAssignReason, setGuideAssignReason] = useState("");
+  const [guideSearch, setGuideSearch] = useState("");
+  const [assigningGuide, setAssigningGuide] = useState(false);
+
   // Schedule Panel Modal
   const [isNewPanelModalOpen, setIsNewPanelModalOpen] = useState(false);
   const [newPanelName, setNewPanelName] = useState("");
@@ -73,25 +119,23 @@ export const CoordinatorView: React.FC = () => {
   const [newSelectedTeamId, setNewSelectedTeamId] = useState("");
   const [schedulingPanel, setSchedulingPanel] = useState(false);
 
-  // Single Student Modal & CSV Import
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
-  const [isAddingStudent, setIsAddingStudent] = useState(false);
-  const [studentFullName, setStudentFullName] = useState("");
-  const [studentUsn, setStudentUsn] = useState("");
-  const [studentEmail, setStudentEmail] = useState("");
-  const [studentSemester, setStudentSemester] = useState(6);
-  const [studentBatch, setStudentBatch] = useState("");
+  // Export Marksheet
   const [downloadingMarksheet, setDownloadingMarksheet] = useState(false);
 
   const loadAll = useCallback(async () => {
+    setTeamsError(null);
     try {
-      const [teamsRes, facRes, panelsRes] = await Promise.all([
-        coordinatorApi.getTeams().catch(() => [] as ProjectProposalDto[]),
+      const [teamsRes, ideasRes, facRes, panelsRes] = await Promise.all([
+        coordinatorApi.getTeams().catch((err) => {
+          setTeamsError(err instanceof Error ? err.message : "Failed to load teams.");
+          return [] as ProjectProposalDto[];
+        }),
+        coordinatorApi.getProjectIdeas().catch(() => [] as ProjectIdeaItemDto[]),
         coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
         coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
       ]);
       setTeams(teamsRes || []);
+      setProjectIdeas(ideasRes || []);
       setFaculty(facRes || []);
       setPanels(panelsRes || []);
     } finally {
@@ -108,12 +152,14 @@ export const CoordinatorView: React.FC = () => {
     }
     Promise.all([
       coordinatorApi.getTeams().catch(() => [] as ProjectProposalDto[]),
+      coordinatorApi.getProjectIdeas().catch(() => [] as ProjectIdeaItemDto[]),
       coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
       coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
     ])
-      .then(([teamsRes, facRes, panelsRes]) => {
+      .then(([teamsRes, ideasRes, facRes, panelsRes]) => {
         if (!active) return;
         setTeams(teamsRes || []);
+        setProjectIdeas(ideasRes || []);
         setFaculty(facRes || []);
         setPanels(panelsRes || []);
       })
@@ -127,24 +173,42 @@ export const CoordinatorView: React.FC = () => {
 
   const departmentId = profile?.departmentId || "";
 
-  const handleAssignGuide = async (teamId: string, guideUserId: string) => {
-    if (!guideUserId) return;
+  const openGuideModal = (team: ProjectProposalDto) => {
+    setGuideModalTeam(team);
+    setSelectedGuideId(team.guideUserId || team.preferredGuideUserId || "");
+    setGuideAssignReason("");
+    setGuideSearch("");
+  };
+
+  const handleSubmitGuideAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guideModalTeam || !selectedGuideId) return;
+    setAssigningGuide(true);
     try {
-      await coordinatorApi.assignGuide(teamId, { guideUserId });
-      showToast("Faculty guide assigned.", "success");
+      await coordinatorApi.assignGuide(guideModalTeam.teamId, {
+        guideUserId: selectedGuideId,
+        reason: guideAssignReason.trim() || undefined,
+      });
+      showToast(guideModalTeam.guideUserId ? "Faculty guide updated." : "Faculty guide assigned.", "success");
+      setGuideModalTeam(null);
       await loadAll();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to assign guide.", "error");
+    } finally {
+      setAssigningGuide(false);
     }
   };
 
-  const handleVerifyProposal = async (teamId: string) => {
+  const handleApproveTeam = async (teamId: string) => {
+    setApprovingTeamId(teamId);
     try {
-      await coordinatorApi.verifyProposal(teamId);
-      showToast("Proposal verified and forwarded to HOD.", "success");
+      await coordinatorApi.approveTeam(teamId);
+      showToast("Team approved. Project lifecycle is now active.", "success");
       await loadAll();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to verify proposal.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to approve team.", "error");
+    } finally {
+      setApprovingTeamId(null);
     }
   };
 
@@ -154,70 +218,137 @@ export const CoordinatorView: React.FC = () => {
       return;
     }
     try {
-      await coordinatorApi.returnProposal(returnTargetTeam.teamId, returnRemarks.trim());
+      await coordinatorApi.returnTeam(returnTargetTeam.teamId, returnRemarks.trim());
       setReturnTargetTeam(null);
       setReturnRemarks("");
-      showToast("Proposal returned for revision.", "success");
+      showToast("Team returned for revision.", "success");
       await loadAll();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to return proposal.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to return team.", "error");
     }
   };
 
-  const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    const startIndex = lines[0]?.toLowerCase().includes("usn") || lines[0]?.toLowerCase().includes("name") ? 1 : 0;
-    const rows = lines
-      .slice(startIndex)
-      .map((line) => line.split(",").map((p) => p.trim()))
-      .filter((parts) => parts.length >= 3 && parts[0] && parts[1] && parts[2])
-      .map((parts) => ({
-        enrollmentOrEmployeeCode: parts[0],
-        fullName: parts[1],
-        email: parts[2],
-      }));
-
-    if (rows.length === 0) {
-      showToast("No valid rows found in CSV (expected: USN, Name, Email).", "error");
+  const handleAddApprovedIdea = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newIdeaTitle.trim().length < 5 || newIdeaProblem.trim().length < 10 || newIdeaSolution.trim().length < 10) {
+      showToast("Title (min 5 chars), Problem Statement (min 10 chars), and Proposed Solution (min 10 chars) are required.", "error");
       return;
     }
-
+    if (!newIdeaDomain) {
+      showToast("Please select a Domain.", "error");
+      return;
+    }
     try {
-      const res = await coordinatorApi.importRoster({
-        departmentId,
-        rows,
+      setSavingIdea(true);
+      await coordinatorApi.addExistingProjectIdea({
+        title: newIdeaTitle.trim(),
+        problemStatement: newIdeaProblem.trim(),
+        proposedSolution: newIdeaSolution.trim(),
+        domainTag: newIdeaDomain,
+        sdgCode: newIdeaPrimarySdg || undefined,
+        secondarySdgCodes: newIdeaSecondarySdgs.length > 0 ? newIdeaSecondarySdgs : undefined,
       });
-      showToast(`Imported ${res.insertedCount} student(s) (${res.totalProcessed} processed).`, "success");
+      setIsAddIdeaOpen(false);
+      setNewIdeaTitle("");
+      setNewIdeaProblem("");
+      setNewIdeaSolution("");
+      setNewIdeaDomain("");
+      setNewIdeaPrimarySdg("");
+      setNewIdeaSecondarySdgs([]);
+      showToast("Approved project idea added.", "success");
+      await loadAll();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to import roster.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to add project idea.", "error");
+    } finally {
+      setSavingIdea(false);
     }
   };
 
-  const handleAddSingleStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!studentFullName.trim() || !studentUsn.trim() || !studentEmail.trim()) return;
-    setIsAddingStudent(true);
+  const handleDownloadIdeasTemplate = async () => {
     try {
-      await coordinatorApi.addSingleStudent({
-        fullName: studentFullName.trim(),
-        enrollmentNumber: studentUsn.trim().toUpperCase(),
-        email: studentEmail.trim().toLowerCase(),
-        departmentId,
-        semesterNumber: Number(studentSemester) || 6,
-        admissionBatch: studentBatch.trim() || "Current",
-      });
-      setStudentFullName("");
-      setStudentUsn("");
-      setStudentEmail("");
-      setIsAddStudentOpen(false);
-      showToast("Student provisioned and activation email queued.", "success");
+      const blob = await coordinatorApi.downloadProjectIdeasTemplateBlob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Project_Ideas_Template.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to onboard student.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to download Excel template.", "error");
+    }
+  };
+
+  const handleIdeaExcelSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setBulkPreviewLoading(true);
+      setBulkError(null);
+      const preview = await coordinatorApi.previewBulkProjectIdeas(file);
+      setBulkPreview(preview);
+    } catch (err: unknown) {
+      setBulkPreview(null);
+      setBulkError(err instanceof Error ? err.message : "Failed to parse Excel file.");
     } finally {
-      setIsAddingStudent(false);
+      setBulkPreviewLoading(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleConfirmBulkImport = async () => {
+    if (!bulkPreview || bulkPreview.validRows === 0 || bulkPreview.invalidRows > 0) return;
+    try {
+      setBulkImporting(true);
+      setBulkError(null);
+      await coordinatorApi.bulkImportProjectIdeas({
+        ideas: bulkPreview.rows.map((r) => ({
+          title: r.title,
+          problemStatement: r.problemStatement,
+          proposedSolution: r.proposedSolution,
+          domainTag: r.domainTag,
+          sdgCode: r.sdgCode || undefined,
+          secondarySdgCodes: r.secondarySdgCodes.length > 0 ? r.secondarySdgCodes : undefined,
+        })),
+      });
+      setIsBulkIdeaOpen(false);
+      setBulkPreview(null);
+      showToast(`Imported ${bulkPreview.validRows} approved project idea(s).`, "success");
+      await loadAll();
+    } catch (err: unknown) {
+      setBulkError(err instanceof Error ? err.message : "Failed to import project ideas.");
+    } finally {
+      setBulkImporting(false);
+    }
+  };
+
+  const handleApproveIdea = async (ideaId: string) => {
+    try {
+      await coordinatorApi.reviewProjectIdea(ideaId, { isApproved: true });
+      showToast("Project idea approved. Student can now form a team.", "success");
+      await loadAll();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to approve idea.", "error");
+    }
+  };
+
+  const handleRequestIdeaRevision = async () => {
+    if (!revisionIdea || revisionRemarks.trim().length < 5) {
+      showToast("Please provide at least 5 characters of feedback.", "error");
+      return;
+    }
+    try {
+      await coordinatorApi.reviewProjectIdea(revisionIdea.id, {
+        isApproved: false,
+        remarks: revisionRemarks.trim(),
+      });
+      setRevisionIdea(null);
+      setRevisionRemarks("");
+      showToast("Revision requested for project idea.", "success");
+      await loadAll();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to request revision.", "error");
     }
   };
 
@@ -320,9 +451,71 @@ export const CoordinatorView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const tabs: { id: "teams" | "roster" | "panels" | "reports"; label: string }[] = [
-    { id: "teams", label: `Teams & Guides (${teams.length})` },
-    { id: "roster", label: "Student Onboarding" },
+  const pendingIdeasCount = projectIdeas.filter((i) => i.status === "PendingApproval").length;
+
+  const teamCounts = useMemo(() => ({
+    all: teams.length,
+    pending: teams.filter((t) => t.status === "PendingCoordinator").length,
+    needsGuide: teams.filter((t) => !t.guideUserId).length,
+    active: teams.filter((t) => t.status === "ActiveBuild" || t.status === "ReadyForViva" || t.status === "Completed").length,
+    early: teams.filter((t) => t.status === "Draft" || t.status === "PendingGuide").length,
+  }), [teams]);
+
+  const trackOptions = useMemo(() => {
+    const names = Array.from(new Set(teams.map((t) => t.trackName).filter((n): n is string => Boolean(n))));
+    return names.sort();
+  }, [teams]);
+
+  const filteredTeams = useMemo(() => {
+    const q = teamSearch.trim().toLowerCase();
+    return teams.filter((t) => {
+      if (teamFilter === "pending" && t.status !== "PendingCoordinator") return false;
+      if (teamFilter === "needs_guide" && Boolean(t.guideUserId)) return false;
+      if (teamTrackFilter !== "all" && t.trackName !== teamTrackFilter) return false;
+      if (teamStatusFilter !== "all" && t.status !== teamStatusFilter) return false;
+      if (!q) return true;
+      const memberMatch = t.members?.some(
+        (m) => m.fullName.toLowerCase().includes(q) || m.enrollmentNumber.toLowerCase().includes(q)
+      );
+      return (
+        t.teamCode.toLowerCase().includes(q) ||
+        t.title.toLowerCase().includes(q) ||
+        (t.domainTag || "").toLowerCase().includes(q) ||
+        (t.guideName || "").toLowerCase().includes(q) ||
+        Boolean(memberMatch)
+      );
+    });
+  }, [teams, teamFilter, teamTrackFilter, teamStatusFilter, teamSearch]);
+
+  const selectedTeamForDetails = useMemo(
+    () => (selectedTeamId ? teams.find((t) => t.teamId === selectedTeamId) ?? null : null),
+    [teams, selectedTeamId]
+  );
+
+  const getTeamStatusMeta = (status: ProjectProposalDto["status"]) => {
+    switch (status) {
+      case "PendingCoordinator":
+        return { label: "Needs Approval", variant: "warning" as const };
+      case "ActiveBuild":
+        return { label: "Active Build", variant: "success" as const };
+      case "PendingGuide":
+        return { label: "Guide Review", variant: "neutral" as const };
+      case "PendingHOD":
+        return { label: "HOD Review", variant: "warning" as const };
+      case "ReadyForViva":
+        return { label: "Ready for Viva", variant: "success" as const };
+      case "Completed":
+        return { label: "Completed", variant: "success" as const };
+      case "Archived":
+        return { label: "Archived", variant: "neutral" as const };
+      default:
+        return { label: "Draft", variant: "neutral" as const };
+    }
+  };
+
+  const tabs: { id: "teams" | "ideas" | "panels" | "reports"; label: string }[] = [
+    { id: "teams", label: `Teams & Approvals (${teamCounts.pending > 0 ? `${teamCounts.pending} pending` : teams.length})` },
+    { id: "ideas", label: `Project Ideas (${pendingIdeasCount > 0 ? `${pendingIdeasCount} pending` : projectIdeas.length})` },
     { id: "panels", label: `Viva Panels (${panels.length})` },
     { id: "reports", label: "Exports" },
   ];
@@ -346,143 +539,443 @@ export const CoordinatorView: React.FC = () => {
         ))}
       </div>
 
-      {/* Tab 1: Teams & Guide Allocation */}
+      {/* Tab 1: Teams & Approvals */}
       {activeSubTab === "teams" && (
+        <div className="space-y-4">
+          {/* 1. Page Header */}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Teams &amp; Approvals</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Review team proposals, allocate faculty guides, and manage department approvals.
+              </p>
+            </div>
+            {(teamTrackFilter !== "all" ? teamTrackFilter : trackOptions[0]) && (
+              <Badge variant="neutral" size="sm">
+                {teamTrackFilter !== "all" ? teamTrackFilter : trackOptions[0]}
+              </Badge>
+            )}
+          </div>
+
+          {/* 2. Compact Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setTeamFilter("pending")}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                teamFilter === "pending"
+                  ? "bg-amber-50/70 border-amber-300"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Needs Approval</div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{teamCounts.pending}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeamFilter("needs_guide")}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                teamFilter === "needs_guide"
+                  ? "bg-brand-primary/5 border-brand-primary/40"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Needs Guide</div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{teamCounts.needsGuide}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeamFilter("all")}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                teamFilter === "all"
+                  ? "bg-slate-50 border-slate-300"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Teams</div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{teamCounts.all}</div>
+            </button>
+          </div>
+
+          {/* 3. Team Work Queue */}
+          <Card>
+            <CardHeader className="space-y-3 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {(
+                    [
+                      { id: "pending", label: `Needs Review (${teamCounts.pending})` },
+                      { id: "needs_guide", label: `Needs Guide (${teamCounts.needsGuide})` },
+                      { id: "all", label: `All Teams (${teamCounts.all})` },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setTeamFilter(pill.id)}
+                      className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
+                        teamFilter === pill.id
+                          ? "bg-brand-primary text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                      placeholder="Search code, title, member..."
+                      className="h-8 w-52 sm:w-60 rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary"
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={showAdvancedFilters ? "primary" : "secondary"}
+                    onClick={() => setShowAdvancedFilters((v) => !v)}
+                    leftIcon={<SlidersHorizontal className="h-3.5 w-3.5" />}
+                  >
+                    Filters
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleExportTeamsCsv}
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                  >
+                    Export CSV
+                  </Button>
+                </div>
+              </div>
+
+              {showAdvancedFilters && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+                  {trackOptions.length > 0 && (
+                    <select
+                      value={teamTrackFilter}
+                      onChange={(e) => setTeamTrackFilter(e.target.value)}
+                      className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                    >
+                      <option value="all">All Tracks</option>
+                      {trackOptions.map((track) => (
+                        <option key={track} value={track}>
+                          {track}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <select
+                    value={teamStatusFilter}
+                    onChange={(e) => setTeamStatusFilter(e.target.value)}
+                    className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="Draft">Draft</option>
+                    <option value="PendingGuide">Guide Review</option>
+                    <option value="PendingCoordinator">Needs Approval</option>
+                    <option value="PendingHOD">HOD Review</option>
+                    <option value="ActiveBuild">Active Build</option>
+                    <option value="ReadyForViva">Ready for Viva</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                  {(teamTrackFilter !== "all" || teamStatusFilter !== "all" || teamSearch) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setTeamTrackFilter("all");
+                        setTeamStatusFilter("all");
+                        setTeamSearch("");
+                      }}
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              {loading ? (
+                <div className="p-8 text-center text-xs text-slate-500">Loading department teams...</div>
+              ) : teamsError ? (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-xs text-red-600 font-medium">{teamsError}</p>
+                  <Button size="sm" variant="secondary" onClick={loadAll}>
+                    Retry
+                  </Button>
+                </div>
+              ) : teams.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState title="No teams yet" description="Student teams will appear here once created." />
+                </div>
+              ) : filteredTeams.length === 0 ? (
+                <div className="p-6 text-center space-y-2">
+                  <p className="text-xs text-slate-500">No teams match the current search or filter.</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setTeamSearch("");
+                      setTeamFilter("all");
+                      setTeamTrackFilter("all");
+                      setTeamStatusFilter("all");
+                    }}
+                  >
+                    Clear Filters
+                  </Button>
+                </div>
+              ) : (
+                <table className="w-full min-w-[720px] text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Team / Project</th>
+                      <th className="py-2.5 px-4 font-semibold">Members</th>
+                      <th className="py-2.5 px-4 font-semibold">Guide</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredTeams.map((t) => {
+                      const statusMeta = getTeamStatusMeta(t.status);
+                      const assignedFaculty = t.guideUserId
+                        ? faculty.find((f) => f.id === t.guideUserId)
+                        : undefined;
+
+                      return (
+                        <tr key={t.teamId} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 max-w-sm align-top">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-brand-primary">{t.teamCode}</span>
+                              {t.trackName && (
+                                <span className="text-[11px] text-slate-400 truncate">{t.trackName}</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTeamId(t.teamId)}
+                              className="font-semibold text-slate-900 hover:text-brand-primary text-left truncate block w-full mt-0.5 cursor-pointer"
+                            >
+                              {t.title}
+                            </button>
+                            <div className="text-[11px] text-slate-500 truncate">{t.domainTag}</div>
+                          </td>
+                          <td className="py-3 px-4 align-top tabular-nums text-slate-700">
+                            {t.memberCount} {t.memberCount === 1 ? "member" : "members"}
+                          </td>
+                          <td className="py-3 px-4 align-top">
+                            {t.guideUserId && t.guideName ? (
+                              <div className="flex items-center justify-between gap-2 max-w-[210px]">
+                                <div className="min-w-0">
+                                  <div className="font-medium text-slate-800 truncate">{t.guideName}</div>
+                                  {assignedFaculty && (
+                                    <div className="text-[11px] text-slate-500 tabular-nums">
+                                      Load: {assignedFaculty.currentMentoredTeams}/{assignedFaculty.maxMentorTeams}
+                                    </div>
+                                  )}
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => openGuideModal(t)}
+                                  leftIcon={<UserCog className="h-3 w-3" />}
+                                >
+                                  Change
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => openGuideModal(t)}
+                                  leftIcon={<UserCheck className="h-3 w-3" />}
+                                >
+                                  Assign Guide
+                                </Button>
+                                {t.preferredGuideName && (
+                                  <div className="text-[11px] text-amber-700 truncate max-w-[180px]" title={t.preferredGuideName}>
+                                    Requested: {t.preferredGuideName}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 align-top">
+                            <Badge variant={statusMeta.variant} size="sm">
+                              {statusMeta.label}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 text-right align-top">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {t.status === "PendingCoordinator" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    isLoading={approvingTeamId === t.teamId}
+                                    onClick={() => handleApproveTeam(t.teamId)}
+                                    leftIcon={<CheckCircle2 className="h-3 w-3" />}
+                                  >
+                                    Approve
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                      setReturnTargetTeam(t);
+                                      setReturnRemarks("");
+                                    }}
+                                    leftIcon={<RotateCcw className="h-3 w-3" />}
+                                  >
+                                    Return
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setSelectedTeamId(t.teamId)}
+                                leftIcon={<Eye className="h-3 w-3" />}
+                              >
+                                View
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 2: Project Ideas (Approvals & Approved Idea Bank) */}
+      {activeSubTab === "ideas" && (
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Department Teams &amp; Proposals</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
+            <CardTitle className="text-base">Project Ideas &amp; Approvals</CardTitle>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                leftIcon={<UploadCloud className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setBulkPreview(null);
+                  setBulkError(null);
+                  setIsBulkIdeaOpen(true);
+                }}
+              >
+                Bulk Upload (Excel)
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                leftIcon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => setIsAddIdeaOpen(true)}
+              >
+                Add Approved Idea
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
-            {loading ? (
-              <div className="p-8 text-center text-xs text-slate-500">Loading teams...</div>
-            ) : teams.length === 0 ? (
+            {projectIdeas.length === 0 ? (
               <div className="p-6">
-                <EmptyState title="No teams yet" description="Student teams will appear here once created." />
+                <EmptyState
+                  title="No project ideas yet"
+                  description="Add pre-approved ideas for students to choose from, or review ideas submitted by students."
+                />
               </div>
             ) : (
               <table className="w-full min-w-[700px] text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                   <tr>
-                    <th className="py-2.5 px-4 font-semibold">Team</th>
-                    <th className="py-2.5 px-4 font-semibold">Project</th>
-                    <th className="py-2.5 px-4 font-semibold">Members</th>
+                    <th className="py-2.5 px-4 font-semibold">Idea</th>
+                    <th className="py-2.5 px-4 font-semibold">Source</th>
+                    <th className="py-2.5 px-4 font-semibold">Submitted By</th>
                     <th className="py-2.5 px-4 font-semibold">Status</th>
-                    <th className="py-2.5 px-4 font-semibold">Guide</th>
                     <th className="py-2.5 px-4 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {teams.map((t) => (
-                    <tr key={t.teamId} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-4 font-mono font-bold text-brand-primary">{t.teamCode}</td>
-                      <td className="py-2.5 px-4 max-w-xs">
-                        <div className="font-semibold text-slate-900 truncate">{t.title}</div>
-                        <div className="text-[11px] text-slate-500">{t.domainTag}</div>
+                  {projectIdeas.map((idea) => (
+                    <tr key={idea.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 max-w-md">
+                        <div className="font-semibold text-slate-900">{idea.title}</div>
+                        <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{idea.abstract}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {idea.domainTag} • {idea.sdgCode}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-4 tabular-nums">{t.memberCount}</td>
-                      <td className="py-2.5 px-4">
-                        <Badge
-                          variant={t.status === "ActiveBuild" ? "success" : t.status === "PendingCoordinator" ? "warning" : "neutral"}
-                          size="sm"
-                        >
-                          {t.status}
+                      <td className="py-3 px-4">
+                        <Badge variant="neutral" size="sm">
+                          {idea.source === "Existing" ? "Existing Idea" : "Student Idea"}
                         </Badge>
                       </td>
-                      <td className="py-2.5 px-4">
-                        <select
-                          className="h-7 text-xs rounded border border-slate-200 bg-white px-2 text-slate-800"
-                          value={t.guideUserId || ""}
-                          onChange={(e) => handleAssignGuide(t.teamId, e.target.value)}
+                      <td className="py-3 px-4 text-slate-700">{idea.submittedByName || "Coordinator"}</td>
+                      <td className="py-3 px-4">
+                        <Badge
+                          variant={
+                            idea.status === "Approved"
+                              ? "success"
+                              : idea.status === "PendingApproval"
+                              ? "warning"
+                              : "danger"
+                          }
+                          size="sm"
                         >
-                          <option value="">Assign Guide...</option>
-                          {faculty.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.fullName} ({f.currentMentoredTeams}/{f.maxMentorTeams})
-                            </option>
-                          ))}
-                        </select>
+                          {idea.status === "PendingApproval"
+                            ? "Pending Approval"
+                            : idea.status === "RevisionRequested"
+                            ? "Revision Requested"
+                            : idea.claimedByTeamId
+                            ? "Claimed by Team"
+                            : "Approved"}
+                        </Badge>
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {t.status === "PendingCoordinator" && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => handleVerifyProposal(t.teamId)}
-                                leftIcon={<CheckCircle2 className="h-3 w-3" />}
-                              >
-                                Verify
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => {
-                                  setReturnTargetTeam(t);
-                                  setReturnRemarks("");
-                                }}
-                                leftIcon={<RotateCcw className="h-3 w-3" />}
-                              >
-                                Return
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setOverrideTeam(t);
-                              setOverrideNewGuideId(t.guideUserId || "");
-                              setOverrideReason("");
-                            }}
-                          >
-                            Exception
-                          </Button>
-                        </div>
+                      <td className="py-3 px-4 text-right">
+                        {idea.status === "PendingApproval" ? (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() => handleApproveIdea(idea.id)}
+                              leftIcon={<CheckCircle2 className="h-3 w-3" />}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setRevisionIdea(idea);
+                                setRevisionRemarks("");
+                              }}
+                              leftIcon={<RotateCcw className="h-3 w-3" />}
+                            >
+                              Request Revision
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            {idea.claimedByTeamId ? "In Team Formation" : "Ready"}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Tab 2: Student Onboarding */}
-      {activeSubTab === "roster" && (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <CardTitle className="text-base">Student Roster Onboarding</CardTitle>
-            <Button
-              size="sm"
-              variant="primary"
-              leftIcon={<UserPlus className="h-3.5 w-3.5" />}
-              onClick={() => setIsAddStudentOpen(true)}
-            >
-              Add Student
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center bg-slate-50 space-y-2 cursor-pointer hover:border-brand-primary transition-colors"
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handleCsvFileSelected}
-              />
-              <UploadCloud className="h-6 w-6 text-brand-primary mx-auto" />
-              <div className="text-xs font-semibold text-slate-900">
-                Upload Student Roster CSV
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Columns: <code className="font-mono">USN, Name, Email</code>
-              </p>
-            </div>
           </CardContent>
         </Card>
       )}
@@ -696,6 +1189,297 @@ export const CoordinatorView: React.FC = () => {
         </form>
       </Modal>
 
+      {/* Team & Proposal Details Drawer */}
+      <SlideOverDrawer
+        isOpen={Boolean(selectedTeamForDetails)}
+        onClose={() => setSelectedTeamId(null)}
+        title={selectedTeamForDetails ? `${selectedTeamForDetails.teamCode} — Team Details` : "Team Details"}
+        subtitle={selectedTeamForDetails?.trackName || "Department Project Team"}
+        footer={
+          selectedTeamForDetails ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              {selectedTeamForDetails.status !== "Archived" && selectedTeamForDetails.status !== "Completed" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const target = selectedTeamForDetails;
+                    setSelectedTeamId(null);
+                    setOverrideTeam(target);
+                    setOverrideNewGuideId(target.guideUserId || "");
+                    setOverrideReason("");
+                  }}
+                >
+                  Raise Exception
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                {selectedTeamForDetails.status === "PendingCoordinator" && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        const target = selectedTeamForDetails;
+                        setSelectedTeamId(null);
+                        setReturnTargetTeam(target);
+                        setReturnRemarks("");
+                      }}
+                    >
+                      Return for Changes
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      isLoading={approvingTeamId === selectedTeamForDetails.teamId}
+                      leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                      onClick={() => handleApproveTeam(selectedTeamForDetails.teamId)}
+                    >
+                      Approve
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null
+        }
+      >
+        {selectedTeamForDetails && (
+          <div className="space-y-5 text-xs">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">{selectedTeamForDetails.title}</h3>
+                <Badge variant={getTeamStatusMeta(selectedTeamForDetails.status).variant} size="sm">
+                  {getTeamStatusMeta(selectedTeamForDetails.status).label}
+                </Badge>
+              </div>
+              <div className="text-[11px] text-slate-600">
+                {selectedTeamForDetails.domainTag}
+                {selectedTeamForDetails.sdgCode ? ` • ${selectedTeamForDetails.sdgCode}` : ""}
+              </div>
+              {selectedTeamForDetails.abstract && (
+                <p className="text-slate-700 leading-relaxed pt-1 border-t border-slate-200/80 whitespace-pre-line">
+                  {selectedTeamForDetails.abstract}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                <Users className="h-3.5 w-3.5 text-slate-500" />
+                <span>Team Roster ({selectedTeamForDetails.memberCount})</span>
+              </div>
+              {selectedTeamForDetails.members && selectedTeamForDetails.members.length > 0 ? (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {selectedTeamForDetails.members.map((m) => (
+                    <div key={m.userId} className="px-3 py-2.5 bg-white flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                          <span>{m.fullName}</span>
+                          {m.isTeamLead && (
+                            <Badge variant="success" size="sm">
+                              Lead
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono">{m.enrollmentNumber}</div>
+                      </div>
+                      {m.moduleResponsibility && (
+                        <span className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                          {m.moduleResponsibility}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-slate-500 italic">No active members found.</div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block font-semibold text-slate-900">Faculty Guide Allocation</label>
+              {selectedTeamForDetails.preferredGuideName && !selectedTeamForDetails.guideUserId && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                  Student Requested Preferred Guide: <strong>{selectedTeamForDetails.preferredGuideName}</strong>
+                </div>
+              )}
+              <div className="p-3 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    {selectedTeamForDetails.guideName || "No guide assigned yet"}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {selectedTeamForDetails.guideUserId
+                      ? "Official faculty mentor allocated to this team"
+                      : "Assign a faculty mentor to review and guide this team"}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={selectedTeamForDetails.guideUserId ? "secondary" : "primary"}
+                  leftIcon={selectedTeamForDetails.guideUserId ? <UserCog className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
+                  onClick={() => openGuideModal(selectedTeamForDetails)}
+                >
+                  {selectedTeamForDetails.guideUserId ? "Change Guide" : "Assign Guide"}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="font-semibold text-slate-900">Approval History &amp; Stage</div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px] text-slate-600">
+                <div className="flex items-center justify-between">
+                  <span>Current Lifecycle Stage</span>
+                  <Badge variant={getTeamStatusMeta(selectedTeamForDetails.status).variant} size="sm">
+                    {getTeamStatusMeta(selectedTeamForDetails.status).label}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Guide Allocation</span>
+                  <span className="font-medium text-slate-800">
+                    {selectedTeamForDetails.guideName ? `Allocated (${selectedTeamForDetails.guideName})` : "Pending Allocation"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </SlideOverDrawer>
+
+      {/* Assign / Change Faculty Guide Modal */}
+      <Modal
+        isOpen={Boolean(guideModalTeam)}
+        onClose={() => setGuideModalTeam(null)}
+        title={guideModalTeam?.guideUserId ? `Change Guide — ${guideModalTeam.teamCode}` : `Assign Guide — ${guideModalTeam?.teamCode ?? ""}`}
+        description={guideModalTeam?.title}
+        maxWidth="md"
+      >
+        {guideModalTeam && (
+          <form onSubmit={handleSubmitGuideAssignment} className="space-y-4 text-xs">
+            {guideModalTeam.guideName && (
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                Current Guide: <strong className="text-slate-900">{guideModalTeam.guideName}</strong>
+              </div>
+            )}
+
+            {guideModalTeam.preferredGuideName && guideModalTeam.preferredGuideUserId && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between gap-2">
+                <span>
+                  Student Requested: <strong>{guideModalTeam.preferredGuideName}</strong>
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setSelectedGuideId(guideModalTeam.preferredGuideUserId!)}
+                >
+                  Select Preferred
+                </Button>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-800">Select Faculty Mentor *</label>
+                <span className="text-[11px] text-slate-500">{faculty.length} department faculty</span>
+              </div>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={guideSearch}
+                  onChange={(e) => setGuideSearch(e.target.value)}
+                  placeholder="Filter faculty by name or designation..."
+                  className="w-full h-8 rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary"
+                />
+              </div>
+              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                {faculty
+                  .filter((f) => {
+                    const q = guideSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      f.fullName.toLowerCase().includes(q) ||
+                      (f.designation || "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((f) => {
+                    const isCurrent = f.id === guideModalTeam.guideUserId;
+                    const isFull = f.currentMentoredTeams >= f.maxMentorTeams && !isCurrent;
+                    const isSelected = selectedGuideId === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        disabled={isFull}
+                        onClick={() => setSelectedGuideId(f.id)}
+                        className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors ${
+                          isFull
+                            ? "bg-slate-50 text-slate-400 cursor-not-allowed"
+                            : isSelected
+                            ? "bg-brand-primary/5 ring-1 ring-inset ring-brand-primary cursor-pointer"
+                            : "bg-white hover:bg-slate-50 cursor-pointer"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <span className="truncate">{f.fullName}</span>
+                            {isCurrent && (
+                              <Badge variant="neutral" size="sm">
+                                Current
+                              </Badge>
+                            )}
+                            {f.id === guideModalTeam.preferredGuideUserId && !isCurrent && (
+                              <Badge variant="warning" size="sm">
+                                Preferred
+                              </Badge>
+                            )}
+                          </div>
+                          {f.designation && (
+                            <div className="text-[11px] text-slate-500 truncate">{f.designation}</div>
+                          )}
+                        </div>
+                        <Badge variant={isFull ? "danger" : "neutral"} size="sm">
+                          {f.currentMentoredTeams}/{f.maxMentorTeams} {isFull ? "Full" : "Teams"}
+                        </Badge>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            <Input
+              label={guideModalTeam.guideUserId ? "Reason for Change (Optional)" : "Allocation Note (Optional)"}
+              value={guideAssignReason}
+              onChange={(e) => setGuideAssignReason(e.target.value)}
+              placeholder={
+                guideModalTeam.guideUserId
+                  ? "e.g., Balancing faculty workload across tracks"
+                  : "e.g., Aligned with AI & ML domain expertise"
+              }
+            />
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" size="sm" variant="secondary" onClick={() => setGuideModalTeam(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                variant="primary"
+                disabled={!selectedGuideId || assigningGuide}
+                isLoading={assigningGuide}
+              >
+                {guideModalTeam.guideUserId ? "Save Guide Change" : "Assign Guide"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       {/* Exception Override Drawer */}
       <SlideOverDrawer
         isOpen={Boolean(overrideTeam)}
@@ -768,58 +1552,231 @@ export const CoordinatorView: React.FC = () => {
         )}
       </SlideOverDrawer>
 
-      {/* Add Single Student Modal */}
+      {/* Add Existing Approved Idea Modal */}
       <Modal
-        isOpen={isAddStudentOpen}
-        onClose={() => setIsAddStudentOpen(false)}
-        title="Add Student"
-        maxWidth="md"
+        isOpen={isAddIdeaOpen}
+        onClose={() => setIsAddIdeaOpen(false)}
+        title="Add Approved Project Idea"
+        description="Students can select this idea directly without waiting for approval."
       >
-        <form onSubmit={handleAddSingleStudent} className="space-y-3 text-xs">
+        <form onSubmit={handleAddApprovedIdea} className="space-y-4">
           <Input
-            label="Full Name *"
-            value={studentFullName}
-            onChange={(e) => setStudentFullName(e.target.value)}
+            label="Project Title *"
+            value={newIdeaTitle}
+            onChange={(e) => setNewIdeaTitle(e.target.value)}
+            placeholder="e.g., Smart Campus Energy Monitor"
             required
           />
-          <Input
-            label="Enrollment / USN *"
-            value={studentUsn}
-            onChange={(e) => setStudentUsn(e.target.value)}
+          <Textarea
+            label="Problem Statement *"
+            rows={3}
+            value={newIdeaProblem}
+            onChange={(e) => setNewIdeaProblem(e.target.value)}
+            placeholder="Describe the problem being solved (min 10 characters)..."
             required
           />
-          <Input
-            label="Institutional Email *"
-            type="email"
-            value={studentEmail}
-            onChange={(e) => setStudentEmail(e.target.value)}
+          <Textarea
+            label="Proposed Solution *"
+            rows={3}
+            value={newIdeaSolution}
+            onChange={(e) => setNewIdeaSolution(e.target.value)}
+            placeholder="Describe the proposed technical approach (min 10 characters)..."
             required
           />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Semester"
-              type="number"
-              min={1}
-              max={10}
-              value={studentSemester}
-              onChange={(e) => setStudentSemester(parseInt(e.target.value, 10) || 6)}
-            />
-            <Input
-              label="Batch (Optional)"
-              value={studentBatch}
-              onChange={(e) => setStudentBatch(e.target.value)}
-              placeholder="e.g. 2023-2027"
-            />
-          </div>
+          <SearchableSelect
+            label="Domain"
+            required
+            placeholder="Search and select a domain..."
+            options={PREDEFINED_DOMAINS}
+            value={newIdeaDomain}
+            onChange={setNewIdeaDomain}
+          />
+          <SdgMultiSelect
+            primarySdg={newIdeaPrimarySdg}
+            secondarySdgs={newIdeaSecondarySdgs}
+            onChange={(primary, secondary) => {
+              setNewIdeaPrimarySdg(primary);
+              setNewIdeaSecondarySdgs(secondary);
+            }}
+          />
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button size="sm" variant="secondary" type="button" onClick={() => setIsAddStudentOpen(false)}>
+            <Button size="sm" variant="secondary" type="button" onClick={() => setIsAddIdeaOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" type="submit" isLoading={isAddingStudent}>
-              Provision Student
+            <Button size="sm" variant="primary" type="submit" isLoading={savingIdea}>
+              Add Approved Idea
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Bulk Upload Project Ideas Modal */}
+      <Modal
+        isOpen={isBulkIdeaOpen}
+        onClose={() => setIsBulkIdeaOpen(false)}
+        size="xl"
+        title="Bulk Upload Project Ideas"
+        description="Download the Excel template, fill in your ideas, and upload to review before importing."
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <Button size="sm" variant="ghost" onClick={() => setIsBulkIdeaOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!bulkPreview || bulkPreview.validRows === 0 || bulkPreview.invalidRows > 0 || bulkImporting}
+              isLoading={bulkImporting}
+              onClick={handleConfirmBulkImport}
+            >
+              {bulkPreview && bulkPreview.validRows > 0
+                ? `Import ${bulkPreview.validRows} Idea${bulkPreview.validRows === 1 ? "" : "s"}`
+                : "Import Ideas"}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-slate-200 bg-slate-50">
+            <div>
+              <div className="font-semibold text-slate-900">1. Download &amp; Fill Excel Template</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Columns: Project Title, Problem Statement, Proposed Solution, Domain, SDG Goals (Optional — enter SDG numbers like &ldquo;4, 9, 11&rdquo;; first is Primary, max 3)
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<Download className="h-3.5 w-3.5" />}
+              onClick={handleDownloadIdeasTemplate}
+            >
+              Download Excel Template
+            </Button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-dashed border-slate-300 bg-white">
+            <div>
+              <div className="font-semibold text-slate-900">2. Upload Completed Excel (.xlsx)</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                All rows are validated for completeness and duplicates before import.
+              </div>
+            </div>
+            <div>
+              <input
+                ref={ideaExcelInputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={handleIdeaExcelSelected}
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                isLoading={bulkPreviewLoading}
+                leftIcon={<UploadCloud className="h-3.5 w-3.5" />}
+                onClick={() => ideaExcelInputRef.current?.click()}
+              >
+                Select .xlsx File
+              </Button>
+            </div>
+          </div>
+
+          {bulkError && (
+            <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800">
+              {bulkError}
+            </div>
+          )}
+
+          {bulkPreview && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  Preview ({bulkPreview.totalRows} row{bulkPreview.totalRows === 1 ? "" : "s"})
+                </span>
+                <div className="flex items-center gap-2">
+                  <Badge variant="success" size="sm">{bulkPreview.validRows} Valid</Badge>
+                  {bulkPreview.invalidRows > 0 && (
+                    <Badge variant="danger" size="sm">{bulkPreview.invalidRows} Invalid</Badge>
+                  )}
+                </div>
+              </div>
+
+              {bulkPreview.invalidRows > 0 && (
+                <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-[11px]">
+                  Fix the highlighted errors in your Excel file and re-upload before importing.
+                </div>
+              )}
+
+              <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-3 font-semibold">Row</th>
+                      <th className="py-2 px-3 font-semibold">Project Title</th>
+                      <th className="py-2 px-3 font-semibold">Domain</th>
+                      <th className="py-2 px-3 font-semibold">SDG Goals</th>
+                      <th className="py-2 px-3 font-semibold">Validation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {bulkPreview.rows.map((r) => (
+                      <tr key={r.rowNumber} className={r.isValid ? "" : "bg-rose-50/60"}>
+                        <td className="py-2 px-3 font-mono text-slate-500">{r.rowNumber}</td>
+                        <td className="py-2 px-3 font-medium text-slate-900">{r.title || "—"}</td>
+                        <td className="py-2 px-3 text-slate-600">{r.domainTag || "—"}</td>
+                        <td className="py-2 px-3 text-slate-500 text-[11px]">
+                          {r.sdgCode
+                            ? [r.sdgCode, ...r.secondarySdgCodes].map((c) => formatSdgLabel(c)).join(", ")
+                            : "—"}
+                        </td>
+                        <td className="py-2 px-3">
+                          {r.isValid ? (
+                            <Badge variant="success" size="sm">Valid</Badge>
+                          ) : (
+                            <span className="text-[11px] text-rose-700 font-medium">
+                              {r.errors.join(" ")}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Request Idea Revision Modal */}
+      <Modal
+        isOpen={Boolean(revisionIdea)}
+        onClose={() => setRevisionIdea(null)}
+        title="Request Idea Revision"
+        description={revisionIdea ? `Provide feedback for "${revisionIdea.title}".` : undefined}
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <Button size="sm" variant="ghost" onClick={() => setRevisionIdea(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={revisionRemarks.trim().length < 5}
+              onClick={handleRequestIdeaRevision}
+            >
+              Send Feedback
+            </Button>
+          </div>
+        }
+      >
+        <Textarea
+          label="Revision Remarks *"
+          rows={3}
+          value={revisionRemarks}
+          onChange={(e) => setRevisionRemarks(e.target.value)}
+          placeholder="Explain what needs to be refined before approval (min 5 characters)..."
+        />
       </Modal>
     </div>
   );
