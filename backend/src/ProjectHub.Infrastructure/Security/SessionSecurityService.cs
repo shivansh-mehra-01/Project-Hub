@@ -70,7 +70,7 @@ public class SessionSecurityService : ISessionSecurityService
         if (!_tenantContext.HasTenant &&
             Guid.TryParse(principal.FindFirst("college_id")?.Value, out var claimCollegeId))
         {
-            _tenantContext.SetTenant(claimCollegeId);
+            _tenantContext.CollegeId = claimCollegeId;
         }
 
         var user = await _context.Users
