@@ -15,23 +15,23 @@ namespace ProjectHub.Infrastructure.Security;
 public class SessionSecurityService : ISessionSecurityService
 {
     private readonly ProjectHubDbContext _context;
-    private readonly ITenantContext _tenantContext;
+    private readonly ITenantContext? _tenantContext;
     private readonly IHostEnvironment _environment;
     private readonly IConnectionMultiplexer? _redis;
     private readonly ILogger<SessionSecurityService> _logger;
 
     public SessionSecurityService(
         ProjectHubDbContext context,
-        ITenantContext tenantContext,
         IHostEnvironment environment,
         ILogger<SessionSecurityService> logger,
-        IConnectionMultiplexer? redis = null)
+        IConnectionMultiplexer? redis = null,
+        ITenantContext? tenantContext = null)
     {
         _context = context;
-        _tenantContext = tenantContext;
         _environment = environment;
         _logger = logger;
         _redis = redis;
+        _tenantContext = tenantContext;
     }
 
     public async Task<(bool IsValid, string? FailureReason)> ValidateAccessTokenAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
@@ -67,7 +67,8 @@ public class SessionSecurityService : ISessionSecurityService
             }
         }
 
-        if (!_tenantContext.HasTenant &&
+        if (_tenantContext != null &&
+            !_tenantContext.HasTenant &&
             Guid.TryParse(principal.FindFirst("college_id")?.Value, out var claimCollegeId))
         {
             _tenantContext.CollegeId = claimCollegeId;
