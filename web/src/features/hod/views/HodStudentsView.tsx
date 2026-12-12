@@ -19,11 +19,15 @@ import { EmptyState } from "@/design-system/patterns/EmptyState";
 import { hodApi } from "@/lib/api/hodApi";
 import { HodAcademicContextDto, HodDepartmentStudentDto } from "@/lib/api/types";
 
-export const HodStudentsView: React.FC = () => {
-  useDashboardHeader({
-    title: "Department Students & Enrollment",
-    breadcrumb: "HOD Console • Students",
-  });
+export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  useDashboardHeader(
+    embedded
+      ? undefined
+      : {
+          title: "Department Students & Enrollment",
+          breadcrumb: "HOD Console • Students",
+        }
+  );
 
   const [students, setStudents] = useState<HodDepartmentStudentDto[]>([]);
   const [context, setContext] = useState<HodAcademicContextDto | null>(null);
@@ -183,34 +187,35 @@ export const HodStudentsView: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Department Students &amp; Semester Enrollment
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            View students in{" "}
-            <span className="font-semibold text-slate-700">
-              {context?.departmentName || "your department"}
-            </span>{" "}
-            and assign active semester enrollments so they can access open project tracks.
-          </p>
-        </div>
+      {(!embedded || selectedIds.size > 0) && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {!embedded ? (
+            <p className="text-xs text-slate-500">
+              View students in{" "}
+              <span className="font-semibold text-slate-700">
+                {context?.departmentName || "your department"}
+              </span>{" "}
+              and assign active semester enrollments so they can access open project tracks.
+            </p>
+          ) : (
+            <div />
+          )}
 
-        {selectedIds.size > 0 && (
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<UserCheck className="h-4 w-4" />}
-            onClick={() => {
-              setTargetSemester(1);
-              setBulkModalOpen(true);
-            }}
-          >
-            Enroll {selectedIds.size} Selected to Semester
-          </Button>
-        )}
-      </div>
+          {selectedIds.size > 0 && (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<UserCheck className="h-4 w-4" />}
+              onClick={() => {
+                setTargetSemester(1);
+                setBulkModalOpen(true);
+              }}
+            >
+              Enroll {selectedIds.size} Selected to Semester
+            </Button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">

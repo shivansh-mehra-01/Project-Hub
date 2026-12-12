@@ -14,6 +14,7 @@ public class ProjectTeam : BaseEntity, ITenantEntity
     public Guid CollegeId { get; set; }
     public Guid DepartmentId { get; set; }
     public Guid AcademicTrackId { get; set; }
+    public Guid? ProjectIdeaId { get; set; }
 
     /// <summary>
     /// Lineage identifier shared across consecutive academic project phases (e.g., Minor to Major continuity).
@@ -60,6 +61,7 @@ public class ProjectTeam : BaseEntity, ITenantEntity
     public CollegeTenant? College { get; set; }
     public Department? Department { get; set; }
     public AcademicTrack? AcademicTrack { get; set; }
+    public ProjectIdea? ProjectIdea { get; set; }
     public UserAccount? GuideUser { get; set; }
     public UserAccount? PreferredGuideUser { get; set; }
     public UserAccount? GuideAllocatedByUser { get; set; }

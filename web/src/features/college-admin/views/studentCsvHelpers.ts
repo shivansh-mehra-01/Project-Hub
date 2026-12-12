@@ -55,8 +55,10 @@ export function generateStudentCsvTemplate(departments: DepartmentDto[] = []): s
   const secondDept = departments[1]?.code || firstDept;
   const rows: string[][] = [
     [...STUDENT_CSV_HEADERS],
-    ["Aarav Sharma", "aarav.sharma@gmail.com", "0176CS231001", firstDept, "BTECH", "2023", "5"],
-    ["Diya Verma", "diya.verma@gmail.com", "0176EC231002", secondDept, "BTECH", "2023", "5"],
+    ["Aarav Sharma", "aarav.sharma@gmail.com", "0176CS261001", firstDept, "BTECH", "2026", "1"],
+    ["Diya Verma", "diya.verma@gmail.com", "0176EC251002", secondDept, "BTECH", "2025", "3"],
+    ["Rohan Mehta", "rohan.mehta@gmail.com", "0176CS241003", firstDept, "BTECH", "2024", "5"],
+    ["Ananya Singh", "ananya.singh@gmail.com", "0176CS231004", firstDept, "BTECH", "2023", "7"],
   ];
   return "\uFEFF" + rows.map((row) => row.map(escapeCsvField).join(",")).join("\r\n") + "\r\n";
 }

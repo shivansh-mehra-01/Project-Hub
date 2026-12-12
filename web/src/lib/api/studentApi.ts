@@ -36,6 +36,10 @@ import {
   SubmitGuidePreferenceRequest,
   ProjectProgressDto,
   UpdateTaskStatusRequest,
+  ProjectIdeaItemDto,
+  StudentProjectIdeasResponse,
+  SubmitProjectIdeaRequest,
+  SubmitTeamForApprovalRequest,
 } from "./types";
 
 export const studentApi = {
@@ -122,6 +126,23 @@ export const studentApi = {
 
   createTeam: (data: CreateStudentTeamRequest) =>
     apiClient.post<StudentTeamRosterDto>("/api/student/teams", data),
+
+  getProjectIdeas: (trackId?: string) =>
+    apiClient.get<StudentProjectIdeasResponse>("/api/student/project-ideas", {
+      params: trackId ? { trackId } : undefined,
+    }),
+
+  submitProjectIdea: (data: SubmitProjectIdeaRequest) =>
+    apiClient.post<ProjectIdeaItemDto>("/api/student/project-ideas", data),
+
+  updateOwnProjectIdea: (ideaId: string, data: SubmitProjectIdeaRequest) =>
+    apiClient.put<ProjectIdeaItemDto>(`/api/student/project-ideas/${ideaId}`, data),
+
+  submitTeamForApproval: (data?: SubmitTeamForApprovalRequest) =>
+    apiClient.post<{ success: boolean; teamId: string; status: string; message: string }>(
+      "/api/student/teams/current/submit",
+      data || {}
+    ),
 
   getCurrentTeamRoster: () =>
     apiClient.get<StudentTeamRosterDto>("/api/student/teams/current"),

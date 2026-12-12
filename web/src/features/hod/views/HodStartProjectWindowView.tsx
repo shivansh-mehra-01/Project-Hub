@@ -22,7 +22,7 @@ import { Textarea } from "@/design-system/components/Textarea";
 import { Badge } from "@/design-system/components/Badge";
 import { Modal } from "@/design-system/components/Modal";
 import { hodApi } from "@/lib/api/hodApi";
-import { FacultyWorkloadDto, HodAcademicContextDto } from "@/lib/api/types";
+import { CollegeTrackDto, FacultyWorkloadDto, HodAcademicContextDto } from "@/lib/api/types";
 import { HodProjectsTabBar } from "../components/HodProjectsTabBar";
 
 type ProjectTypeOption = "Minor 1" | "Minor 2" | "Major 1" | "Major 2";
@@ -64,6 +64,7 @@ export const HodStartProjectWindowView: React.FC = () => {
 
   const [context, setContext] = useState<HodAcademicContextDto | null>(null);
   const [faculty, setFaculty] = useState<FacultyWorkloadDto[]>([]);
+  const [existingTracks, setExistingTracks] = useState<CollegeTrackDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -97,13 +98,15 @@ export const HodStartProjectWindowView: React.FC = () => {
       try {
         setLoading(true);
         setLoadError(null);
-        const [ctxData, facData] = await Promise.all([
+        const [ctxData, facData, tracksData] = await Promise.all([
           hodApi.getAcademicContext(),
           hodApi.getFaculty(),
+          hodApi.getTracks().catch(() => [] as CollegeTrackDto[]),
         ]);
         if (!mounted) return;
         setContext(ctxData);
         setFaculty(facData);
+        setExistingTracks(tracksData || []);
       } catch (err: unknown) {
         if (!mounted) return;
         setLoadError(err instanceof Error ? err.message : "Failed to load academic configuration.");
@@ -123,6 +126,22 @@ export const HodStartProjectWindowView: React.FC = () => {
   }, [context]);
 
   const academicYear = activeSession?.label || "";
+
+  const activeTrackBySemester = useMemo(() => {
+    const map = new Map<number, CollegeTrackDto>();
+    for (const t of existingTracks) {
+      const status = t.status ?? (t.isActive ? "Open" : "Closed");
+      const sameYear = !academicYear || !t.academicYear || t.academicYear === academicYear;
+      if (status !== "Closed" && t.semesterNumber && sameYear) {
+        map.set(t.semesterNumber, t);
+      }
+    }
+    return map;
+  }, [existingTracks, academicYear]);
+
+  const activeTrackForSelectedSem = semesterNumber
+    ? activeTrackBySemester.get(Number(semesterNumber)) ?? null
+    : null;
 
   const applicableBatch = useMemo(() => {
     if (!semesterNumber || !context?.semesterBatches?.length) return "";
@@ -157,13 +176,18 @@ export const HodStartProjectWindowView: React.FC = () => {
 
     if (!academicYear) return "No active Academic Year is configured for your institution.";
 
+    const activeForSem = activeTrackBySemester.get(semNum);
+    if (activeForSem) {
+      return `An active project ('${activeForSem.name}') already exists for this semester. Close it in Project Tracks before creating a new one.`;
+    }
+
     const minVal = Number(minTeamSize);
     const maxVal = Number(maxTeamSize);
-    if (!Number.isInteger(minVal) || minVal < 1) {
-      return "Minimum Team Size must be a positive whole number (at least 1).";
+    if (!Number.isInteger(minVal) || minVal < 2) {
+      return "Minimum Team Size must be at least 2 members.";
     }
-    if (!Number.isInteger(maxVal) || maxVal < 1) {
-      return "Maximum Team Size must be a positive whole number (at least 1).";
+    if (!Number.isInteger(maxVal) || maxVal < 2) {
+      return "Maximum Team Size must be at least 2 members.";
     }
     if (minVal > maxVal) {
       return "Minimum Team Size must not exceed Maximum Team Size.";
@@ -175,8 +199,8 @@ export const HodStartProjectWindowView: React.FC = () => {
     if (!registrationOpens) return "Please select the Registration Opens date.";
     if (!registrationDeadline) return "Please select the Registration Deadline date.";
 
-    const openDate = new Date(`${registrationOpens}T00:00:00Z`);
-    const deadlineDate = new Date(`${registrationDeadline}T23:59:59Z`);
+    const openDate = new Date(`${registrationOpens}T00:00:00`);
+    const deadlineDate = new Date(`${registrationDeadline}T23:59:59`);
     if (Number.isNaN(openDate.getTime()) || Number.isNaN(deadlineDate.getTime())) {
       return "Please provide valid registration dates.";
     }
@@ -215,8 +239,8 @@ export const HodStartProjectWindowView: React.FC = () => {
           : undefined;
 
       const windowName = `${projectType} — ${selectedSemesterLabel}`;
-      const opensIso = new Date(`${registrationOpens}T00:00:00Z`).toISOString();
-      const deadlineIso = new Date(`${registrationDeadline}T23:59:59Z`).toISOString();
+      const opensIso = new Date(`${registrationOpens}T00:00:00`).toISOString();
+      const deadlineIso = new Date(`${registrationDeadline}T23:59:59`).toISOString();
 
       await hodApi.createTrack({
         name: windowName,
@@ -226,7 +250,7 @@ export const HodStartProjectWindowView: React.FC = () => {
         academicSessionId: activeSession?.id,
         semesterTermId: validTermId,
         semesterNumber: semNum,
-        participationMode: Number(maxTeamSize) === 1 ? "Individual" : "Team",
+        participationMode: "Team",
         minTeamSize: Number(minTeamSize),
         maxTeamSize: Number(maxTeamSize),
         registrationOpensUtc: opensIso,
@@ -253,22 +277,18 @@ export const HodStartProjectWindowView: React.FC = () => {
       <HodProjectsTabBar />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Start Project Window
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Initiate a new academic project cycle for{" "}
-            <span className="font-semibold text-slate-700">
-              {context?.departmentName || "your department"}
-            </span>
-            . Eligible students will be able to form teams and submit proposals once registration opens.
-          </p>
-        </div>
+        <p className="text-xs text-slate-500">
+          Initiate a new academic project cycle for{" "}
+          <span className="font-semibold text-slate-700">
+            {context?.departmentName || "your department"}
+          </span>
+          . Eligible students can form teams and submit ideas once registration opens.
+        </p>
 
         <Button
           variant="secondary"
           size="sm"
+          className="shrink-0"
           leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
           onClick={() => router.push("/hod/projects/tracks")}
         >
@@ -344,17 +364,23 @@ export const HodStartProjectWindowView: React.FC = () => {
                     : undefined
                 }
                 error={
-                  projectType && semesterNumber
-                    ? isTypeCompatibleWithSemester(projectType, Number(semesterNumber)) ?? undefined
-                    : undefined
+                  (projectType && semesterNumber
+                    ? isTypeCompatibleWithSemester(projectType, Number(semesterNumber))
+                    : null) ??
+                  (activeTrackForSelectedSem
+                    ? `Active project '${activeTrackForSelectedSem.name}' exists for this semester. Close it first.`
+                    : undefined)
                 }
               >
                 <option value="">Select semester</option>
-                {SEMESTER_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={String(opt.value)}>
-                    {opt.label}
-                  </option>
-                ))}
+                {SEMESTER_OPTIONS.map((opt) => {
+                  const activeTrack = activeTrackBySemester.get(opt.value);
+                  return (
+                    <option key={opt.value} value={String(opt.value)}>
+                      {opt.label}{activeTrack ? ` (Active: ${activeTrack.name})` : ""}
+                    </option>
+                  );
+                })}
               </Select>
 
               <Input
@@ -390,25 +416,87 @@ export const HodStartProjectWindowView: React.FC = () => {
                 Configure allowed team size bounds for student registrations in this window.
               </CardDescription>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label="Minimum Team Size *"
-                type="number"
-                min={1}
-                max={10}
-                step={1}
-                value={minTeamSize}
-                onChange={(e) => setMinTeamSize(e.target.value)}
-              />
-              <Input
-                label="Maximum Team Size *"
-                type="number"
-                min={1}
-                max={10}
-                step={1}
-                value={maxTeamSize}
-                onChange={(e) => setMaxTeamSize(e.target.value)}
-              />
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {[
+                  {
+                    id: "flexible",
+                    label: "Flexible Range (Min – Max)",
+                    active: minTeamSize !== maxTeamSize,
+                    onClick: () => {
+                      if (minTeamSize === maxTeamSize) {
+                        setMinTeamSize("2");
+                        setMaxTeamSize("4");
+                      }
+                    },
+                  },
+                  {
+                    id: "fixed",
+                    label: "Fixed Team Size",
+                    active: minTeamSize === maxTeamSize,
+                    onClick: () => {
+                      const val = Number(maxTeamSize) >= 2 ? maxTeamSize : "3";
+                      setMinTeamSize(val);
+                      setMaxTeamSize(val);
+                    },
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={opt.onClick}
+                    className={`px-3 py-1.5 rounded-lg font-medium border transition-colors cursor-pointer ${
+                      opt.active
+                        ? "bg-emerald-700 text-white border-emerald-700"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {minTeamSize === maxTeamSize ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                  <Input
+                    label="Fixed Team Size *"
+                    type="number"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={maxTeamSize}
+                    onChange={(e) => {
+                      setMinTeamSize(e.target.value);
+                      setMaxTeamSize(e.target.value);
+                    }}
+                  />
+                  <p className="text-xs text-slate-500 pb-2">
+                    Every team must have exactly <strong className="text-slate-800">{maxTeamSize || "1"}</strong>{" "}
+                    {maxTeamSize === "1" ? "member" : "members"}.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label="Minimum Team Size *"
+                    type="number"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={minTeamSize}
+                    onChange={(e) => setMinTeamSize(e.target.value)}
+                  />
+                  <Input
+                    label="Maximum Team Size *"
+                    type="number"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={maxTeamSize}
+                    onChange={(e) => setMaxTeamSize(e.target.value)}
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -424,19 +512,70 @@ export const HodStartProjectWindowView: React.FC = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label="Registration Opens *"
-                type="date"
-                value={registrationOpens}
-                onChange={(e) => setRegistrationOpens(e.target.value)}
-              />
-              <Input
-                label="Registration Deadline *"
-                type="date"
-                value={registrationDeadline}
-                min={registrationOpens || undefined}
-                onChange={(e) => setRegistrationDeadline(e.target.value)}
-              />
+              <div className="space-y-2">
+                <Input
+                  label="Registration Opens *"
+                  type="date"
+                  value={registrationOpens}
+                  onChange={(e) => setRegistrationOpens(e.target.value)}
+                />
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {[
+                    { label: "Today", days: 0 },
+                    { label: "Tomorrow", days: 1 },
+                    {
+                      label: "Next Monday",
+                      days: ((8 - new Date().getDay()) % 7) || 7,
+                    },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + preset.days);
+                        const y = d.getFullYear();
+                        const m = String(d.getMonth() + 1).padStart(2, "0");
+                        const day = String(d.getDate()).padStart(2, "0");
+                        setRegistrationOpens(`${y}-${m}-${day}`);
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Input
+                  label="Registration Deadline *"
+                  type="date"
+                  value={registrationDeadline}
+                  min={registrationOpens || undefined}
+                  onChange={(e) => setRegistrationDeadline(e.target.value)}
+                />
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {[
+                    { label: "+7 Days", days: 7 },
+                    { label: "+14 Days", days: 14 },
+                    { label: "+30 Days", days: 30 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const base = registrationOpens ? new Date(registrationOpens) : new Date();
+                        base.setDate(base.getDate() + preset.days);
+                        setRegistrationDeadline(base.toISOString().slice(0, 10));
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </CardContent>
           </Card>
 
@@ -496,7 +635,7 @@ export const HodStartProjectWindowView: React.FC = () => {
               variant="secondary"
               leftIcon={<Eye className="h-4 w-4" />}
               onClick={handlePreview}
-              disabled={submitting}
+              disabled={submitting || Boolean(activeTrackForSelectedSem)}
             >
               Preview
             </Button>
@@ -505,7 +644,7 @@ export const HodStartProjectWindowView: React.FC = () => {
               variant="primary"
               leftIcon={<Rocket className="h-4 w-4" />}
               onClick={handleStartWindow}
-              disabled={submitting}
+              disabled={submitting || Boolean(activeTrackForSelectedSem)}
             >
               {submitting ? "Starting Window..." : "Start Window"}
             </Button>

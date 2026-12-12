@@ -19,6 +19,7 @@ namespace ProjectHub.Api.Controllers;
 [Authorize(Policy = ProjectHubPolicies.HodOnly)]
 public class HodController : ControllerBase
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _trackCreationLocks = new();
     private readonly ProjectHubDbContext _context;
     private readonly ITenantContext _tenantContext;
     private readonly IFileStorageService _fileStorageService;
@@ -542,22 +543,17 @@ public class HodController : ControllerBase
 
         var normalizedName = request.Name.Trim();
         var normalizedYear = request.AcademicYear.Trim();
-        var duplicateExists = await _context.AcademicTracks
-            .AnyAsync(t => t.CollegeId == collegeId &&
-                           t.DepartmentId == deptId &&
-                           t.AcademicYear == normalizedYear &&
-                           t.Name.ToLower() == normalizedName.ToLower() &&
-                           !t.IsDeleted);
-        if (duplicateExists)
+
+        if (request.ParticipationMode == ParticipationMode.Individual)
         {
-            return Conflict(new { message = $"A track named '{normalizedName}' already exists for academic year {normalizedYear} in your department." });
+            return BadRequest(new { message = "Individual (solo) projects are not supported in V1. All projects must be team-based." });
         }
 
-        var minSize = request.ParticipationMode == ParticipationMode.Individual ? 1 : request.MinTeamSize;
-        var maxSize = request.ParticipationMode == ParticipationMode.Individual ? 1 : request.MaxTeamSize;
-        if (minSize < 1 || maxSize < minSize || maxSize > 10)
+        var minSize = request.MinTeamSize;
+        var maxSize = request.MaxTeamSize;
+        if (minSize < 2 || maxSize < minSize || maxSize > 10)
         {
-            return BadRequest(new { message = "Team size bounds must satisfy 1 <= MinTeamSize <= MaxTeamSize <= 10." });
+            return BadRequest(new { message = "Team size bounds must satisfy 2 <= MinTeamSize <= MaxTeamSize <= 10." });
         }
 
         var status = request.LaunchImmediately ? AcademicTrackStatus.Open : AcademicTrackStatus.Draft;
@@ -571,12 +567,12 @@ public class HodController : ControllerBase
             SemesterTermId = semesterTermId,
             SubjectOfferingId = subjectOfferingId,
             CurriculumSchemeId = request.CurriculumSchemeId,
-            ParticipationMode = request.ParticipationMode,
+            ParticipationMode = ParticipationMode.Team,
             EnrolmentMode = request.EnrolmentMode,
             MinTeamSize = minSize,
             MaxTeamSize = maxSize,
-            AllowCrossBranchTeams = request.AllowCrossBranchTeams,
-            AllowInterdisciplinaryTeams = request.AllowInterdisciplinaryTeams,
+            AllowCrossBranchTeams = false,
+            AllowInterdisciplinaryTeams = false,
             Name = normalizedName,
             Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             AcademicYear = normalizedYear,
@@ -602,17 +598,63 @@ public class HodController : ControllerBase
             return BadRequest(new { message = ex.Message });
         }
 
-        await _context.AcademicTracks.AddAsync(track);
-        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        var deptLock = _trackCreationLocks.GetOrAdd($"{collegeId}:{deptId}", _ => new SemaphoreSlim(1, 1));
+        await deptLock.WaitAsync();
+        try
         {
-            ActorUserId = _tenantContext.UserId,
-            Action = "HOD_CREATE_TRACK",
-            TargetTenantId = collegeId,
-            TargetEntity = "AcademicTrack",
-            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new { trackId = track.Id, departmentId = deptId, name = track.Name, status = track.Status.ToString() }),
-            OccurredAtUtc = DateTime.UtcNow
-        });
-        await _context.SaveChangesAsync();
+            // V1 Rule: Only one active (non-Closed) project per semester within the same academic year/session
+            if (semesterTermId.HasValue || semNumber > 0)
+            {
+                var activeSemesterTrack = await _context.AcademicTracks
+                    .Include(t => t.SemesterTerm)
+                    .FirstOrDefaultAsync(t =>
+                        t.CollegeId == collegeId &&
+                        t.DepartmentId == deptId &&
+                        !t.IsDeleted &&
+                        t.Status != AcademicTrackStatus.Closed &&
+                        ((semesterTermId.HasValue && t.SemesterTermId == semesterTermId.Value) ||
+                         (semNumber > 0 &&
+                          t.SemesterTerm != null &&
+                          t.SemesterTerm.SemesterNumber == semNumber &&
+                          ((sessionId.HasValue && t.AcademicSessionId == sessionId.Value) ||
+                           (!sessionId.HasValue && t.AcademicYear == normalizedYear)))));
+                if (activeSemesterTrack != null)
+                {
+                    return Conflict(new
+                    {
+                        message = $"An active project ('{activeSemesterTrack.Name}') already exists for this semester. Close the existing project before creating a new one."
+                    });
+                }
+            }
+
+            var duplicateExists = await _context.AcademicTracks
+                .AnyAsync(t => t.CollegeId == collegeId &&
+                               t.DepartmentId == deptId &&
+                               t.AcademicYear == normalizedYear &&
+                               t.Name.ToLower() == normalizedName.ToLower() &&
+                               t.Status != AcademicTrackStatus.Closed &&
+                               !t.IsDeleted);
+            if (duplicateExists)
+            {
+                return Conflict(new { message = $"An active track named '{normalizedName}' already exists for academic year {normalizedYear} in your department." });
+            }
+
+            await _context.AcademicTracks.AddAsync(track);
+            await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+            {
+                ActorUserId = _tenantContext.UserId,
+                Action = "HOD_CREATE_TRACK",
+                TargetTenantId = collegeId,
+                TargetEntity = "AcademicTrack",
+                MetadataJson = System.Text.Json.JsonSerializer.Serialize(new { trackId = track.Id, departmentId = deptId, name = track.Name, status = track.Status.ToString() }),
+                OccurredAtUtc = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+        }
+        finally
+        {
+            deptLock.Release();
+        }
 
         var createdTrack = await _context.AcademicTracks
             .Include(t => t.Department)
@@ -656,26 +698,22 @@ public class HodController : ControllerBase
             track.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         }
 
-        track.ParticipationMode = request.ParticipationMode;
+        if (request.ParticipationMode == ParticipationMode.Individual)
+        {
+            return BadRequest(new { message = "Individual (solo) projects are not supported in V1. All projects must be team-based." });
+        }
+
+        track.ParticipationMode = ParticipationMode.Team;
         track.EnrolmentMode = request.EnrolmentMode;
-
-        if (track.ParticipationMode == ParticipationMode.Individual)
+        track.MinTeamSize = request.MinTeamSize;
+        track.MaxTeamSize = request.MaxTeamSize;
+        if (track.MinTeamSize < 2 || track.MaxTeamSize < track.MinTeamSize || track.MaxTeamSize > 10)
         {
-            track.MinTeamSize = 1;
-            track.MaxTeamSize = 1;
-        }
-        else
-        {
-            track.MinTeamSize = request.MinTeamSize;
-            track.MaxTeamSize = request.MaxTeamSize;
-            if (track.MinTeamSize < 1 || track.MaxTeamSize < track.MinTeamSize || track.MaxTeamSize > 10)
-            {
-                return BadRequest(new { message = "Team size bounds must satisfy 1 <= MinTeamSize <= MaxTeamSize <= 10." });
-            }
+            return BadRequest(new { message = "Team size bounds must satisfy 2 <= MinTeamSize <= MaxTeamSize <= 10." });
         }
 
-        track.AllowCrossBranchTeams = request.AllowCrossBranchTeams;
-        track.AllowInterdisciplinaryTeams = request.AllowInterdisciplinaryTeams;
+        track.AllowCrossBranchTeams = false;
+        track.AllowInterdisciplinaryTeams = false;
         if (request.ProposalDeadlineUtc.HasValue) track.ProposalDeadlineUtc = request.ProposalDeadlineUtc;
         if (request.FinalSubmissionDeadlineUtc.HasValue) track.FinalSubmissionDeadlineUtc = request.FinalSubmissionDeadlineUtc;
 
@@ -690,6 +728,31 @@ public class HodController : ControllerBase
         track.FinalVivaWeightPct = request.FinalVivaWeightPct;
         track.SharedProjectRubricPct = request.SharedProjectRubricPct;
         track.IndividualStudentRubricPct = request.IndividualStudentRubricPct;
+
+        if (request.CoordinatorUserId.HasValue)
+        {
+            if (request.CoordinatorUserId.Value == Guid.Empty)
+            {
+                track.CoordinatorUserId = null;
+                track.CoordinatorUser = null;
+            }
+            else
+            {
+                var coordinator = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u =>
+                    u.Id == request.CoordinatorUserId.Value &&
+                    u.CollegeId == collegeId &&
+                    u.DepartmentId == deptId &&
+                    (u.Role == UserRole.Faculty || u.Role == UserRole.HOD) &&
+                    u.IsActive &&
+                    !u.IsDeleted);
+                if (coordinator == null)
+                {
+                    return BadRequest(new { message = "Selected faculty coordinator is not an active member of your department." });
+                }
+                track.CoordinatorUserId = coordinator.Id;
+                track.CoordinatorUser = coordinator;
+            }
+        }
 
         try
         {

@@ -77,6 +77,16 @@ export const StudentManagementView: React.FC = () => {
   const [editSemester, setEditSemester] = useState("1");
   const [updating, setUpdating] = useState(false);
 
+  // Year -> Branch -> Student List hierarchy state
+  const [selectedYear, setSelectedYear] = useState<"All" | "Unassigned" | number>("All");
+
+  // Academic Progression Modal State
+  const [showProgressionModal, setShowProgressionModal] = useState(false);
+  const [progressionPreview, setProgressionPreview] = useState<import("@/lib/api/types").StudentProgressionPreviewDto | null>(null);
+  const [loadingProgressionPreview, setLoadingProgressionPreview] = useState(false);
+  const [executingProgression, setExecutingProgression] = useState(false);
+  const [confirmGraduation, setConfirmGraduation] = useState(false);
+
   // Delete & Status Toggle Confirmation State
   const [studentToDelete, setStudentToDelete] = useState<StudentRow | null>(null);
   const [isDeletingStudent, setIsDeletingStudent] = useState(false);
@@ -170,6 +180,36 @@ export const StudentManagementView: React.FC = () => {
     };
   }, []);
 
+  const handleOpenProgressionModal = async () => {
+    setShowProgressionModal(true);
+    setLoadingProgressionPreview(true);
+    setProgressionPreview(null);
+    setConfirmGraduation(false);
+    try {
+      const preview = await collegeApi.previewStudentProgression();
+      setProgressionPreview(preview);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to load progression preview.", "error");
+      setShowProgressionModal(false);
+    } finally {
+      setLoadingProgressionPreview(false);
+    }
+  };
+
+  const handleExecuteProgression = async () => {
+    setExecutingProgression(true);
+    try {
+      const res = await collegeApi.executeStudentProgression(confirmGraduation);
+      showToast(res.message, "success");
+      setShowProgressionModal(false);
+      await loadData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to execute progression.", "error");
+    } finally {
+      setExecutingProgression(false);
+    }
+  };
+
   const handleOpenImportHistory = async () => {
     setShowImportHistoryModal(true);
     setLoadingHistory(true);
@@ -183,6 +223,27 @@ export const StudentManagementView: React.FC = () => {
     }
   };
 
+  // Year-wise and Branch-wise distributions
+  const yearDistribution = useMemo(() => {
+    return [1, 2, 3, 4].map((year) => ({
+      year,
+      label: year === 1 ? "1st Year" : year === 2 ? "2nd Year" : year === 3 ? "3rd Year" : "4th Year",
+      count: students.filter((u) => u.academicYear === year).length,
+    }));
+  }, [students]);
+
+  const branchDistribution = useMemo(() => {
+    const base = selectedYear === "All" ? students : students.filter((u) => u.academicYear === selectedYear);
+    return departments
+      .map((d) => ({
+        id: d.id,
+        code: d.code,
+        name: d.name,
+        count: base.filter((u) => u.departmentId === d.id).length,
+      }))
+      .filter((b) => b.count > 0 || departmentFilter === b.id);
+  }, [students, departments, selectedYear, departmentFilter]);
+
   // Filtered List
   const filteredStudents = useMemo(() => {
     return students.filter((u) => {
@@ -195,12 +256,18 @@ export const StudentManagementView: React.FC = () => {
         (u.enrollmentOrEmployeeCode && u.enrollmentOrEmployeeCode.toLowerCase().includes(q)) ||
         (u.departmentName && u.departmentName.toLowerCase().includes(q));
 
+      const matchesYear =
+        selectedYear === "All"
+          ? true
+          : selectedYear === "Unassigned"
+          ? !u.academicYear
+          : u.academicYear === selectedYear;
       const matchesDept = departmentFilter === "All" || u.departmentId === departmentFilter;
       const matchesStatus = statusFilter === "All" || u.status === statusFilter;
 
-      return matchesSearch && matchesDept && matchesStatus;
+      return matchesSearch && matchesYear && matchesDept && matchesStatus;
     });
-  }, [students, searchQuery, departmentFilter, statusFilter]);
+  }, [students, searchQuery, selectedYear, departmentFilter, statusFilter]);
 
   const paginatedStudents = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -347,6 +414,13 @@ export const StudentManagementView: React.FC = () => {
             <Button
               size="sm"
               variant="secondary"
+              onClick={handleOpenProgressionModal}
+            >
+              Progress Semester
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={handleOpenImportHistory}
               leftIcon={<History className="h-3.5 w-3.5" />}
             >
@@ -403,6 +477,99 @@ export const StudentManagementView: React.FC = () => {
           </span>
           <span className="text-[11px] text-slate-500">Recorded roster imports</span>
         </div>
+      </div>
+
+      {/* Academic Year -> Branch Navigation */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-700">Academic Year</span>
+          {selectedYear !== "All" && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedYear("All");
+                setDepartmentFilter("All");
+                setCurrentPage(1);
+              }}
+              className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            >
+              View All Years
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedYear("All");
+              setCurrentPage(1);
+            }}
+            className={`text-left p-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+              selectedYear === "All"
+                ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <div className="font-semibold">All Years</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{studentCount} students</div>
+          </button>
+          {yearDistribution.map((y) => (
+            <button
+              key={y.year}
+              type="button"
+              onClick={() => {
+                setSelectedYear(y.year);
+                setDepartmentFilter("All");
+                setCurrentPage(1);
+              }}
+              className={`text-left p-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+                selectedYear === y.year
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <div className="font-semibold">{y.label}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{y.count} students</div>
+            </button>
+          ))}
+        </div>
+
+        {branchDistribution.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-semibold text-slate-500 mr-1">Branches:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDepartmentFilter("All");
+                setCurrentPage(1);
+              }}
+              className={`px-2.5 py-1 rounded-full font-medium cursor-pointer ${
+                departmentFilter === "All"
+                  ? "bg-emerald-700 text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              All Branches
+            </button>
+            {branchDistribution.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  setDepartmentFilter(b.id);
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-full font-medium cursor-pointer ${
+                  departmentFilter === b.id
+                    ? "bg-emerald-700 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {b.code} ({b.count})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Main Directory Table */}
@@ -476,13 +643,12 @@ export const StudentManagementView: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-100">
                   <tr>
-                    <th className="p-3">Student Name</th>
-                    <th className="p-3">Student Number</th>
-                    <th className="p-3">Email</th>
-                    <th className="p-3">Department</th>
-                    <th className="p-3">Program</th>
-                    <th className="p-3">Admission Year</th>
-                    <th className="p-3">Current Semester</th>
+                    <th className="p-3">Student</th>
+                    <th className="p-3">USN / Number</th>
+                    <th className="p-3">Branch &amp; Program</th>
+                    <th className="p-3">Admission Batch</th>
+                    <th className="p-3">Year &amp; Semester</th>
+                    <th className="p-3">Status</th>
                     <th className="p-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -499,18 +665,24 @@ export const StudentManagementView: React.FC = () => {
                         <td className="p-3 whitespace-nowrap font-mono text-[11px] text-slate-600">
                           {u.employeeCode || u.enrollmentOrEmployeeCode || "—"}
                         </td>
-                        <td className="p-3">{u.email || "—"}</td>
-                        <td className="p-3 min-w-[140px]">
-                          <div>
-                            <div className="font-medium text-slate-900">{deptDisplay}</div>
-                            {u.departmentCode && (
-                              <div className="text-[10px] text-slate-400 font-mono">{u.departmentCode}</div>
-                            )}
+                        <td className="p-3 min-w-[150px]">
+                          <div className="font-medium text-slate-900">{deptDisplay}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {u.departmentCode ? `${u.departmentCode}` : ""}
+                            {u.courseProgramName || u.programName ? ` • ${u.courseProgramName || u.programName}` : ""}
                           </div>
                         </td>
-                        <td className="p-3">{u.programName || "—"}</td>
-                        <td className="p-3">{u.admissionYear || "—"}</td>
-                        <td className="p-3">{u.currentSemesterTerm || "—"}</td>
+                        <td className="p-3 whitespace-nowrap">{u.admissionBatch || u.admissionYear || "—"}</td>
+                        <td className="p-3 whitespace-nowrap">
+                          {u.academicYear && u.currentSemester
+                            ? `Year ${u.academicYear} • Sem ${u.currentSemester}`
+                            : u.currentSemesterTerm || "—"}
+                        </td>
+                        <td className="p-3 whitespace-nowrap">
+                          <span className="text-[11px] font-medium text-slate-700">
+                            {u.academicStatus || u.status || "Active"}
+                          </span>
+                        </td>
                         <td className="p-3 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-1 whitespace-nowrap">
                             <button
@@ -960,6 +1132,100 @@ export const StudentManagementView: React.FC = () => {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Academic Progression Modal */}
+      <Modal
+        isOpen={showProgressionModal}
+        onClose={() => setShowProgressionModal(false)}
+        title="Academic Semester Progression"
+        description={
+          progressionPreview?.activeSessionLabel
+            ? `Active Session: ${progressionPreview.activeSessionLabel}`
+            : "Preview and execute safe semester progression across all enrolled students."
+        }
+        maxWidth="lg"
+      >
+        {loadingProgressionPreview ? (
+          <div className="py-8 text-center text-xs text-slate-500">Evaluating student enrollments...</div>
+        ) : progressionPreview ? (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                <div className="text-[11px] font-semibold text-emerald-700">Eligible to Promote</div>
+                <div className="text-xl font-bold text-emerald-900 mt-0.5 tabular-nums">
+                  {progressionPreview.eligibleToPromoteCount}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="text-[11px] font-semibold text-slate-600">Graduating</div>
+                <div className="text-xl font-bold text-slate-900 mt-0.5 tabular-nums">
+                  {progressionPreview.graduatingCount}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                <div className="text-[11px] font-semibold text-amber-700">Excluded / Exceptions</div>
+                <div className="text-xl font-bold text-amber-900 mt-0.5 tabular-nums">
+                  {progressionPreview.excludedCount}
+                </div>
+              </div>
+            </div>
+
+            {progressionPreview.items.filter((i) => i.action === "Exclude").length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-semibold text-slate-800">Exceptions &amp; Excluded Students</div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                  {progressionPreview.items
+                    .filter((i) => i.action === "Exclude")
+                    .map((item) => (
+                      <div key={item.studentUserId} className="px-3 py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-slate-900">{item.fullName}</span>
+                          {item.enrollmentNumber && (
+                            <span className="ml-2 font-mono text-[11px] text-slate-500">{item.enrollmentNumber}</span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-amber-700 font-medium">{item.reason}</span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {progressionPreview.graduatingCount > 0 && (
+              <label className="flex items-start gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmGraduation}
+                  onChange={(e) => setConfirmGraduation(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
+                />
+                <span className="text-slate-700">
+                  Confirm graduation for <strong>{progressionPreview.graduatingCount}</strong> final-semester student(s).
+                  If unchecked, final-semester students remain Active.
+                </span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button size="sm" variant="secondary" onClick={() => setShowProgressionModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                isLoading={executingProgression}
+                disabled={
+                  executingProgression ||
+                  (progressionPreview.eligibleToPromoteCount === 0 && progressionPreview.graduatingCount === 0)
+                }
+                onClick={handleExecuteProgression}
+              >
+                Confirm &amp; Execute Progression
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       {/* Roster Import History Modal */}

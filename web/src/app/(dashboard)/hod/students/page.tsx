@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { HodStudentsView } from "@/features/hod/views/HodStudentsView";
+import { HodPeopleView } from "@/features/hod/views/HodPeopleView";
 
 export default function HodStudentsPage() {
   return (
@@ -10,7 +10,7 @@ export default function HodStudentsPage() {
         </div>
       }
     >
-      <HodStudentsView />
+      <HodPeopleView defaultTab="students" />
     </Suspense>
   );
 }

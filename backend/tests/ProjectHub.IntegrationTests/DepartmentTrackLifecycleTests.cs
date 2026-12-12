@@ -331,45 +331,44 @@ public class DepartmentTrackLifecycleTests : IClassFixture<CustomWebApplicationF
     }
 
     [Fact]
-    public async Task Student_IndividualTrack_AllowsSoloProject_And_BlocksTeammateInvitation()
+    public async Task Hod_IndividualTrack_And_CrossBranchFlags_AreRejectedOrDisabledInV1()
     {
         var fx = await SeedFixtureAsync();
         var hodToken = GenerateToken(fx.HodAId, fx.CollegeId, fx.DeptAId, UserRole.HOD);
-        var stuToken = GenerateToken(fx.StudentAId, fx.CollegeId, fx.DeptAId, UserRole.Student);
 
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", hodToken);
-        var trackResp = await _client.PostAsJsonAsync("/api/hod/tracks", new CreateDepartmentTrackRequest
+        var indTrackResp = await _client.PostAsJsonAsync("/api/hod/tracks", new CreateDepartmentTrackRequest
         {
             Name = "Individual Honors Project",
             AcademicYear = "2025-26",
             AcademicSessionId = fx.SessionId,
             SemesterTermId = fx.SemesterId,
             ParticipationMode = ParticipationMode.Individual,
-            MinTeamSize = 2, // Should be forced to 1
-            MaxTeamSize = 4, // Should be forced to 1
+            MinTeamSize = 1,
+            MaxTeamSize = 1,
             LaunchImmediately = true
         });
-        Assert.Equal(HttpStatusCode.OK, trackResp.StatusCode);
-        var track = await trackResp.Content.ReadFromJsonAsync<CollegeTrackDto>();
-        Assert.Equal(1, track!.MinTeamSize);
-        Assert.Equal(1, track.MaxTeamSize);
+        Assert.Equal(HttpStatusCode.BadRequest, indTrackResp.StatusCode);
 
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", stuToken);
-        var createProjectResp = await _client.PostAsJsonAsync("/api/student/teams", new CreateStudentTeamRequest
+        var teamTrackResp = await _client.PostAsJsonAsync("/api/hod/tracks", new CreateDepartmentTrackRequest
         {
-            AcademicTrackId = track.Id,
-            Title = "Solo Research Project",
-            Abstract = "Individual capstone research"
+            Name = "Same Branch Team Project",
+            AcademicYear = "2025-26",
+            AcademicSessionId = fx.SessionId,
+            SemesterTermId = fx.SemesterId,
+            ParticipationMode = ParticipationMode.Team,
+            MinTeamSize = 2,
+            MaxTeamSize = 4,
+            AllowCrossBranchTeams = true,
+            AllowInterdisciplinaryTeams = true,
+            LaunchImmediately = true
         });
-        Assert.Equal(HttpStatusCode.OK, createProjectResp.StatusCode);
-        var roster = await createProjectResp.Content.ReadFromJsonAsync<StudentTeamRosterDto>();
-        Assert.Equal(1, roster!.MaxTeamSize);
-
-        var inviteResp = await _client.PostAsJsonAsync("/api/student/teams/invitations", new SendTeamInvitationRequest
-        {
-            InviteeStudentId = fx.StudentBId
-        });
-        Assert.Equal(HttpStatusCode.Conflict, inviteResp.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, teamTrackResp.StatusCode);
+        var track = await teamTrackResp.Content.ReadFromJsonAsync<CollegeTrackDto>();
+        Assert.NotNull(track);
+        Assert.Equal(ParticipationMode.Team, track.ParticipationMode);
+        Assert.False(track.AllowCrossBranchTeams);
+        Assert.False(track.AllowInterdisciplinaryTeams);
     }
 
     [Fact]

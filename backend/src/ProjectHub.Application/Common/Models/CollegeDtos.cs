@@ -165,6 +165,48 @@ public record CollegeStaffDto
     public string? TemporaryPassword { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime? LastLoginAtUtc { get; init; }
+    public string? AdmissionBatch { get; init; }
+    public int? CurrentSemester { get; init; }
+    public int? AcademicYear { get; init; }
+    public string? CourseProgramName { get; init; }
+    public string? AcademicStatus { get; init; }
+}
+
+public record StudentProgressionItemDto
+{
+    public Guid StudentUserId { get; init; }
+    public string FullName { get; init; } = string.Empty;
+    public string? EnrollmentNumber { get; init; }
+    public string? DepartmentCode { get; init; }
+    public string AdmissionBatch { get; init; } = string.Empty;
+    public int? CurrentSemester { get; init; }
+    public int? TargetSemester { get; init; }
+    public string Action { get; init; } = string.Empty; // "Promote" | "Graduate" | "Exclude"
+    public string Reason { get; init; } = string.Empty;
+}
+
+public record StudentProgressionPreviewDto
+{
+    public string? ActiveSessionLabel { get; init; }
+    public int TotalEvaluated { get; init; }
+    public int EligibleToPromoteCount { get; init; }
+    public int GraduatingCount { get; init; }
+    public int ExcludedCount { get; init; }
+    public List<StudentProgressionItemDto> Items { get; init; } = new();
+}
+
+public record StudentProgressionExecuteRequest
+{
+    public bool ConfirmGraduation { get; init; } = false;
+    public int? FromSemester { get; init; }
+}
+
+public record StudentProgressionExecuteResultDto
+{
+    public int PromotedCount { get; init; }
+    public int GraduatedCount { get; init; }
+    public int ExcludedCount { get; init; }
+    public string Message { get; init; } = string.Empty;
 }
 
 public record CreateCollegeStaffRequest

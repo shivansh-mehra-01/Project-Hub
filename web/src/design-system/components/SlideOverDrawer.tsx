@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const emptySubscribe = () => () => {};
 
 export interface SlideOverDrawerProps {
   isOpen: boolean;
@@ -28,6 +31,8 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
   width = "md",
 }) => {
   const effectiveSubtitle = subtitle || description;
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -42,14 +47,14 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !isClient) return null;
 
   const widthClasses = {
-    md: "w-full max-w-[480px]",
-    lg: "w-full max-w-[560px]",
+    md: "w-screen max-w-[480px]",
+    lg: "w-screen max-w-[560px]",
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 overflow-hidden">
       {/* Backdrop */}
       <div
@@ -59,17 +64,17 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
       />
 
       {/* Drawer Container */}
-      <div className="fixed inset-y-0 right-0 flex pl-0 sm:pl-10 max-w-full w-full sm:w-auto">
+      <div className="fixed inset-y-0 right-0 flex pl-0 sm:pl-10 max-w-full">
         <div
           role="dialog"
           aria-modal="true"
           className={cn(
-            "relative flex flex-col bg-white shadow-2xl border-l border-[#E2E8F0] transform transition-transform duration-300 ease-in-out w-full",
+            "relative flex flex-col h-full bg-white shadow-2xl border-l border-[#E2E8F0] transform transition-transform duration-300 ease-in-out",
             widthClasses[width]
           )}
         >
           {/* Header */}
-          <div className="flex items-start justify-between p-4 sm:p-5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+          <div className="flex items-start justify-between p-4 sm:p-5 border-b border-[#E2E8F0] bg-[#F8FAFC] shrink-0">
             <div className="space-y-1 pr-4">
               <div className="flex items-center gap-2">
                 {title && (
@@ -104,7 +109,8 @@ export const SlideOverDrawer: React.FC<SlideOverDrawerProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

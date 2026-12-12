@@ -22,7 +22,6 @@ import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
-import { PageHeader } from "@/design-system/patterns/PageHeader";
 import { PageErrorState } from "@/design-system/patterns/PageStates";
 import {
   hodApi,
@@ -60,13 +59,14 @@ interface TrackFormState {
   finalVivaWeightPct: number;
   sharedProjectRubricPct: number;
   individualStudentRubricPct: number;
+  coordinatorUserId: string;
   launchImmediately: boolean;
 }
 
 const DEFAULT_FORM: TrackFormState = {
   name: "",
   description: "",
-  academicYear: "2025-26",
+  academicYear: "",
   academicSessionId: "",
   semesterTermId: "",
   semesterNumber: undefined,
@@ -83,6 +83,7 @@ const DEFAULT_FORM: TrackFormState = {
   finalVivaWeightPct: 40,
   sharedProjectRubricPct: 60,
   individualStudentRubricPct: 40,
+  coordinatorUserId: "",
   launchImmediately: true,
 };
 
@@ -94,6 +95,7 @@ export const HodTracksView: React.FC = () => {
 
   const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
   const [context, setContext] = useState<HodAcademicContextDto | null>(null);
+  const [facultyList, setFacultyList] = useState<Array<{ facultyId: string; fullName: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -114,12 +116,14 @@ export const HodTracksView: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const [tracksData, ctxData] = await Promise.all([
+      const [tracksData, ctxData, facData] = await Promise.all([
         hodApi.getTracks(),
         hodApi.getAcademicContext().catch(() => null),
+        hodApi.getFaculty().catch(() => []),
       ]);
       setTracks(tracksData);
       setContext(ctxData);
+      setFacultyList(facData);
     } catch (err: any) {
       setError(err?.message || "Failed to load department project tracks.");
     } finally {
@@ -140,11 +144,12 @@ export const HodTracksView: React.FC = () => {
     setFormError(null);
     setForm({
       ...DEFAULT_FORM,
-      academicYear: activeSession?.label || "2025-26",
+      academicYear: activeSession?.label || "",
       academicSessionId: activeSession?.id || "",
       semesterTermId: validSemId,
       semesterNumber: firstSem?.semesterNumber,
       subjectOfferingId: context?.availableOfferings?.[0]?.id || "",
+      coordinatorUserId: "",
     });
     setModalOpen(true);
   };
@@ -172,6 +177,7 @@ export const HodTracksView: React.FC = () => {
       finalVivaWeightPct: track.finalVivaWeightPct,
       sharedProjectRubricPct: track.sharedProjectRubricPct,
       individualStudentRubricPct: track.individualStudentRubricPct,
+      coordinatorUserId: track.coordinatorUserId || "",
       launchImmediately: track.status === "Open",
     });
     setModalOpen(true);
@@ -179,6 +185,17 @@ export const HodTracksView: React.FC = () => {
 
   const handleSave = async () => {
     setFormError(null);
+    const activeSemTrack = !editingTrack && form.semesterNumber
+      ? tracks.find((t) => {
+          const st = t.status ?? (t.isActive ? "Open" : "Closed");
+          const sameYear = !form.academicYear || !t.academicYear || t.academicYear === form.academicYear;
+          return st !== "Closed" && t.semesterNumber === form.semesterNumber && sameYear;
+        })
+      : undefined;
+    if (activeSemTrack) {
+      setFormError(`An active project ('${activeSemTrack.name}') already exists for Semester ${form.semesterNumber}. Close it before creating a new one.`);
+      return;
+    }
     if (!form.name.trim()) {
       setFormError("Track name is required.");
       return;
@@ -221,6 +238,7 @@ export const HodTracksView: React.FC = () => {
           finalVivaWeightPct: form.finalVivaWeightPct,
           sharedProjectRubricPct: form.sharedProjectRubricPct,
           individualStudentRubricPct: form.individualStudentRubricPct,
+          coordinatorUserId: form.coordinatorUserId || "00000000-0000-0000-0000-000000000000",
         });
         showToast("Project track updated.");
       } else {
@@ -249,6 +267,7 @@ export const HodTracksView: React.FC = () => {
           finalVivaWeightPct: form.finalVivaWeightPct,
           sharedProjectRubricPct: form.sharedProjectRubricPct,
           individualStudentRubricPct: form.individualStudentRubricPct,
+          coordinatorUserId: form.coordinatorUserId || "00000000-0000-0000-0000-000000000000",
         });
         showToast(form.launchImmediately ? "Project track initialized and launched." : "Project track saved as draft.");
       }
@@ -289,17 +308,16 @@ export const HodTracksView: React.FC = () => {
         </div>
       )}
 
-      <PageHeader
-        title="Department Project Tracks"
-        description={`Initialize, launch, and govern Minor, Major, Mini, and Individual project tracks for ${context?.departmentName || "your department"}.`}
-        actions={
-          <Link href="/hod/projects/start-window">
-            <Button variant="primary" size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-              Start Project Window
-            </Button>
-          </Link>
-        }
-      />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">
+          Initialize, launch, and govern project tracks for {context?.departmentName || "your department"}.
+        </p>
+        <Link href="/hod/projects/start-window" className="shrink-0">
+          <Button variant="primary" size="sm" leftIcon={<Plus className="h-4 w-4" />}>
+            Start Project Window
+          </Button>
+        </Link>
+      </div>
 
       <PageErrorState error={error} />
 
@@ -407,6 +425,16 @@ export const HodTracksView: React.FC = () => {
                       </div>
                       <div className="font-semibold text-slate-800 mt-0.5">
                         {track.teamCount ?? 0} Registered
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 p-2.5">
+                      <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                        <User className="h-3 w-3" />
+                        Coordinator
+                      </div>
+                      <div className="font-semibold text-slate-800 mt-0.5 truncate" title={track.coordinatorName || "Unassigned"}>
+                        {track.coordinatorName || "Unassigned"}
                       </div>
                     </div>
 
@@ -644,6 +672,24 @@ export const HodTracksView: React.FC = () => {
                     )}
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Project Coordinator
+                    </label>
+                    <select
+                      value={form.coordinatorUserId}
+                      onChange={(e) => setForm((p) => ({ ...p, coordinatorUserId: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">Unassigned (Select faculty coordinator...)</option>
+                      {facultyList.map((f) => (
+                        <option key={f.facultyId} value={f.facultyId}>
+                          {f.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   {!editingTrack && (context?.availableOfferings?.length ?? 0) > 0 && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -668,70 +714,34 @@ export const HodTracksView: React.FC = () => {
 
               {wizardStep === 2 && (
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-2">
-                      Participation Mode
-                    </label>
-                    <div className="grid grid-cols-2 gap-3">
-                      {(["Team", "Individual"] as ParticipationMode[]).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() =>
-                            setForm((p) => ({
-                              ...p,
-                              participationMode: mode,
-                              minTeamSize: mode === "Individual" ? 1 : p.minTeamSize < 2 ? 2 : p.minTeamSize,
-                              maxTeamSize: mode === "Individual" ? 1 : p.maxTeamSize < 2 ? 4 : p.maxTeamSize,
-                            }))
-                          }
-                          className={`rounded-lg border p-3 text-left text-xs transition ${
-                            form.participationMode === mode
-                              ? "border-emerald-600 bg-emerald-50 text-emerald-900"
-                              : "border-slate-200 hover:border-slate-300"
-                          }`}
-                        >
-                          <div className="font-semibold">{mode} Project</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {mode === "Team"
-                              ? "Students form teams and invite teammates"
-                              : "Solo student project without team invitations"}
-                          </div>
-                        </button>
-                      ))}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Min Team Size
+                      </label>
+                      <input
+                        type="number"
+                        min={2}
+                        max={10}
+                        value={form.minTeamSize}
+                        onChange={(e) => setForm((p) => ({ ...p, minTeamSize: Math.max(2, Number(e.target.value) || 2) }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Max Team Size
+                      </label>
+                      <input
+                        type="number"
+                        min={2}
+                        max={10}
+                        value={form.maxTeamSize}
+                        onChange={(e) => setForm((p) => ({ ...p, maxTeamSize: Math.max(2, Number(e.target.value) || 4) }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
                     </div>
                   </div>
-
-                  {form.participationMode === "Team" && (
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Min Team Size
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={form.minTeamSize}
-                          onChange={(e) => setForm((p) => ({ ...p, minTeamSize: Number(e.target.value) || 1 }))}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Max Team Size
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={form.maxTeamSize}
-                          onChange={(e) => setForm((p) => ({ ...p, maxTeamSize: Number(e.target.value) || 4 }))}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        />
-                      </div>
-                    </div>
-                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>

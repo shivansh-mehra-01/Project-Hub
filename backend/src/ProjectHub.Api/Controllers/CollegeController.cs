@@ -1821,7 +1821,397 @@ public class CollegeController : ControllerBase
             })
             .ToListAsync();
 
-        return Ok(students);
+        var studentIds = students.Select(s => s.Id).ToList();
+        var enrollments = await _context.StudentAcademicEnrollments
+            .AsNoTracking()
+            .Include(e => e.CurrentSemesterTerm)
+            .Include(e => e.CourseProgram)
+            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && studentIds.Contains(e.StudentUserId))
+            .ToDictionaryAsync(e => e.StudentUserId);
+
+        var enriched = students.Select(s =>
+        {
+            if (!enrollments.TryGetValue(s.Id, out var enr))
+                return s;
+
+            var sem = enr.CurrentSemesterTerm?.SemesterNumber;
+            var year = sem.HasValue && sem.Value > 0 ? (sem.Value + 1) / 2 : (int?)null;
+            return s with
+            {
+                AdmissionBatch = enr.AdmissionBatch,
+                CurrentSemester = sem,
+                AcademicYear = year,
+                CourseProgramName = enr.CourseProgram?.Name,
+                AcademicStatus = enr.AcademicStatus.ToString()
+            };
+        }).ToList();
+
+        return Ok(enriched);
+    }
+
+    [HttpPost("students/progression/preview")]
+    public async Task<ActionResult<StudentProgressionPreviewDto>> PreviewStudentProgression()
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var activeSession = await _context.AcademicSessions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.IsActive && !s.IsDeleted);
+
+        if (activeSession == null)
+        {
+            return BadRequest(new { message = "No active academic session found. Activate an academic session before previewing progression." });
+        }
+
+        var sessionMarker = $"\"sessionId\":\"{activeSession.Id}\"";
+        var alreadyProgressedLogs = await _context.PlatformAuditLogs
+            .AsNoTracking()
+            .Where(l => l.TargetTenantId == collegeId &&
+                        l.Action == "STUDENT_PROGRESSION_APPLIED" &&
+                        l.MetadataJson.Contains(sessionMarker))
+            .Select(l => l.MetadataJson)
+            .ToListAsync();
+
+        var alreadyProgressedTransitions = new HashSet<(Guid StudentUserId, int FromSemester, int ToSemester)>();
+        foreach (var json in alreadyProgressedLogs)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
+                    Guid.TryParse(sidProp.GetString(), out var sid) &&
+                    doc.RootElement.TryGetProperty("fromSemester", out var fromProp) &&
+                    fromProp.TryGetInt32(out var fromSem) &&
+                    doc.RootElement.TryGetProperty("toSemester", out var toProp) &&
+                    toProp.TryGetInt32(out var toSem))
+                {
+                    alreadyProgressedTransitions.Add((sid, fromSem, toSem));
+                }
+            }
+            catch { /* ignore malformed historical metadata */ }
+        }
+
+        var enrollments = await _context.StudentAcademicEnrollments
+            .AsNoTracking()
+            .Include(e => e.StudentUser)
+            .Include(e => e.Department)
+            .Include(e => e.CourseProgram)
+            .Include(e => e.CurrentSemesterTerm)
+            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted)
+            .OrderBy(e => e.StudentUser!.FullName)
+            .ToListAsync();
+
+        var items = new List<StudentProgressionItemDto>(enrollments.Count);
+        int promoteCount = 0, graduateCount = 0, excludeCount = 0;
+
+        foreach (var e in enrollments)
+        {
+            var sem = e.CurrentSemesterTerm?.SemesterNumber;
+            var totalSems = e.CourseProgram?.TotalSemesters > 0 ? e.CourseProgram.TotalSemesters : 8;
+
+            if (sem.HasValue && alreadyProgressedTransitions.Contains((e.StudentUserId, sem.Value, sem.Value + 1)))
+            {
+                excludeCount++;
+                items.Add(new StudentProgressionItemDto
+                {
+                    StudentUserId = e.StudentUserId,
+                    FullName = e.StudentUser!.FullName,
+                    EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                    DepartmentCode = e.Department?.Code,
+                    AdmissionBatch = e.AdmissionBatch,
+                    CurrentSemester = sem,
+                    Action = "Exclude",
+                    Reason = $"Transition Sem {sem.Value} -> {sem.Value + 1} already applied in {activeSession.Label}"
+                });
+                continue;
+            }
+
+            if (e.AcademicStatus == AcademicStatus.Detained)
+            {
+                excludeCount++;
+                items.Add(new StudentProgressionItemDto
+                {
+                    StudentUserId = e.StudentUserId,
+                    FullName = e.StudentUser!.FullName,
+                    EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                    DepartmentCode = e.Department?.Code,
+                    AdmissionBatch = e.AdmissionBatch,
+                    CurrentSemester = sem,
+                    Action = "Exclude",
+                    Reason = "Detained / Promotion Hold"
+                });
+                continue;
+            }
+
+            if (e.AcademicStatus == AcademicStatus.Graduated)
+            {
+                excludeCount++;
+                items.Add(new StudentProgressionItemDto
+                {
+                    StudentUserId = e.StudentUserId,
+                    FullName = e.StudentUser!.FullName,
+                    EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                    DepartmentCode = e.Department?.Code,
+                    AdmissionBatch = e.AdmissionBatch,
+                    CurrentSemester = sem,
+                    Action = "Exclude",
+                    Reason = "Already Graduated"
+                });
+                continue;
+            }
+
+            if (!sem.HasValue || sem.Value <= 0)
+            {
+                excludeCount++;
+                items.Add(new StudentProgressionItemDto
+                {
+                    StudentUserId = e.StudentUserId,
+                    FullName = e.StudentUser!.FullName,
+                    EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                    DepartmentCode = e.Department?.Code,
+                    AdmissionBatch = e.AdmissionBatch,
+                    CurrentSemester = sem,
+                    Action = "Exclude",
+                    Reason = "Incomplete or invalid semester record"
+                });
+                continue;
+            }
+
+            if (sem.Value >= totalSems)
+            {
+                graduateCount++;
+                items.Add(new StudentProgressionItemDto
+                {
+                    StudentUserId = e.StudentUserId,
+                    FullName = e.StudentUser!.FullName,
+                    EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                    DepartmentCode = e.Department?.Code,
+                    AdmissionBatch = e.AdmissionBatch,
+                    CurrentSemester = sem,
+                    Action = "Graduate",
+                    Reason = $"Completed final semester ({sem.Value}/{totalSems})"
+                });
+                continue;
+            }
+
+            promoteCount++;
+            items.Add(new StudentProgressionItemDto
+            {
+                StudentUserId = e.StudentUserId,
+                FullName = e.StudentUser!.FullName,
+                EnrollmentNumber = e.StudentUser.EnrollmentOrEmployeeCode,
+                DepartmentCode = e.Department?.Code,
+                AdmissionBatch = e.AdmissionBatch,
+                CurrentSemester = sem,
+                TargetSemester = sem.Value + 1,
+                Action = "Promote",
+                Reason = $"Advance Semester {sem.Value} -> {sem.Value + 1}"
+            });
+        }
+
+        return Ok(new StudentProgressionPreviewDto
+        {
+            ActiveSessionLabel = activeSession?.Label,
+            TotalEvaluated = enrollments.Count,
+            EligibleToPromoteCount = promoteCount,
+            GraduatingCount = graduateCount,
+            ExcludedCount = excludeCount,
+            Items = items
+        });
+    }
+
+    [HttpPost("students/progression/execute")]
+    public async Task<ActionResult<StudentProgressionExecuteResultDto>> ExecuteStudentProgression([FromBody] StudentProgressionExecuteRequest? request)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var actorId = _tenantContext.UserId;
+        var confirmGraduation = request?.ConfirmGraduation ?? false;
+        var activeSession = await _context.AcademicSessions
+            .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.IsActive && !s.IsDeleted);
+
+        if (activeSession == null)
+        {
+            return BadRequest(new { message = "No active academic session found. Activate an academic session before executing progression." });
+        }
+
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<ActionResult<StudentProgressionExecuteResultDto>>(async () =>
+        {
+            await using var tx = await _context.Database.BeginTransactionAsync();
+
+        if (_context.Database.IsNpgsql())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT \"Id\" FROM \"StudentAcademicEnrollments\" WHERE \"CollegeId\" = {collegeId} AND NOT \"IsDeleted\" FOR UPDATE;");
+        }
+
+        var sessionMarker = $"\"sessionId\":\"{activeSession.Id}\"";
+        var alreadyProgressedLogs = await _context.PlatformAuditLogs
+            .AsNoTracking()
+            .Where(l => l.TargetTenantId == collegeId &&
+                        l.Action == "STUDENT_PROGRESSION_APPLIED" &&
+                        l.MetadataJson.Contains(sessionMarker))
+            .Select(l => l.MetadataJson)
+            .ToListAsync();
+
+        var alreadyProgressedTransitions = new HashSet<(Guid StudentUserId, int FromSemester, int ToSemester)>();
+        foreach (var json in alreadyProgressedLogs)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
+                    Guid.TryParse(sidProp.GetString(), out var sid) &&
+                    doc.RootElement.TryGetProperty("fromSemester", out var fromProp) &&
+                    fromProp.TryGetInt32(out var fromSem) &&
+                    doc.RootElement.TryGetProperty("toSemester", out var toProp) &&
+                    toProp.TryGetInt32(out var toSem))
+                {
+                    alreadyProgressedTransitions.Add((sid, fromSem, toSem));
+                }
+            }
+            catch { /* ignore malformed historical metadata */ }
+        }
+
+        var enrollments = await _context.StudentAcademicEnrollments
+            .Include(e => e.StudentUser)
+            .Include(e => e.CourseProgram)
+            .Include(e => e.CurrentSemesterTerm)
+            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted)
+            .ToListAsync();
+
+        var existingTerms = await _context.SemesterTerms
+            .Where(t => t.CollegeId == collegeId && !t.IsDeleted)
+            .ToListAsync();
+
+        int promoted = 0, graduated = 0, excluded = 0;
+
+        foreach (var e in enrollments)
+        {
+            if (e.AcademicStatus != AcademicStatus.Active)
+            {
+                excluded++;
+                continue;
+            }
+
+            var sem = e.CurrentSemesterTerm?.SemesterNumber;
+            if (!sem.HasValue || sem.Value <= 0)
+            {
+                excluded++;
+                continue;
+            }
+
+            if (request?.FromSemester.HasValue == true && sem.Value != request.FromSemester.Value)
+            {
+                excluded++;
+                continue;
+            }
+
+            if (alreadyProgressedTransitions.Contains((e.StudentUserId, sem.Value, sem.Value + 1)))
+            {
+                excluded++;
+                continue;
+            }
+
+            var totalSems = e.CourseProgram?.TotalSemesters > 0 ? e.CourseProgram.TotalSemesters : 8;
+            if (sem.Value >= totalSems)
+            {
+                if (!confirmGraduation)
+                {
+                    excluded++;
+                    continue;
+                }
+                e.AcademicStatus = AcademicStatus.Graduated;
+                graduated++;
+                await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+                {
+                    ActorUserId = actorId,
+                    Action = "STUDENT_PROGRESSION_APPLIED",
+                    TargetTenantId = collegeId,
+                    TargetEntity = "StudentAcademicEnrollment",
+                    MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        sessionId = activeSession.Id,
+                        studentUserId = e.StudentUserId,
+                        fromSemester = sem.Value,
+                        outcome = "Graduated"
+                    }),
+                    OccurredAtUtc = DateTime.UtcNow
+                });
+                continue;
+            }
+
+            var nextSem = sem.Value + 1;
+            var targetTerm = existingTerms.FirstOrDefault(t =>
+                t.DepartmentId == e.DepartmentId &&
+                t.SemesterNumber == nextSem &&
+                (t.AcademicSessionId == activeSession.Id || t.AcademicSessionId == null));
+
+            if (targetTerm == null)
+            {
+                targetTerm = new SemesterTerm
+                {
+                    CollegeId = collegeId,
+                    DepartmentId = e.DepartmentId,
+                    AcademicSessionId = activeSession.Id,
+                    SemesterNumber = nextSem,
+                    SemesterName = $"Semester {nextSem}",
+                    Parity = (nextSem % 2 == 1) ? SemesterParity.Odd : SemesterParity.Even,
+                    IsActive = true
+                };
+                await _context.SemesterTerms.AddAsync(targetTerm);
+                existingTerms.Add(targetTerm);
+            }
+
+            e.CurrentSemesterTermId = targetTerm.Id;
+            promoted++;
+
+            await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+            {
+                ActorUserId = actorId,
+                Action = "STUDENT_PROGRESSION_APPLIED",
+                TargetTenantId = collegeId,
+                TargetEntity = "StudentAcademicEnrollment",
+                MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    sessionId = activeSession.Id,
+                    studentUserId = e.StudentUserId,
+                    fromSemester = sem.Value,
+                    toSemester = nextSem,
+                    outcome = "Promoted"
+                }),
+                OccurredAtUtc = DateTime.UtcNow
+            });
+        }
+
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = actorId,
+            Action = "BULK_ACADEMIC_PROGRESSION",
+            TargetTenantId = collegeId,
+            TargetEntity = "StudentAcademicEnrollment",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                promoted,
+                graduated,
+                excluded,
+                confirmGraduation,
+                activeSession = activeSession.Label,
+                sessionId = activeSession.Id
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return Ok(new StudentProgressionExecuteResultDto
+        {
+            PromotedCount = promoted,
+            GraduatedCount = graduated,
+            ExcludedCount = excluded,
+            Message = $"Progression complete: {promoted} promoted, {graduated} graduated, {excluded} excluded."
+        });
+        });
     }
 
     [HttpPost("users")]
@@ -2955,6 +3345,22 @@ public class CollegeController : ControllerBase
                 else
                 {
                     matchedTerm = termCandidates.FirstOrDefault();
+                    if (matchedTerm == null && row.CurrentSemester.HasValue)
+                    {
+                        var semNum = row.CurrentSemester.Value;
+                        matchedTerm = new SemesterTerm
+                        {
+                            CollegeId = collegeId,
+                            DepartmentId = dept.Id,
+                            AcademicSessionId = activeSession?.Id,
+                            SemesterNumber = semNum,
+                            SemesterName = $"Semester {semNum}",
+                            Parity = (semNum % 2 == 1) ? SemesterParity.Odd : SemesterParity.Even,
+                            IsActive = true
+                        };
+                        await _context.SemesterTerms.AddAsync(matchedTerm);
+                        semesterTerms.Add(matchedTerm);
+                    }
                 }
             }
 

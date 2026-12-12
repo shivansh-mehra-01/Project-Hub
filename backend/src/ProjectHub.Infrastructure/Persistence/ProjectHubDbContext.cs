@@ -50,6 +50,7 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<UserAccount> Users => Set<UserAccount>();
     public DbSet<AcademicTrack> AcademicTracks => Set<AcademicTrack>();
+    public DbSet<ProjectIdea> ProjectIdeas => Set<ProjectIdea>();
     public DbSet<ProjectTeam> ProjectTeams => Set<ProjectTeam>();
     public DbSet<TeamMember> TeamMembers => Set<TeamMember>();
     public DbSet<TeamInvitation> TeamInvitations => Set<TeamInvitation>();

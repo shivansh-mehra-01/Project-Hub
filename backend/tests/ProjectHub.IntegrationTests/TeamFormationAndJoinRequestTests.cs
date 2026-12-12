@@ -231,10 +231,87 @@ public class TeamFormationAndJoinRequestTests : IClassFixture<CustomWebApplicati
         Assert.Equal(2, rosterAfterAccept!.CurrentMemberCount);
 
         var overCapResp = await _client.PostAsJsonAsync($"/api/student/teams/join-requests/{p2ReqDto!.Id}/accept", new RespondJoinRequestDto());
-        Assert.Equal(HttpStatusCode.BadRequest, overCapResp.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, overCapResp.StatusCode);
 
         // 10. Lead rejects Peer2's request cleanly
         var rejectResp = await _client.PostAsJsonAsync($"/api/student/teams/join-requests/{p2ReqDto.Id}/reject", new RespondJoinRequestDto { Notes = "Team is now full" });
         Assert.Equal(HttpStatusCode.OK, rejectResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task InviteAndJoinRequest_DeadlineCrossDeptAndAutoCancel_AreEnforced()
+    {
+        var (collegeId, deptAId, deptBId, trackId, leadId, peer1Id, peer2Id, deptBStudentId) = await SeedAsync();
+
+        var leadToken = GenerateToken(leadId, collegeId, deptAId, UserRole.Student);
+        var p1Token = GenerateToken(peer1Id, collegeId, deptAId, UserRole.Student);
+        var p2Token = GenerateToken(peer2Id, collegeId, deptAId, UserRole.Student);
+
+        // 1. Lead creates and publishes a Draft team (MaxTeamSize = 2)
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", leadToken);
+        var createResp = await _client.PostAsJsonAsync("/api/student/teams", new CreateStudentTeamRequest
+        {
+            AcademicTrackId = trackId,
+            TeamName = "InviteAuditTeam",
+            Title = "Concurrent Team Formation Audit",
+            Abstract = "Testing concurrent invite and join request handling.",
+            DomainTag = "Software Engineering",
+            PublishImmediately = true
+        });
+        Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+        var team = await createResp.Content.ReadFromJsonAsync<StudentTeamRosterDto>();
+
+        // 2. Cross-department invitation must be rejected (403 Forbidden)
+        var crossDeptInvite = await _client.PostAsJsonAsync("/api/student/teams/invitations", new SendTeamInvitationRequest
+        {
+            InviteeStudentId = deptBStudentId
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, crossDeptInvite.StatusCode);
+
+        // 3. Peer1 sends a join request AND Lead also invites Peer1; Peer1 accepts invitation -> join request is auto-cancelled
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        var p1JoinReq = await _client.PostAsJsonAsync($"/api/student/teams/{team!.TeamId}/join-requests", new CreateJoinRequestDto
+        {
+            DesiredRole = "Backend Developer"
+        });
+        Assert.Equal(HttpStatusCode.OK, p1JoinReq.StatusCode);
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", leadToken);
+        var inviteP1 = await _client.PostAsJsonAsync("/api/student/teams/invitations", new SendTeamInvitationRequest
+        {
+            InviteeStudentId = peer1Id
+        });
+        Assert.Equal(HttpStatusCode.OK, inviteP1.StatusCode);
+        var p1InviteDto = await inviteP1.Content.ReadFromJsonAsync<TeamInvitationDto>();
+
+        // 4. Peer2 also sends a join request; Lead tries to accept Peer2 concurrently while Peer1 accepts invitation
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p2Token);
+        var p2JoinReq = await _client.PostAsJsonAsync($"/api/student/teams/{team.TeamId}/join-requests", new CreateJoinRequestDto
+        {
+            DesiredRole = "Frontend Developer"
+        });
+        Assert.Equal(HttpStatusCode.OK, p2JoinReq.StatusCode);
+        var p2ReqDto = await p2JoinReq.Content.ReadFromJsonAsync<TeamJoinRequestDto>();
+
+        var p1Client = _factory.CreateClient();
+        p1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", p1Token);
+        var leadClient = _factory.CreateClient();
+        leadClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", leadToken);
+
+        var t1 = p1Client.PostAsJsonAsync($"/api/student/invitations/{p1InviteDto!.Id}/accept", new { });
+        var t2 = leadClient.PostAsJsonAsync($"/api/student/teams/join-requests/{p2ReqDto!.Id}/accept", new RespondJoinRequestDto());
+        await Task.WhenAll(t1, t2);
+
+        var statuses = new[] { t1.Result.StatusCode, t2.Result.StatusCode };
+        Assert.Single(statuses, s => s == HttpStatusCode.OK);
+        Assert.Single(statuses, s => s == HttpStatusCode.Conflict);
+
+        // Verify Peer1's pending join request was auto-cancelled if Peer1 won the race
+        if (t1.Result.StatusCode == HttpStatusCode.OK)
+        {
+            var myReqs = await p1Client.GetFromJsonAsync<List<TeamJoinRequestDto>>("/api/student/join-requests/mine");
+            Assert.NotNull(myReqs);
+            Assert.All(myReqs!, r => Assert.Equal(JoinRequestStatus.Cancelled, r.Status));
+        }
     }
 }

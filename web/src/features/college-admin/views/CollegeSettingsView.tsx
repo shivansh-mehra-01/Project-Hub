@@ -259,7 +259,7 @@ export const CollegeSettingsView: React.FC = () => {
         academicYear: trimmedLabel,
         startDate: startIso,
         endDate: endIso,
-        allowInterdisciplinaryTeams: allowInterdisciplinary,
+        allowInterdisciplinaryTeams: false,
         isActive: true,
       });
       applySession(saved);
@@ -632,16 +632,6 @@ export const CollegeSettingsView: React.FC = () => {
                       />
                     </div>
                   </div>
-
-                  <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={allowInterdisciplinary}
-                      onChange={(e) => setAllowInterdisciplinary(e.target.checked)}
-                      className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                    />
-                    <span>Allow interdisciplinary project teams across departments</span>
-                  </label>
 
                   <div className="flex justify-end pt-3 border-t border-slate-100">
                     <button

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProjectHub.Api.Authorization;
 using ProjectHub.Application.Common.Models;
+using ProjectHub.Application.Common.Validation;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
 using ProjectHub.Domain.Enums;
@@ -45,14 +46,18 @@ public class StudentController : ControllerBase
         return (MinTeamSize: min, MaxTeamSize: max);
     }
 
+    private readonly ProjectHub.Api.Hubs.ITeamRealtimeNotifier _realtimeNotifier;
+
     public StudentController(
         ProjectHubDbContext context,
         ITenantContext tenantContext,
-        IFileStorageService fileStorageService)
+        IFileStorageService fileStorageService,
+        ProjectHub.Api.Hubs.ITeamRealtimeNotifier realtimeNotifier)
     {
         _context = context;
         _tenantContext = tenantContext;
         _fileStorageService = fileStorageService;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     private async Task<ProjectTeam?> GetCurrentStudentTeamAsync(Guid studentId)
@@ -66,6 +71,7 @@ public class StudentController : ControllerBase
                 .ThenInclude(t => t!.GuideAllocatedByUser)
             .Include(m => m.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
+                    .ThenInclude(at => at!.CoordinatorUser)
             .Include(m => m.ProjectTeam)
                 .ThenInclude(t => t!.Members)
                     .ThenInclude(mem => mem.User)
@@ -213,6 +219,7 @@ public class StudentController : ControllerBase
         {
             TeamId = team.Id,
             TeamCode = team.TeamCode,
+            CoordinatorName = team.AcademicTrack?.CoordinatorUser?.FullName,
             Title = team.Title,
             Abstract = team.Abstract,
             DomainTag = team.DomainTag,
@@ -2092,6 +2099,7 @@ public class StudentController : ControllerBase
         var collegeId = _tenantContext.CollegeId!.Value;
 
         var team = await _context.ProjectTeams
+            .Include(t => t.AcademicTrack)
             .Include(t => t.Members)
             .FirstOrDefaultAsync(t => t.Id == id && t.CollegeId == collegeId && !t.IsDeleted);
 
@@ -2110,7 +2118,14 @@ public class StudentController : ControllerBase
             return BadRequest(new { message = $"Only proposals in Draft status can be submitted. Current status is {team.Status}." });
         }
 
-        // 3. Completeness validation
+        // 3. Completeness & team-size validation
+        var (minSize, maxSize) = ResolveTrackCapacity(team.AcademicTrack);
+        var activeMemberCount = team.Members.Count(m => m.IsActive && !m.IsDeleted);
+        if (activeMemberCount < minSize || activeMemberCount > maxSize)
+        {
+            return BadRequest(new { message = $"Team must have between {minSize} and {maxSize} active members before submitting (currently {activeMemberCount})." });
+        }
+
         if (string.IsNullOrWhiteSpace(team.Title) || team.Title.Length < 5)
         {
             return BadRequest(new { message = "Proposal title must be at least 5 characters long." });
@@ -2189,6 +2204,7 @@ public class StudentController : ControllerBase
         var collegeId = _tenantContext.CollegeId!.Value;
 
         var team = await _context.ProjectTeams
+            .Include(t => t.AcademicTrack)
             .Include(t => t.Members)
             .FirstOrDefaultAsync(t => t.Id == id && t.CollegeId == collegeId && !t.IsDeleted);
 
@@ -2207,7 +2223,14 @@ public class StudentController : ControllerBase
             return BadRequest(new { message = $"Only returned proposals in Draft status can be resubmitted. Current status is {team.Status}." });
         }
 
-        // 3. Completeness validation
+        // 3. Completeness & team-size validation
+        var (minSize, maxSize) = ResolveTrackCapacity(team.AcademicTrack);
+        var activeMemberCount = team.Members.Count(m => m.IsActive && !m.IsDeleted);
+        if (activeMemberCount < minSize || activeMemberCount > maxSize)
+        {
+            return BadRequest(new { message = $"Team must have between {minSize} and {maxSize} active members before submitting (currently {activeMemberCount})." });
+        }
+
         if (string.IsNullOrWhiteSpace(team.Title) || team.Title.Length < 5)
         {
             return BadRequest(new { message = "Proposal title must be at least 5 characters long." });
@@ -3386,12 +3409,60 @@ public class StudentController : ControllerBase
             return Conflict(new { message = $"You already belong to an active project team ({existingActiveTeam.ProjectTeam!.TeamCode}). Students cannot register multiple active projects." });
         }
 
-        // 3. Field validation
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length < 5)
+        // 3. Optional ProjectIdea resolution (Existing approved idea or approved student idea)
+        ProjectIdea? linkedIdea = null;
+        var effectiveTitle = request.Title?.Trim() ?? string.Empty;
+        var effectiveAbstract = request.Abstract?.Trim() ?? string.Empty;
+        var effectiveDomain = request.DomainTag?.Trim();
+        var effectiveSdg = request.SdgCode?.Trim();
+        var effectiveSkills = request.RequiredSkillsCsv?.Trim();
+        var effectiveTrackId = request.AcademicTrackId;
+
+        if (request.ProjectIdeaId.HasValue && request.ProjectIdeaId.Value != Guid.Empty)
+        {
+            linkedIdea = await _context.ProjectIdeas
+                .FirstOrDefaultAsync(i => i.Id == request.ProjectIdeaId.Value && i.CollegeId == collegeId && !i.IsDeleted, cancellationToken);
+            if (linkedIdea == null)
+            {
+                return NotFound(new { message = "Selected project idea was not found." });
+            }
+            if (student.DepartmentId.HasValue && linkedIdea.DepartmentId != student.DepartmentId.Value)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only select project ideas within your department." });
+            }
+            if (linkedIdea.Status != ProjectIdeaStatus.Approved)
+            {
+                return BadRequest(new { message = $"Only approved project ideas are eligible for team formation. Current status: {linkedIdea.Status}." });
+            }
+            if (linkedIdea.ClaimedByTeamId.HasValue)
+            {
+                return Conflict(new { message = "This project idea has already been claimed by another team." });
+            }
+            if (linkedIdea.Source == ProjectIdeaSource.StudentSubmitted && linkedIdea.SubmittedByUserId != studentId)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only form a team for your own approved idea." });
+            }
+
+            effectiveTitle = linkedIdea.Title;
+            effectiveAbstract = linkedIdea.Abstract;
+            if (string.IsNullOrWhiteSpace(effectiveDomain)) effectiveDomain = linkedIdea.DomainTag;
+            if (string.IsNullOrWhiteSpace(effectiveSdg)) effectiveSdg = linkedIdea.SdgCode;
+            if (!effectiveTrackId.HasValue || effectiveTrackId.Value == Guid.Empty)
+            {
+                effectiveTrackId = linkedIdea.AcademicTrackId;
+            }
+            else if (effectiveTrackId.Value != linkedIdea.AcademicTrackId)
+            {
+                return BadRequest(new { message = "Selected project idea belongs to a different project window." });
+            }
+        }
+
+        // 4. Field validation
+        if (string.IsNullOrWhiteSpace(effectiveTitle) || effectiveTitle.Length < 5)
         {
             return BadRequest(new { message = "Project title is mandatory and must be at least 5 characters long." });
         }
-        if (request.Title.Trim().Length > 200)
+        if (effectiveTitle.Length > 200)
         {
             return BadRequest(new { message = "Project title cannot exceed 200 characters." });
         }
@@ -3403,25 +3474,25 @@ public class StudentController : ControllerBase
         {
             return BadRequest(new { message = "Contribution role cannot exceed 120 characters." });
         }
-        if (string.IsNullOrWhiteSpace(request.Abstract) || request.Abstract.Trim().Length < 20)
+        if (string.IsNullOrWhiteSpace(effectiveAbstract) || effectiveAbstract.Length < 20)
         {
             return BadRequest(new { message = "Project abstract is mandatory and must be at least 20 characters long." });
         }
 
-        var domain = string.IsNullOrWhiteSpace(request.DomainTag) ? "Engineering & Technology" : request.DomainTag.Trim();
-        var sdg = string.IsNullOrWhiteSpace(request.SdgCode)
+        var domain = string.IsNullOrWhiteSpace(effectiveDomain) ? "Engineering & Technology" : effectiveDomain;
+        var sdg = string.IsNullOrWhiteSpace(effectiveSdg)
             ? "SDG-9"
-            : (request.SdgCode.Trim().Length > 20 ? request.SdgCode.Trim()[..20] : request.SdgCode.Trim());
+            : (effectiveSdg.Length > 20 ? effectiveSdg[..20] : effectiveSdg);
 
         if (!student.DepartmentId.HasValue || student.Department == null)
         {
             return BadRequest(new { message = "Your student profile is not assigned to an academic department. Contact your College Admin or Coordinator." });
         }
 
-        // 4. Resolve track within the student's department
+        // 5. Resolve track within the student's department
         var studentSem = enrollment.CurrentSemesterTerm?.SemesterNumber;
         AcademicTrack? selectedTrack = null;
-        if (!request.AcademicTrackId.HasValue || request.AcademicTrackId.Value == Guid.Empty)
+        if (!effectiveTrackId.HasValue || effectiveTrackId.Value == Guid.Empty)
         {
             var openTracks = await _context.AcademicTracks
                 .Include(t => t.SemesterTerm)
@@ -3439,7 +3510,7 @@ public class StudentController : ControllerBase
         {
             selectedTrack = await _context.AcademicTracks
                 .Include(t => t.SemesterTerm)
-                .FirstOrDefaultAsync(t => t.Id == request.AcademicTrackId.Value &&
+                .FirstOrDefaultAsync(t => t.Id == effectiveTrackId.Value &&
                                           t.CollegeId == collegeId &&
                                           t.DepartmentId == student.DepartmentId.Value &&
                                           !t.IsDeleted, cancellationToken);
@@ -3480,7 +3551,11 @@ public class StudentController : ControllerBase
         var count = await _context.ProjectTeams.CountAsync(t => t.CollegeId == collegeId && t.DepartmentId == student.DepartmentId, cancellationToken);
         var teamCode = $"{year}-{deptCode}-PRJ-{(count + 1):D2}";
 
-        var isIndividualTrack = selectedTrack.ParticipationMode == ParticipationMode.Individual;
+        if (selectedTrack.ParticipationMode == ParticipationMode.Individual)
+        {
+            return BadRequest(new { message = "Individual (solo) project tracks are not supported in V1." });
+        }
+        var isIndividualTrack = false;
         var publishNow = request.PublishImmediately && !isIndividualTrack;
 
         // 6. Persist team
@@ -3489,19 +3564,25 @@ public class StudentController : ControllerBase
             CollegeId = collegeId,
             DepartmentId = student.DepartmentId ?? Guid.Empty,
             AcademicTrackId = trackId,
+            ProjectIdeaId = linkedIdea?.Id,
             TeamCode = teamCode,
             TeamName = string.IsNullOrWhiteSpace(request.TeamName) ? null : request.TeamName.Trim(),
-            Title = request.Title.Trim(),
-            Abstract = request.Abstract.Trim(),
+            Title = effectiveTitle,
+            Abstract = effectiveAbstract,
             DomainTag = domain,
             SdgCode = sdg,
-            RequiredSkillsCsv = string.IsNullOrWhiteSpace(request.RequiredSkillsCsv) ? null : request.RequiredSkillsCsv.Trim(),
+            RequiredSkillsCsv = string.IsNullOrWhiteSpace(effectiveSkills) ? null : effectiveSkills,
             IsPublished = publishNow,
             PublishedAtUtc = publishNow ? DateTime.UtcNow : null,
             Status = ProjectStatus.Draft,
             IsRosterLocked = false
         };
         await _context.ProjectTeams.AddAsync(newTeam, cancellationToken);
+
+        if (linkedIdea != null)
+        {
+            linkedIdea.ClaimedByTeamId = newTeam.Id;
+        }
 
         // 7. Add student as initial Team Lead
         var leadMember = new TeamMember
@@ -3652,6 +3733,7 @@ public class StudentController : ControllerBase
         {
             TeamId = team.Id,
             TeamCode = team.TeamCode,
+            CoordinatorName = team.AcademicTrack?.CoordinatorUser?.FullName,
             TeamName = team.TeamName,
             Title = team.Title,
             Abstract = team.Abstract,
@@ -3707,10 +3789,18 @@ public class StudentController : ControllerBase
             return BadRequest(new { message = $"Team invitations are only permitted during the Draft proposal stage. Current status is {team.Status}." });
         }
 
-        // 3. Validate roster lock
+        // 3. Validate roster lock & project window eligibility
         if (team.IsRosterLocked)
         {
             return BadRequest(new { message = "Team roster is locked for academic review. New invitations cannot be dispatched." });
+        }
+        if (team.AcademicTrack == null || team.AcademicTrack.Status != AcademicTrackStatus.Open || !team.AcademicTrack.IsActive)
+        {
+            return BadRequest(new { message = "The project window for this team is currently closed." });
+        }
+        if (team.AcademicTrack.ProposalDeadlineUtc.HasValue && DateTime.UtcNow > team.AcademicTrack.ProposalDeadlineUtc.Value)
+        {
+            return BadRequest(new { message = "Registration deadline for this project window has passed." });
         }
 
         // 4. Resolve invitee student
@@ -3736,6 +3826,32 @@ public class StudentController : ControllerBase
         if (invitee.Id == studentId)
         {
             return BadRequest(new { message = "You cannot send a team invitation to yourself." });
+        }
+
+        // 5b. Strict same-department check for V1 (cross-branch teams disabled)
+        if (team.DepartmentId != Guid.Empty && invitee.DepartmentId != team.DepartmentId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only invite eligible students from your own department." });
+        }
+
+        var inviteeEnrollment = await _context.StudentAcademicEnrollments
+            .Include(e => e.CurrentSemesterTerm)
+            .FirstOrDefaultAsync(e => e.StudentUserId == invitee.Id && e.CollegeId == collegeId && e.AcademicStatus == AcademicStatus.Active && !e.IsDeleted, cancellationToken);
+        if (inviteeEnrollment == null)
+        {
+            return BadRequest(new { message = $"{invitee.FullName} does not have an active semester enrollment." });
+        }
+        if (team.AcademicTrack.SemesterTermId.HasValue)
+        {
+            var trackSemNumber = await _context.SemesterTerms
+                .Where(s => s.Id == team.AcademicTrack.SemesterTermId.Value)
+                .Select(s => (int?)s.SemesterNumber)
+                .FirstOrDefaultAsync(cancellationToken);
+            var inviteeSemNumber = inviteeEnrollment.CurrentSemesterTerm?.SemesterNumber;
+            if (trackSemNumber.HasValue && inviteeSemNumber.HasValue && trackSemNumber.Value != inviteeSemNumber.Value)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = $"{invitee.FullName} is enrolled in a different semester and cannot be invited to this project window." });
+            }
         }
 
         // 6. Rule validation: cannot invite student already on team
@@ -3803,6 +3919,14 @@ public class StudentController : ControllerBase
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await _realtimeNotifier.NotifyUserAsync(collegeId, invitee.Id, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "InvitationReceived",
+            TeamId = team.Id,
+            InvitationId = invitation.Id,
+            Status = invitation.Status.ToString()
+        }, cancellationToken);
+
         return Ok(new TeamInvitationDto
         {
             Id = invitation.Id,
@@ -3837,6 +3961,7 @@ public class StudentController : ControllerBase
         var invites = await _context.TeamInvitations
             .Include(i => i.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
+                    .ThenInclude(at => at!.CoordinatorUser)
             .Include(i => i.ProjectTeam)
                 .ThenInclude(t => t!.Members)
             .Include(i => i.InviterStudent)
@@ -3961,6 +4086,7 @@ public class StudentController : ControllerBase
         var invitation = await _context.TeamInvitations
             .Include(i => i.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
+                    .ThenInclude(at => at!.CoordinatorUser)
             .Include(i => i.ProjectTeam)
                 .ThenInclude(t => t!.Members)
             .Include(i => i.InviteeStudent)
@@ -3998,7 +4124,7 @@ public class StudentController : ControllerBase
             return NotFound(new { message = "Target project team no longer exists." });
         }
 
-        // 4. Validate team state & roster lock
+        // 4. Validate team state, roster lock & project window eligibility
         if (team.Status != ProjectStatus.Draft)
         {
             return BadRequest(new { message = $"Team membership changes are only permitted during the Draft proposal stage. Current status is {team.Status}." });
@@ -4006,6 +4132,14 @@ public class StudentController : ControllerBase
         if (team.IsRosterLocked)
         {
             return BadRequest(new { message = "Team roster is locked for academic review. New members cannot join." });
+        }
+        if (team.AcademicTrack == null || team.AcademicTrack.Status != AcademicTrackStatus.Open || !team.AcademicTrack.IsActive)
+        {
+            return BadRequest(new { message = "The project window for this team is currently closed." });
+        }
+        if (team.AcademicTrack.ProposalDeadlineUtc.HasValue && DateTime.UtcNow > team.AcademicTrack.ProposalDeadlineUtc.Value)
+        {
+            return BadRequest(new { message = "Registration deadline for this project window has passed." });
         }
 
         // 5. Concurrency protection: in-process semaphore lock + PostgreSQL row-level exclusive lock
@@ -4089,6 +4223,18 @@ public class StudentController : ControllerBase
                 other.UpdatedAtUtc = DateTime.UtcNow;
             }
 
+            // Auto-cancel any pending join requests for this student
+            var otherPendingJoinRequests = await _context.TeamJoinRequests
+                .Where(r => r.StudentUserId == studentId && r.Status == JoinRequestStatus.Pending && !r.IsDeleted)
+                .ToListAsync(cancellationToken);
+
+            foreach (var req in otherPendingJoinRequests)
+            {
+                req.Status = JoinRequestStatus.Cancelled;
+                req.RespondedAtUtc = DateTime.UtcNow;
+                req.ResponseNotes = "Automatically cancelled due to acceptance of a team invitation.";
+            }
+
             // Audit log
             await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
             {
@@ -4107,6 +4253,29 @@ public class StudentController : ControllerBase
                 await transaction.CommitAsync(cancellationToken);
                 await transaction.DisposeAsync();
             }
+
+            var memberIds = await _context.TeamMembers
+                .AsNoTracking()
+                .Where(m => m.ProjectTeamId == team.Id && m.IsActive && !m.IsDeleted)
+                .Select(m => m.UserId)
+                .ToListAsync(cancellationToken);
+            var (_, maxCap) = ResolveTrackCapacity(team.AcademicTrack);
+            await _realtimeNotifier.NotifyUsersAsync(collegeId, memberIds, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+            {
+                EventType = "InvitationAccepted",
+                TeamId = team.Id,
+                InvitationId = invitation.Id,
+                Status = "Accepted",
+                CurrentMemberCount = memberIds.Count,
+                MaxTeamSize = maxCap
+            }, cancellationToken);
+            await _realtimeNotifier.NotifyExploreAsync(collegeId, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+            {
+                EventType = "ExploreTeamsUpdated",
+                TeamId = team.Id,
+                CurrentMemberCount = memberIds.Count,
+                MaxTeamSize = maxCap
+            }, cancellationToken);
 
                     return Ok(new
                     {
@@ -4180,6 +4349,14 @@ public class StudentController : ControllerBase
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await _realtimeNotifier.NotifyUserAsync(collegeId, invitation.InviterStudentId, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "InvitationRejected",
+            TeamId = invitation.ProjectTeamId,
+            InvitationId = invitation.Id,
+            Status = invitation.Status.ToString()
+        }, cancellationToken);
+
         return Ok(new { message = "Team invitation declined." });
     }
 
@@ -4237,6 +4414,14 @@ public class StudentController : ControllerBase
         }, cancellationToken);
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _realtimeNotifier.NotifyUserAsync(collegeId, invitation.InviteeStudentId, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "InvitationCancelled",
+            TeamId = team.Id,
+            InvitationId = invitation.Id,
+            Status = invitation.Status.ToString()
+        }, cancellationToken);
 
         return Ok(new { message = "Team invitation cancelled successfully." });
     }
@@ -4504,6 +4689,7 @@ public class StudentController : ControllerBase
         {
             TeamId = team.Id,
             TeamCode = team.TeamCode,
+            CoordinatorName = team.AcademicTrack?.CoordinatorUser?.FullName,
             ProjectTitle = team.Title,
             Status = team.Status,
             IsRosterLocked = team.IsRosterLocked,
@@ -5033,6 +5219,12 @@ public class StudentController : ControllerBase
         team.PublishedAtUtc ??= DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
 
+        await _realtimeNotifier.NotifyExploreAsync(_tenantContext.CollegeId!.Value, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "ExploreTeamsUpdated",
+            TeamId = team.Id
+        }, cancellationToken);
+
         return await GetCurrentTeamRoster(cancellationToken);
     }
 
@@ -5277,6 +5469,15 @@ public class StudentController : ControllerBase
         await _context.TeamJoinRequests.AddAsync(joinReq, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
+        var teamLeadIds = team.Members.Where(m => m.IsTeamLead && m.IsActive && !m.IsDeleted).Select(m => m.UserId).ToList();
+        await _realtimeNotifier.NotifyUsersAsync(collegeId, teamLeadIds, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "JoinRequestReceived",
+            TeamId = team.Id,
+            RequestId = joinReq.Id,
+            Status = joinReq.Status.ToString()
+        }, cancellationToken);
+
         return Ok(new TeamJoinRequestDto
         {
             Id = joinReq.Id,
@@ -5353,6 +5554,19 @@ public class StudentController : ControllerBase
         joinReq.RespondedAtUtc = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
 
+        var teamLeadIds = await _context.TeamMembers
+            .AsNoTracking()
+            .Where(m => m.ProjectTeamId == joinReq.ProjectTeamId && m.IsTeamLead && m.IsActive && !m.IsDeleted)
+            .Select(m => m.UserId)
+            .ToListAsync(cancellationToken);
+        await _realtimeNotifier.NotifyUsersAsync(collegeId, teamLeadIds, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "JoinRequestCancelled",
+            TeamId = joinReq.ProjectTeamId,
+            RequestId = joinReq.Id,
+            Status = joinReq.Status.ToString()
+        }, cancellationToken);
+
         return Ok(new { success = true, status = joinReq.Status.ToString() });
     }
 
@@ -5368,6 +5582,7 @@ public class StudentController : ControllerBase
         var joinReq = await _context.TeamJoinRequests
             .Include(r => r.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
+                    .ThenInclude(at => at!.CoordinatorUser)
             .Include(r => r.ProjectTeam)
                 .ThenInclude(t => t!.Members)
             .FirstOrDefaultAsync(r => r.Id == requestId && r.CollegeId == collegeId && !r.IsDeleted, cancellationToken);
@@ -5389,64 +5604,174 @@ public class StudentController : ControllerBase
             return BadRequest(new { message = "Team roster is locked and cannot accept new members." });
         }
 
+        if (team.AcademicTrack == null || team.AcademicTrack.Status != AcademicTrackStatus.Open || !team.AcademicTrack.IsActive)
+        {
+            return BadRequest(new { message = "The project window for this team is currently closed." });
+        }
+
+        if (team.AcademicTrack.ProposalDeadlineUtc.HasValue && DateTime.UtcNow > team.AcademicTrack.ProposalDeadlineUtc.Value)
+        {
+            return BadRequest(new { message = "Registration deadline for this project window has passed." });
+        }
+
         if (joinReq.Status != JoinRequestStatus.Pending)
         {
             return BadRequest(new { message = $"Join request is already {joinReq.Status}." });
         }
 
-        var (_, maxSize) = ResolveTrackCapacity(team.AcademicTrack);
-        if (team.Members.Count(m => m.IsActive && !m.IsDeleted) >= maxSize)
+        var teamLock = _teamLocks.GetOrAdd(team.Id, _ => new SemaphoreSlim(1, 1));
+        await teamLock.WaitAsync(cancellationToken);
+        try
         {
-            return BadRequest(new { message = $"Team capacity ({maxSize} members) has already been reached." });
+            var strategy = _context.Database.CreateExecutionStrategy();
+            var errorResult = await strategy.ExecuteAsync<ActionResult<StudentTeamRosterDto>?>(async () =>
+            {
+                Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+                try
+                {
+                    if (_context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+                    {
+                        transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+                        await _context.Database.ExecuteSqlRawAsync(
+                            "SELECT \"Id\" FROM \"ProjectTeams\" WHERE \"Id\" = {0} FOR UPDATE",
+                            new object[] { team.Id },
+                            cancellationToken);
+                    }
+
+                    // Re-check status, capacity, and applicant membership inside the lock
+                    var freshStatus = await _context.TeamJoinRequests
+                        .Where(r => r.Id == joinReq.Id)
+                        .Select(r => r.Status)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (freshStatus != JoinRequestStatus.Pending)
+                    {
+                        if (transaction != null) { await transaction.RollbackAsync(cancellationToken); await transaction.DisposeAsync(); }
+                        return BadRequest(new { message = $"Join request is already {freshStatus}." });
+                    }
+
+                    var (_, maxSize) = ResolveTrackCapacity(team.AcademicTrack);
+                    var activeMemberCount = await _context.TeamMembers
+                        .CountAsync(m => m.ProjectTeamId == team.Id && m.IsActive && !m.IsDeleted, cancellationToken);
+                    if (activeMemberCount >= maxSize)
+                    {
+                        if (transaction != null) { await transaction.RollbackAsync(cancellationToken); await transaction.DisposeAsync(); }
+                        return Conflict(new { message = $"Team capacity ({maxSize} members) has already been reached." });
+                    }
+
+                    var applicantInTeam = await _context.TeamMembers
+                        .Include(m => m.ProjectTeam)
+                        .AnyAsync(m => m.UserId == joinReq.StudentUserId && m.IsActive && !m.IsDeleted &&
+                                       m.ProjectTeam != null && !m.ProjectTeam.IsDeleted &&
+                                       m.ProjectTeam.Status != ProjectStatus.Archived &&
+                                       m.ProjectTeam.Status != ProjectStatus.Completed, cancellationToken);
+                    if (applicantInTeam)
+                    {
+                        if (transaction != null) { await transaction.RollbackAsync(cancellationToken); await transaction.DisposeAsync(); }
+                        return Conflict(new { message = "This student has already joined another active project team." });
+                    }
+
+                    await _context.TeamMembers.AddAsync(new TeamMember
+                    {
+                        CollegeId = collegeId,
+                        ProjectTeamId = team.Id,
+                        UserId = joinReq.StudentUserId,
+                        IsTeamLead = false,
+                        ModuleResponsibility = joinReq.DesiredRole,
+                        IsActive = true,
+                        JoinedAtUtc = DateTime.UtcNow
+                    }, cancellationToken);
+
+                    joinReq.Status = JoinRequestStatus.Accepted;
+                    joinReq.RespondedByUserId = studentId;
+                    joinReq.RespondedAtUtc = DateTime.UtcNow;
+                    joinReq.ResponseNotes = string.IsNullOrWhiteSpace(body?.Notes) ? null : body!.Notes!.Trim();
+
+                    // Cancel other pending join requests or invitations for this student
+                    var otherPendingRequests = await _context.TeamJoinRequests
+                        .Where(r => r.Id != joinReq.Id && r.StudentUserId == joinReq.StudentUserId && r.Status == JoinRequestStatus.Pending && !r.IsDeleted)
+                        .ToListAsync(cancellationToken);
+                    foreach (var other in otherPendingRequests)
+                    {
+                        other.Status = JoinRequestStatus.Cancelled;
+                        other.RespondedAtUtc = DateTime.UtcNow;
+                    }
+
+                    var otherPendingInvites = await _context.TeamInvitations
+                        .Where(i => i.InviteeStudentId == joinReq.StudentUserId && i.Status == InvitationStatus.Pending && !i.IsDeleted)
+                        .ToListAsync(cancellationToken);
+                    foreach (var inv in otherPendingInvites)
+                    {
+                        inv.Status = InvitationStatus.Cancelled;
+                        inv.RespondedAtUtc = DateTime.UtcNow;
+                    }
+
+                    await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+                    {
+                        ActorUserId = studentId,
+                        Action = "TEAM_MEMBER_JOINED_VIA_REQUEST",
+                        TargetTenantId = collegeId,
+                        TargetEntity = "TeamMember",
+                        MetadataJson = JsonSerializer.Serialize(new { teamId = team.Id, teamCode = team.TeamCode, joinedStudentId = joinReq.StudentUserId, requestId = joinReq.Id }),
+                        OccurredAtUtc = DateTime.UtcNow
+                    }, cancellationToken);
+
+                    await _context.SaveChangesAsync(cancellationToken);
+                    if (transaction != null)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                        await transaction.DisposeAsync();
+                    }
+
+                    return null;
+                }
+                catch (Exception)
+                {
+                    if (transaction != null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        await transaction.DisposeAsync();
+                    }
+                    throw;
+                }
+            });
+
+            if (errorResult != null)
+            {
+                return errorResult;
+            }
+        }
+        finally
+        {
+            teamLock.Release();
         }
 
-        var applicantInTeam = await _context.TeamMembers
-            .Include(m => m.ProjectTeam)
-            .AnyAsync(m => m.UserId == joinReq.StudentUserId && m.IsActive && !m.IsDeleted &&
-                           m.ProjectTeam != null && !m.ProjectTeam.IsDeleted &&
-                           m.ProjectTeam.Status != ProjectStatus.Archived &&
-                           m.ProjectTeam.Status != ProjectStatus.Completed, cancellationToken);
-        if (applicantInTeam)
+        var acceptedReq = await _context.TeamJoinRequests
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == requestId, cancellationToken);
+        if (acceptedReq != null)
         {
-            return Conflict(new { message = "This student has already joined another active project team." });
+            var memberIds = await _context.TeamMembers
+                .AsNoTracking()
+                .Where(m => m.ProjectTeamId == acceptedReq.ProjectTeamId && m.IsActive && !m.IsDeleted)
+                .Select(m => m.UserId)
+                .ToListAsync(cancellationToken);
+            var evt = new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+            {
+                EventType = "JoinRequestAccepted",
+                TeamId = acceptedReq.ProjectTeamId,
+                RequestId = acceptedReq.Id,
+                Status = "Accepted",
+                CurrentMemberCount = memberIds.Count
+            };
+            await _realtimeNotifier.NotifyUsersAsync(collegeId, memberIds.Append(acceptedReq.StudentUserId), evt, cancellationToken);
+            await _realtimeNotifier.NotifyExploreAsync(collegeId, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+            {
+                EventType = "ExploreTeamsUpdated",
+                TeamId = acceptedReq.ProjectTeamId,
+                CurrentMemberCount = memberIds.Count
+            }, cancellationToken);
         }
 
-        await _context.TeamMembers.AddAsync(new TeamMember
-        {
-            CollegeId = collegeId,
-            ProjectTeamId = team.Id,
-            UserId = joinReq.StudentUserId,
-            IsTeamLead = false,
-            ModuleResponsibility = joinReq.DesiredRole,
-            IsActive = true,
-            JoinedAtUtc = DateTime.UtcNow
-        }, cancellationToken);
-
-        joinReq.Status = JoinRequestStatus.Accepted;
-        joinReq.RespondedByUserId = studentId;
-        joinReq.RespondedAtUtc = DateTime.UtcNow;
-        joinReq.ResponseNotes = string.IsNullOrWhiteSpace(body?.Notes) ? null : body!.Notes!.Trim();
-
-        // Cancel other pending join requests or invitations for this student
-        var otherPendingRequests = await _context.TeamJoinRequests
-            .Where(r => r.Id != joinReq.Id && r.StudentUserId == joinReq.StudentUserId && r.Status == JoinRequestStatus.Pending && !r.IsDeleted)
-            .ToListAsync(cancellationToken);
-        foreach (var other in otherPendingRequests)
-        {
-            other.Status = JoinRequestStatus.Cancelled;
-            other.RespondedAtUtc = DateTime.UtcNow;
-        }
-
-        var otherPendingInvites = await _context.TeamInvitations
-            .Where(i => i.InviteeStudentId == joinReq.StudentUserId && i.Status == InvitationStatus.Pending && !i.IsDeleted)
-            .ToListAsync(cancellationToken);
-        foreach (var inv in otherPendingInvites)
-        {
-            inv.Status = InvitationStatus.Cancelled;
-            inv.RespondedAtUtc = DateTime.UtcNow;
-        }
-
-        await _context.SaveChangesAsync(cancellationToken);
         return await GetCurrentTeamRoster(cancellationToken);
     }
 
@@ -5486,8 +5811,406 @@ public class StudentController : ControllerBase
         joinReq.ResponseNotes = string.IsNullOrWhiteSpace(body?.Notes) ? null : body!.Notes!.Trim();
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _realtimeNotifier.NotifyUserAsync(collegeId, joinReq.StudentUserId, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+        {
+            EventType = "JoinRequestRejected",
+            TeamId = joinReq.ProjectTeamId,
+            RequestId = joinReq.Id,
+            Status = joinReq.Status.ToString()
+        }, cancellationToken);
+
         return await GetCurrentTeamRoster(cancellationToken);
     }
+
+    /// <summary>
+    /// Lists available pre-approved Existing Ideas and the student's own submitted ideas for an open Project Window.
+    /// </summary>
+    [HttpGet("project-ideas")]
+    public async Task<ActionResult<StudentProjectIdeasResponse>> GetProjectIdeas([FromQuery] Guid? trackId, CancellationToken cancellationToken)
+    {
+        var studentId = _tenantContext.UserId!.Value;
+        var collegeId = _tenantContext.CollegeId!.Value;
+
+        var student = await _context.Users
+            .FirstOrDefaultAsync(u => u.Id == studentId && u.CollegeId == collegeId && !u.IsDeleted, cancellationToken);
+        if (student == null) return Unauthorized();
+        if (!student.DepartmentId.HasValue)
+        {
+            return Ok(new StudentProjectIdeasResponse());
+        }
+
+        var existingQuery = _context.ProjectIdeas
+            .Include(i => i.AcademicTrack)
+            .Include(i => i.SubmittedByUser)
+            .Include(i => i.ReviewedByUser)
+            .Where(i => i.CollegeId == collegeId &&
+                        i.DepartmentId == student.DepartmentId.Value &&
+                        !i.IsDeleted &&
+                        i.Source == ProjectIdeaSource.Existing &&
+                        i.Status == ProjectIdeaStatus.Approved &&
+                        !i.ClaimedByTeamId.HasValue);
+
+        if (trackId.HasValue && trackId.Value != Guid.Empty)
+        {
+            existingQuery = existingQuery.Where(i => i.AcademicTrackId == trackId.Value);
+        }
+
+        var myQuery = _context.ProjectIdeas
+            .Include(i => i.AcademicTrack)
+            .Include(i => i.SubmittedByUser)
+            .Include(i => i.ReviewedByUser)
+            .Where(i => i.CollegeId == collegeId &&
+                        i.DepartmentId == student.DepartmentId.Value &&
+                        !i.IsDeleted &&
+                        i.SubmittedByUserId == studentId &&
+                        i.Source == ProjectIdeaSource.StudentSubmitted);
+
+        if (trackId.HasValue && trackId.Value != Guid.Empty)
+        {
+            myQuery = myQuery.Where(i => i.AcademicTrackId == trackId.Value);
+        }
+
+        var existingEntities = await existingQuery
+            .OrderByDescending(i => i.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        var myEntities = await myQuery
+            .OrderByDescending(i => i.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        return Ok(new StudentProjectIdeasResponse
+        {
+            ExistingIdeas = existingEntities.Select(MapProjectIdeaDto).ToList(),
+            MyIdeas = myEntities.Select(MapProjectIdeaDto).ToList()
+        });
+    }
+
+    /// <summary>
+    /// Submits a student's own project idea for approval before team formation.
+    /// </summary>
+    [HttpPost("project-ideas")]
+    public async Task<ActionResult<ProjectIdeaItemDto>> SubmitProjectIdea([FromBody] SubmitProjectIdeaRequest request, CancellationToken cancellationToken)
+    {
+        var studentId = _tenantContext.UserId!.Value;
+        var collegeId = _tenantContext.CollegeId!.Value;
+
+        var student = await _context.Users
+            .FirstOrDefaultAsync(u => u.Id == studentId && u.CollegeId == collegeId && !u.IsDeleted, cancellationToken);
+        if (student == null) return Unauthorized();
+        if (!student.DepartmentId.HasValue)
+        {
+            return BadRequest(new { message = "Your student profile is not assigned to an academic department." });
+        }
+
+        var enrollment = await _context.StudentAcademicEnrollments
+            .Include(e => e.CurrentSemesterTerm)
+            .FirstOrDefaultAsync(e => e.StudentUserId == studentId && e.CollegeId == collegeId && e.AcademicStatus == AcademicStatus.Active && !e.IsDeleted, cancellationToken);
+        if (enrollment == null)
+        {
+            return BadRequest(new { message = "You must have an active academic enrollment to submit a project idea." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length < 5)
+        {
+            return BadRequest(new { message = "Project title must be at least 5 characters long." });
+        }
+        if (request.Title.Trim().Length > 200)
+        {
+            return BadRequest(new { message = "Project title cannot exceed 200 characters." });
+        }
+
+        var problem = request.ProblemStatement?.Trim() ?? string.Empty;
+        var solution = request.ProposedSolution?.Trim() ?? string.Empty;
+        var rawAbstract = request.Abstract?.Trim() ?? string.Empty;
+        bool hasStructured = !string.IsNullOrEmpty(problem) || !string.IsNullOrEmpty(solution) || string.IsNullOrEmpty(rawAbstract);
+        string composedAbstract;
+        if (hasStructured)
+        {
+            if (problem.Length < 10) return BadRequest(new { message = "Problem Statement must be at least 10 characters." });
+            if (problem.Length > 1500) return BadRequest(new { message = "Problem Statement cannot exceed 1500 characters." });
+            if (solution.Length < 10) return BadRequest(new { message = "Proposed Solution must be at least 10 characters." });
+            if (solution.Length > 1500) return BadRequest(new { message = "Proposed Solution cannot exceed 1500 characters." });
+            composedAbstract = $"Problem Statement: {problem}\n\nProposed Solution: {solution}";
+        }
+        else
+        {
+            if (rawAbstract.Length < 20) return BadRequest(new { message = "Project abstract must be at least 20 characters long." });
+            composedAbstract = rawAbstract;
+        }
+
+        var canonicalDomain = ProjectIdeaCatalog.NormalizeDomain(request.DomainTag);
+        if (canonicalDomain == null)
+        {
+            return BadRequest(new { message = "Please select a valid Domain from the predefined list." });
+        }
+
+        var (primarySdg, secondarySdgs, sdgErrors) = ProjectIdeaCatalog.ValidateSdgSelection(request.SdgCode, request.SecondarySdgCodes);
+        if (sdgErrors.Count > 0)
+        {
+            return BadRequest(new { message = sdgErrors.First() });
+        }
+
+        var studentSem = enrollment.CurrentSemesterTerm?.SemesterNumber;
+        AcademicTrack? track = null;
+        if (request.AcademicTrackId.HasValue && request.AcademicTrackId.Value != Guid.Empty)
+        {
+            track = await _context.AcademicTracks
+                .Include(t => t.SemesterTerm)
+                .FirstOrDefaultAsync(t => t.Id == request.AcademicTrackId.Value &&
+                                          t.CollegeId == collegeId &&
+                                          t.DepartmentId == student.DepartmentId.Value &&
+                                          !t.IsDeleted, cancellationToken);
+        }
+        else
+        {
+            var openTracks = await _context.AcademicTracks
+                .Include(t => t.SemesterTerm)
+                .Where(t => t.CollegeId == collegeId &&
+                            t.DepartmentId == student.DepartmentId.Value &&
+                            t.Status == AcademicTrackStatus.Open &&
+                            t.IsActive &&
+                            !t.IsDeleted)
+                .ToListAsync(cancellationToken);
+            track = openTracks.FirstOrDefault(t =>
+                !studentSem.HasValue || t.SemesterTerm == null || t.SemesterTerm.SemesterNumber == studentSem.Value);
+        }
+
+        if (track == null || track.Status != AcademicTrackStatus.Open || !track.IsActive)
+        {
+            return BadRequest(new { message = "No open project window found for your department and semester." });
+        }
+        if (studentSem.HasValue && track.SemesterTerm != null && track.SemesterTerm.SemesterNumber != studentSem.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You are not eligible for a project window in another semester." });
+        }
+
+        var idea = new ProjectIdea
+        {
+            CollegeId = collegeId,
+            DepartmentId = student.DepartmentId.Value,
+            AcademicTrackId = track.Id,
+            Title = request.Title.Trim(),
+            ProblemStatement = problem,
+            ProposedSolution = solution,
+            Abstract = composedAbstract,
+            DomainTag = canonicalDomain,
+            SdgCode = primarySdg,
+            SecondarySdgCodesCsv = secondarySdgs.Count > 0 ? string.Join(",", secondarySdgs) : null,
+            Source = ProjectIdeaSource.StudentSubmitted,
+            Status = ProjectIdeaStatus.PendingApproval,
+            SubmittedByUserId = studentId
+        };
+
+        await _context.ProjectIdeas.AddAsync(idea, cancellationToken);
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = studentId,
+            ActorEmail = student.Email,
+            Action = "STUDENT_IDEA_SUBMITTED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectIdea",
+            MetadataJson = JsonSerializer.Serialize(new { ideaId = idea.Id, title = idea.Title, trackId = track.Id }),
+            OccurredAtUtc = DateTime.UtcNow
+        }, cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        idea.AcademicTrack = track;
+        idea.SubmittedByUser = student;
+        return Ok(MapProjectIdeaDto(idea));
+    }
+
+    /// <summary>
+    /// Updates and resubmits a student's own idea when RevisionRequested or PendingApproval.
+    /// </summary>
+    [HttpPut("project-ideas/{ideaId}")]
+    public async Task<ActionResult<ProjectIdeaItemDto>> UpdateOwnProjectIdea(Guid ideaId, [FromBody] SubmitProjectIdeaRequest request, CancellationToken cancellationToken)
+    {
+        var studentId = _tenantContext.UserId!.Value;
+        var collegeId = _tenantContext.CollegeId!.Value;
+
+        var idea = await _context.ProjectIdeas
+            .Include(i => i.AcademicTrack)
+            .Include(i => i.SubmittedByUser)
+            .FirstOrDefaultAsync(i => i.Id == ideaId && i.CollegeId == collegeId && !i.IsDeleted, cancellationToken);
+        if (idea == null) return NotFound(new { message = "Project idea not found." });
+
+        if (idea.Source != ProjectIdeaSource.StudentSubmitted || idea.SubmittedByUserId != studentId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only edit your own submitted project idea." });
+        }
+        if (idea.Status != ProjectIdeaStatus.RevisionRequested && idea.Status != ProjectIdeaStatus.PendingApproval)
+        {
+            return BadRequest(new { message = $"Idea cannot be edited in status {idea.Status}." });
+        }
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length < 5)
+        {
+            return BadRequest(new { message = "Project title must be at least 5 characters long." });
+        }
+        if (request.Title.Trim().Length > 200)
+        {
+            return BadRequest(new { message = "Project title cannot exceed 200 characters." });
+        }
+
+        var problem = request.ProblemStatement?.Trim() ?? string.Empty;
+        var solution = request.ProposedSolution?.Trim() ?? string.Empty;
+        var rawAbstract = request.Abstract?.Trim() ?? string.Empty;
+        bool hasStructured = !string.IsNullOrEmpty(problem) || !string.IsNullOrEmpty(solution) || string.IsNullOrEmpty(rawAbstract);
+        string composedAbstract;
+        if (hasStructured)
+        {
+            if (problem.Length < 10) return BadRequest(new { message = "Problem Statement must be at least 10 characters." });
+            if (problem.Length > 1500) return BadRequest(new { message = "Problem Statement cannot exceed 1500 characters." });
+            if (solution.Length < 10) return BadRequest(new { message = "Proposed Solution must be at least 10 characters." });
+            if (solution.Length > 1500) return BadRequest(new { message = "Proposed Solution cannot exceed 1500 characters." });
+            composedAbstract = $"Problem Statement: {problem}\n\nProposed Solution: {solution}";
+        }
+        else
+        {
+            if (rawAbstract.Length < 20) return BadRequest(new { message = "Project abstract must be at least 20 characters long." });
+            composedAbstract = rawAbstract;
+        }
+
+        var canonicalDomain = ProjectIdeaCatalog.NormalizeDomain(request.DomainTag);
+        if (canonicalDomain == null)
+        {
+            return BadRequest(new { message = "Please select a valid Domain from the predefined list." });
+        }
+
+        var (primarySdg, secondarySdgs, sdgErrors) = ProjectIdeaCatalog.ValidateSdgSelection(request.SdgCode, request.SecondarySdgCodes);
+        if (sdgErrors.Count > 0)
+        {
+            return BadRequest(new { message = sdgErrors.First() });
+        }
+
+        idea.Title = request.Title.Trim();
+        idea.ProblemStatement = problem;
+        idea.ProposedSolution = solution;
+        idea.Abstract = composedAbstract;
+        idea.DomainTag = canonicalDomain;
+        idea.SdgCode = primarySdg;
+        idea.SecondarySdgCodesCsv = secondarySdgs.Count > 0 ? string.Join(",", secondarySdgs) : null;
+        idea.Status = ProjectIdeaStatus.PendingApproval;
+        idea.ReviewRemarks = null;
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return Ok(MapProjectIdeaDto(idea));
+    }
+
+    /// <summary>
+    /// Simplified single-step team submission: transitions Draft -> PendingCoordinator and locks roster.
+    /// </summary>
+    [HttpPost("teams/current/submit")]
+    public async Task<IActionResult> SubmitTeamForApproval([FromBody] SubmitTeamForApprovalRequest? request, CancellationToken cancellationToken)
+    {
+        var studentId = _tenantContext.UserId!.Value;
+        var collegeId = _tenantContext.CollegeId!.Value;
+
+        var team = await GetCurrentStudentTeamAsync(studentId);
+        if (team == null)
+        {
+            return NotFound(new { message = "You are not currently enrolled in an active project team." });
+        }
+
+        var isLead = team.Members.Any(m => m.UserId == studentId && m.IsTeamLead && m.IsActive && !m.IsDeleted);
+        if (!isLead)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the team leader can submit the team for approval." });
+        }
+
+        if (team.Status != ProjectStatus.Draft)
+        {
+            return BadRequest(new { message = $"Only teams in Draft status can be submitted. Current status is {team.Status}." });
+        }
+
+        var (minSize, maxSize) = ResolveTrackCapacity(team.AcademicTrack);
+        var activeCount = team.Members.Count(m => m.IsActive && !m.IsDeleted);
+        if (activeCount < minSize)
+        {
+            return BadRequest(new { message = $"Team must have at least {minSize} member(s) before submitting for approval (currently {activeCount})." });
+        }
+        if (activeCount > maxSize)
+        {
+            return BadRequest(new { message = $"Team exceeds maximum capacity of {maxSize} members." });
+        }
+
+        if (request?.PreferredGuideUserId.HasValue == true && request.PreferredGuideUserId.Value != Guid.Empty)
+        {
+            var guide = await _context.Users.FirstOrDefaultAsync(u =>
+                u.Id == request.PreferredGuideUserId.Value &&
+                u.CollegeId == collegeId &&
+                u.DepartmentId == team.DepartmentId &&
+                (u.Role == UserRole.Faculty || u.Role == UserRole.HOD) &&
+                u.IsActive &&
+                !u.IsDeleted, cancellationToken);
+            if (guide == null)
+            {
+                return BadRequest(new { message = "Selected faculty guide is invalid for this department." });
+            }
+            team.PreferredGuideUserId = guide.Id;
+            team.GuideUserId ??= guide.Id;
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Requested;
+            team.GuidePreferenceSubmittedAtUtc = DateTime.UtcNow;
+            team.GuidePreferenceRemarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
+        }
+
+        var prevStatus = team.Status;
+        team.Status = ProjectStatus.PendingCoordinator;
+        team.IsRosterLocked = true;
+
+        var studentEmail = User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? "student@collabex.edu";
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = studentId,
+            ActorEmail = studentEmail,
+            Action = "TEAM_SUBMITTED_FOR_APPROVAL",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectTeam",
+            MetadataJson = JsonSerializer.Serialize(new
+            {
+                teamId = team.Id,
+                teamCode = team.TeamCode,
+                previousStatus = prevStatus.ToString(),
+                newStatus = team.Status.ToString(),
+                memberCount = activeCount
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        }, cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            success = true,
+            teamId = team.Id,
+            status = team.Status.ToString(),
+            message = "Team submitted for Coordinator approval."
+        });
+    }
+
+    private static ProjectIdeaItemDto MapProjectIdeaDto(ProjectIdea i) => new()
+    {
+        Id = i.Id,
+        AcademicTrackId = i.AcademicTrackId,
+        TrackName = i.AcademicTrack?.Name ?? string.Empty,
+        Title = i.Title,
+        ProblemStatement = i.ProblemStatement,
+        ProposedSolution = i.ProposedSolution,
+        Abstract = i.Abstract,
+        DomainTag = i.DomainTag,
+        SdgCode = i.SdgCode,
+        SecondarySdgCodes = ProjectIdeaCatalog.ParseSdgCsv(i.SecondarySdgCodesCsv),
+        Source = i.Source,
+        Status = i.Status,
+        SubmittedByUserId = i.SubmittedByUserId,
+        SubmittedByName = i.SubmittedByUser?.FullName ?? string.Empty,
+        ReviewedByName = i.ReviewedByUser?.FullName,
+        ReviewedAtUtc = i.ReviewedAtUtc,
+        ReviewRemarks = i.ReviewRemarks,
+        ClaimedByTeamId = i.ClaimedByTeamId,
+        CreatedAtUtc = i.CreatedAtUtc
+    };
 
     private static List<string> ParseCsvList(string? csv) =>
         string.IsNullOrWhiteSpace(csv)

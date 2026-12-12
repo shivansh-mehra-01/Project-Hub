@@ -1618,6 +1618,113 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("ProjectClosureRecords", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectIdea", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Abstract")
+                        .IsRequired()
+                        .HasMaxLength(3500)
+                        .HasColumnType("character varying(3500)");
+
+                    b.Property<Guid>("AcademicTrackId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClaimedByTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DomainTag")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ProblemStatement")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<string>("ProposedSolution")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<string>("ReviewRemarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SdgCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SecondarySdgCodesCsv")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademicTrackId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("SubmittedByUserId");
+
+                    b.HasIndex("CollegeId", "SubmittedByUserId");
+
+                    b.HasIndex("CollegeId", "DepartmentId", "AcademicTrackId", "Status");
+
+                    b.ToTable("ProjectIdeas", (string)null);
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectMilestone", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1918,6 +2025,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PreferredGuideUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ProjectIdeaId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ProjectLineageId")
                         .HasColumnType("uuid");
 
@@ -1982,6 +2092,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.HasIndex("ParentProjectTeamId");
 
                     b.HasIndex("PreferredGuideUserId");
+
+                    b.HasIndex("ProjectIdeaId")
+                        .IsUnique();
 
                     b.HasIndex("CollegeId", "ProjectLineageId");
 
@@ -3960,6 +4073,48 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("ReopenedByUser");
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectIdea", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.AcademicTrack", "AcademicTrack")
+                        .WithMany()
+                        .HasForeignKey("AcademicTrackId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.CollegeTenant", "College")
+                        .WithMany()
+                        .HasForeignKey("CollegeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "SubmittedByUser")
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AcademicTrack");
+
+                    b.Navigation("College");
+
+                    b.Navigation("Department");
+
+                    b.Navigation("ReviewedByUser");
+
+                    b.Navigation("SubmittedByUser");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectMilestone", b =>
                 {
                     b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
@@ -4057,6 +4212,11 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PreferredGuideUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectIdea", "ProjectIdea")
+                        .WithOne("ClaimedByTeam")
+                        .HasForeignKey("ProjectHub.Domain.Entities.ProjectTeam", "ProjectIdeaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("AcademicTrack");
 
                     b.Navigation("College");
@@ -4070,6 +4230,8 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("ParentProjectTeam");
 
                     b.Navigation("PreferredGuideUser");
+
+                    b.Navigation("ProjectIdea");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.SemesterTerm", b =>
@@ -4620,6 +4782,11 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectClosureRecord", b =>
                 {
                     b.Navigation("AcademicRecords");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectIdea", b =>
+                {
+                    b.Navigation("ClaimedByTeam");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.ProjectMilestone", b =>
