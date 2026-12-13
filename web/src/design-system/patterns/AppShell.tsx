@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   Calendar,
+  Check,
   ChevronRight,
   ChevronsUpDown,
   Layers,
@@ -146,6 +147,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
     return currentPersona.role;
   })();
 
+  const isHodUser = currentPersona.role === "HOD";
   const displayPersonaName = currentPersona?.name || "User";
 
   const [realHodPendingCount, setRealHodPendingCount] = useState<number | null>(null);
@@ -171,6 +173,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showCampusMenu, setShowCampusMenu] = useState(false);
+  const [showHodWorkspaceMenu, setShowHodWorkspaceMenu] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState("Gandhi Nagar (Main)");
@@ -178,8 +181,9 @@ const AppShellInner: React.FC<AppShellProps> = ({
   // Drawer Escape key listener and body scroll lock
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isMobileDrawerOpen) {
-        setIsMobileDrawerOpen(false);
+      if (e.key === "Escape") {
+        setShowHodWorkspaceMenu(false);
+        if (isMobileDrawerOpen) setIsMobileDrawerOpen(false);
       }
     };
 
@@ -332,10 +336,14 @@ const AppShellInner: React.FC<AppShellProps> = ({
   };
 
   // Centralized Navigation Engine: pure selectors determine strictly authorized items
+  const hodWorkspaceMode: "hod" | "faculty" =
+    isHodUser && pathname?.startsWith("/faculty") ? "faculty" : "hod";
+
   const navItems = getSidebarNav(
-    effectiveRole,
+    isHodUser ? "HOD" : effectiveRole,
     liveBadgeCounts,
-    currentPersona.isProjectCoordinator
+    currentPersona.isProjectCoordinator,
+    hodWorkspaceMode
   );
 
   const breadcrumbsInfo = getBreadcrumbs(pathname, effectiveRole);
@@ -621,6 +629,70 @@ const AppShellInner: React.FC<AppShellProps> = ({
           )}
         </div>
 
+        {/* HOD Workspace Switcher Dropdown (HOD Console <-> Faculty Guide) */}
+        {isHodUser && (
+          <div className="px-3 pt-2.5 pb-1 relative">
+            <button
+              type="button"
+              onClick={() => setShowHodWorkspaceMenu((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-left transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-medium text-slate-400 leading-none mb-1">
+                  Workspace
+                </div>
+                <div className="text-xs font-semibold text-white truncate">
+                  {hodWorkspaceMode === "faculty" ? "Faculty Guide" : "HOD Console"}
+                </div>
+              </div>
+              <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            {showHodWorkspaceMenu && (
+              <div className="absolute left-3 right-3 top-full mt-1 z-50 rounded-lg bg-[#1F2937] border border-white/[0.12] shadow-xl p-1 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHodWorkspaceMenu(false);
+                    router.push("/hod");
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                    hodWorkspaceMode === "hod"
+                      ? "bg-brand-primary/20 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">HOD Console</div>
+                    <div className="text-[10px] text-slate-400 truncate">Department governance &amp; approvals</div>
+                  </div>
+                  {hodWorkspaceMode === "hod" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHodWorkspaceMenu(false);
+                    router.push("/faculty");
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                    hodWorkspaceMode === "faculty"
+                      ? "bg-brand-primary/20 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">Faculty Guide</div>
+                    <div className="text-[10px] text-slate-400 truncate">Mentored teams &amp; proposal reviews</div>
+                  </div>
+                  {hodWorkspaceMode === "faculty" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <nav className="flex-1 px-3 py-2.5 space-y-1.5 overflow-y-auto">
           {sidebarSlot ? (
@@ -698,13 +770,18 @@ const AppShellInner: React.FC<AppShellProps> = ({
       {/* ========================================================================= */}
       <div
         className={cn(
-          "flex-1 flex flex-col min-w-0 transition-all duration-200",
+          "flex-1 flex flex-col min-w-0 pt-14 transition-all duration-200",
           isSidebarCollapsed ? "lg:pl-0" : "lg:pl-64"
         )}
       >
         
         {/* Top Header (Locked to 56px / h-14 with 1px Hairline Border) */}
-        <header className="h-14 border-b border-white/[0.08] bg-[#111827] sticky top-0 z-20 px-3 sm:px-6 flex items-center justify-between gap-3 select-none">
+        <header
+          className={cn(
+            "h-14 border-b border-white/[0.08] bg-[#111827] fixed top-0 right-0 left-0 z-20 px-3 sm:px-6 flex items-center justify-between gap-3 select-none transition-all duration-200",
+            isSidebarCollapsed ? "lg:left-0" : "lg:left-64"
+          )}
+        >
           
           {/* Breadcrumb Hierarchy & Mobile Menu Toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
@@ -952,6 +1029,66 @@ const AppShellInner: React.FC<AppShellProps> = ({
                 {getAvatarInitials(displayPersonaName)}
               </div>
             </Link>
+
+            {/* Mobile HOD Workspace Switcher Dropdown */}
+            {isHodUser && (
+              <div className="px-3 pt-3 pb-1 relative">
+                <button
+                  type="button"
+                  onClick={() => setShowHodWorkspaceMenu((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-medium text-slate-400 leading-none mb-1">
+                      Workspace
+                    </div>
+                    <div className="text-xs font-semibold text-white truncate">
+                      {hodWorkspaceMode === "faculty" ? "Faculty Guide" : "HOD Console"}
+                    </div>
+                  </div>
+                  <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+
+                {showHodWorkspaceMenu && (
+                  <div className="mt-1 rounded-lg bg-[#1F2937] border border-white/[0.12] shadow-xl p-1 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHodWorkspaceMenu(false);
+                        setIsMobileDrawerOpen(false);
+                        router.push("/hod");
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                        hodWorkspaceMode === "hod"
+                          ? "bg-brand-primary/20 text-white"
+                          : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                      )}
+                    >
+                      <span className="text-xs font-semibold">HOD Console</span>
+                      {hodWorkspaceMode === "hod" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHodWorkspaceMenu(false);
+                        setIsMobileDrawerOpen(false);
+                        router.push("/faculty");
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                        hodWorkspaceMode === "faculty"
+                          ? "bg-brand-primary/20 text-white"
+                          : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                      )}
+                    >
+                      <span className="text-xs font-semibold">Faculty Guide</span>
+                      {hodWorkspaceMode === "faculty" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Navigation Tabs */}
             <nav className="flex-1 px-3 py-3 space-y-2 overflow-y-auto">

@@ -440,132 +440,19 @@ export const StudentWorkspaceView: React.FC = () => {
         />
       )}
 
-      {/* Stage 3: Active Project Execution */}
+      {/* Stage 3: Approved Project Summary (Part 1 Complete) */}
       {isActiveExecution && activeProject && (
-        <div className="space-y-5">
-          {isClosed && (
-            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs">
-                <Award className="h-5 w-5 text-emerald-700 shrink-0" />
-                <div>
-                  <div className="font-bold text-emerald-950">Project Completed &amp; Archived</div>
-                  <div className="text-emerald-800">Your verified record is available in your portfolio.</div>
-                </div>
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center gap-3 text-xs">
+            <Award className="h-5 w-5 text-emerald-700 shrink-0" />
+            <div>
+              <div className="font-bold text-emerald-950">Project Approved ({projectStatus})</div>
+              <div className="text-emerald-800">
+                Team formation and proposal approval are complete. Execution modules will appear here in the next phase.
               </div>
-              <Link href="/student/portfolio">
-                <Button size="sm" variant="primary">View Portfolio &rarr;</Button>
-              </Link>
             </div>
-          )}
-
-          {(() => {
-            const activeTasks = liveTasks ?? activeProject.tasks;
-            const overdueTasks = activeTasks.filter((t) => t.isOverdue && t.status !== "Done").length;
-            const overdueMilestones = liveMilestones.filter((m) => m.isOverdue && m.status !== "Approved").length;
-            const nextMilestone = liveMilestones
-              .filter((m) => m.status !== "Approved")
-              .sort((a, b) => new Date(a.targetDateUtc).getTime() - new Date(b.targetDateUtc).getTime())[0];
-            const verifiedArtifacts = activeProject.artifacts.filter((a) => a.status === "Verified").length;
-
-            return (
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                  <div className="text-slate-500">Execution Stage</div>
-                  <div className="font-bold text-slate-900 mt-0.5">{projectStatus}</div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                  <div className="text-slate-500">Next Milestone Deadline</div>
-                  <div className="font-bold text-slate-900 mt-0.5 truncate">
-                    {nextMilestone
-                      ? `${nextMilestone.title} (${new Date(nextMilestone.targetDateUtc).toLocaleDateString()})`
-                      : liveMilestones.length > 0
-                        ? "All milestones approved"
-                        : "No milestones scheduled"}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                  <div className="text-slate-500">Overdue Items</div>
-                  <div
-                    className={`font-bold mt-0.5 ${
-                      overdueTasks + overdueMilestones > 0 ? "text-rose-700" : "text-emerald-700"
-                    }`}
-                  >
-                    {overdueTasks + overdueMilestones > 0
-                      ? `${overdueTasks} task(s), ${overdueMilestones} milestone(s)`
-                      : "On track"}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                  <div className="text-slate-500">Verified Vault Deliverables</div>
-                  <div className="font-bold text-slate-900 mt-0.5">{verifiedArtifacts} / 4</div>
-                </div>
-              </div>
-            );
-          })()}
-
-          <TabBar
-            ariaLabel="Active project workspace sections"
-            activeTab={subTab}
-            onChange={setSubTab}
-            tabs={tabs.map((tab) => {
-              const Icon = tab.icon;
-              return {
-                id: tab.id,
-                label: tab.label,
-                icon: <Icon className="h-4 w-4" />,
-              };
-            })}
-          />
-
-          {subTab === "tasks" && (
-            <WorkspaceTasksTab
-              tasks={liveTasks ?? activeProject.tasks}
-              progress={liveProgress}
-              members={activeProject.members}
-              isTeamLead={isTeamLead}
-              onRefreshTasks={fetchTasks}
-            />
-          )}
-
-          {subTab === "milestones" && (
-            <WorkspaceMilestonesTab
-              milestones={liveMilestones}
-              isTeamLead={isTeamLead}
-              onRefreshMilestones={fetchMilestones}
-            />
-          )}
-
-          {subTab === "logs" && (
-            <WorkspaceLogsTab
-              logs={activeProject.weeklyLogs}
-              guideName={activeProject.guideName}
-              onRefresh={refreshWorkspace}
-            />
-          )}
-
-          {subTab === "vault" && (
-            <WorkspaceVaultTab
-              artifacts={activeProject.artifacts}
-              onRefresh={refreshWorkspace}
-            />
-          )}
-
-          {subTab === "final-submission" && (
-            <WorkspaceSubmissionTab
-              key={submissionData?.id || "draft"}
-              submission={submissionData}
-              artifacts={activeProject.artifacts}
-              isTeamLead={isTeamLead}
-              onSubmissionChange={setSubmissionData}
-              onGoToVault={() => setSubTab("vault")}
-            />
-          )}
-
-          {subTab === "evaluations" && (
-            <WorkspaceEvaluationsTab evaluation={evaluationData} />
-          )}
-
-          {subTab === "roster" && <WorkspaceRosterTab project={activeProject} />}
+          </div>
+          <WorkspaceRosterTab project={activeProject} />
         </div>
       )}
     </div>

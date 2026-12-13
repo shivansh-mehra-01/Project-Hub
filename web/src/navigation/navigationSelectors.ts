@@ -38,12 +38,19 @@ export interface CommandPaletteEntity {
 export const getSidebarNav = (
   role: RoleType,
   liveBadgeCounts: Record<string, number> = {},
-  isProjectCoordinator = false
+  isProjectCoordinator = false,
+  hodWorkspaceMode: "hod" | "faculty" = "hod"
 ): SidebarNavItem[] => {
   const eligibleRoutes = ROUTE_REGISTRY.filter((route) => {
     if (!route.isSidebarItem) return false;
     if (route.coordinatorOnly) {
       return role === "Faculty" && isProjectCoordinator;
+    }
+    if (role === "HOD") {
+      if (hodWorkspaceMode === "faculty") {
+        return route.allowedRoles.includes("HOD") && route.path.startsWith("/faculty");
+      }
+      return route.allowedRoles.includes("HOD") && route.path.startsWith("/hod");
     }
     return route.allowedRoles.includes(role);
   });

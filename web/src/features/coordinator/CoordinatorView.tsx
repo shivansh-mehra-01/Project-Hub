@@ -516,8 +516,6 @@ export const CoordinatorView: React.FC = () => {
   const tabs: { id: "teams" | "ideas" | "panels" | "reports"; label: string }[] = [
     { id: "teams", label: `Teams & Approvals (${teamCounts.pending > 0 ? `${teamCounts.pending} pending` : teams.length})` },
     { id: "ideas", label: `Project Ideas (${pendingIdeasCount > 0 ? `${pendingIdeasCount} pending` : projectIdeas.length})` },
-    { id: "panels", label: `Viva Panels (${panels.length})` },
-    { id: "reports", label: "Exports" },
   ];
 
   return (

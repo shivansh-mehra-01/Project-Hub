@@ -168,41 +168,23 @@ export const FacultyDashboardView: React.FC = () => {
       <PageErrorState error={error} onRetry={loadDashboardData} />
 
       {/* KPI Ribbon */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FacultyStatCard
           label="Mentored Teams"
           value={isLoading ? "—" : mentoredTeams.length}
-          subtext="Active capstone & minor teams"
+          subtext="Assigned student project teams"
           icon={<Users />}
           variant="neutral"
           onClick={() => router.push("/faculty/teams")}
         />
 
         <FacultyStatCard
-          label="Pending Logbooks"
-          value={isLoading ? "—" : actionQueue?.pendingLogsCount ?? 0}
-          subtext="Friday check-ins awaiting sign-off"
-          icon={<Calendar />}
-          variant="amber"
-          onClick={() => router.push("/faculty/logs")}
-        />
-
-        <FacultyStatCard
           label="Pending Proposals"
           value={isLoading ? "—" : actionQueue?.pendingProposalsCount ?? 0}
-          subtext="Student dossiers requiring review"
+          subtext="Student dossiers awaiting endorsement"
           icon={<FileText />}
           variant="blue"
           onClick={() => router.push("/faculty/proposals")}
-        />
-
-        <FacultyStatCard
-          label="Defense Teams"
-          value={isLoading ? "—" : defenseTeams.length}
-          subtext="Assigned viva examination panels"
-          icon={<GraduationCap />}
-          variant="emerald"
-          onClick={() => router.push("/faculty/evaluations")}
         />
       </div>
 
@@ -217,7 +199,7 @@ export const FacultyDashboardView: React.FC = () => {
         </CardHeader>
         <CardContent className="p-0">
           <ActionQueueTable
-            items={actionQueue?.items ?? []}
+            items={(actionQueue?.items ?? []).filter((item) => item.type === "ProposalEndorsement")}
             isLoading={isLoading}
             onInspectLog={(item) => setInspectingLog(item)}
             onInspectProposal={(item) => setInspectingProposal(item)}

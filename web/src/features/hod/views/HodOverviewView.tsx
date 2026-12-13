@@ -9,7 +9,6 @@ import {
   Compass,
   Users,
   ArrowRight,
-  Calendar,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { PageHeader } from "@/design-system/patterns/PageHeader";
@@ -17,7 +16,6 @@ import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageS
 import { Badge } from "@/design-system/components/Badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
-import { showToast } from "@/lib/toast";
 import { hodApi, HodDashboardDto, HodProjectDto, CollegeTrackDto } from "@/lib/api";
 import { HodMetricCard } from "../components/HodMetricCard";
 
@@ -33,9 +31,6 @@ export const HodOverviewView: React.FC = () => {
   const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [cutoffDate, setCutoffDate] = useState("");
-  const [savingCutoff, setSavingCutoff] = useState(false);
-  const [cutoffError, setCutoffError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -49,11 +44,6 @@ export const HodOverviewView: React.FC = () => {
 
       if (dashRes.status === "fulfilled" && dashRes.value) {
         setDashboard(dashRes.value);
-        setCutoffDate(
-          dashRes.value.evaluationCutoffDateUtc
-            ? new Date(dashRes.value.evaluationCutoffDateUtc).toISOString().slice(0, 10)
-            : ""
-        );
       } else if (dashRes.status === "rejected") {
         throw dashRes.reason;
       }
@@ -81,11 +71,6 @@ export const HodOverviewView: React.FC = () => {
         if (!active) return;
         if (dashRes.status === "fulfilled" && dashRes.value) {
           setDashboard(dashRes.value);
-          setCutoffDate(
-            dashRes.value.evaluationCutoffDateUtc
-              ? new Date(dashRes.value.evaluationCutoffDateUtc).toISOString().slice(0, 10)
-              : ""
-          );
         } else if (dashRes.status === "rejected") {
           setError(
             dashRes.reason instanceof Error
@@ -140,16 +125,12 @@ export const HodOverviewView: React.FC = () => {
         ).length,
       },
       {
-        name: "Active Build",
-        sub: "In progress",
+        name: "Approved Teams",
+        sub: "Team formation complete",
         statusKey: "ActiveBuild",
-        count: projects.filter((p) => p.status === "ActiveBuild" || p.status === "AtRisk").length,
-      },
-      {
-        name: "Viva & Completed",
-        sub: "Finalized",
-        statusKey: "Completed",
-        count: projects.filter((p) => p.status === "ReadyForViva" || p.status === "Completed").length,
+        count: projects.filter(
+          (p) => p.status === "ActiveBuild" || p.status === "ReadyForViva" || p.status === "Completed"
+        ).length,
       },
     ];
 
@@ -234,12 +215,12 @@ export const HodOverviewView: React.FC = () => {
         />
 
         <HodMetricCard
-          label="At-Risk Projects"
-          value={dashboard?.atRiskTeams ?? projects.filter((p) => p.status === "AtRisk" || p.missedLogStreak >= 2).length}
-          subtitle="Missed logs ≥ 2 weeks"
+          label="Teams Without Guide"
+          value={dashboard?.projectsWithoutGuide ?? projects.filter((p) => !p.guideUserId).length}
+          subtitle="Awaiting guide assignment"
           icon={Clock}
-          variant={(dashboard?.atRiskTeams ?? 0) > 0 ? "rose" : "neutral"}
-          onClick={() => router.push("/hod/projects?onlyAtRisk=true")}
+          variant={(dashboard?.projectsWithoutGuide ?? 0) > 0 ? "amber" : "neutral"}
+          onClick={() => router.push("/hod/projects?onlyWithoutGuide=true")}
         />
       </div>
 
@@ -306,14 +287,14 @@ export const HodOverviewView: React.FC = () => {
         </div>
       )}
 
-      {/* Clean 4-Stage Project Status Summary */}
+      {/* Clean 3-Stage Project Formation Summary */}
       <Card className="border-slate-200/80 bg-white">
         <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-sm font-semibold text-slate-900">Project Status</CardTitle>
+          <CardTitle className="text-sm font-semibold text-slate-900">Team Formation &amp; Approval Pipeline</CardTitle>
           <span className="text-xs text-slate-500">{projects.length} total teams</span>
         </CardHeader>
         <CardContent className="p-0 border-t border-slate-100">
-          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             {lifecycleStages.map((stage) => (
               <button
                 key={stage.name}
@@ -331,82 +312,6 @@ export const HodOverviewView: React.FC = () => {
                 <div className="text-[11px] text-slate-400 mt-0.5">{stage.sub}</div>
               </button>
             ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Compact Evaluation Cutoff Bar */}
-      <Card className="border-slate-200/80 bg-white">
-        <CardContent className="p-4">
-          {cutoffError && (
-            <div className="mb-3 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-              {cutoffError}
-            </div>
-          )}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs">
-              <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
-              <div>
-                <span className="font-semibold text-slate-900">Evaluation Cutoff Date</span>
-                <span className="text-slate-500 ml-2">
-                  {dashboard?.evaluationCutoffDateUtc
-                    ? `Active: ${new Date(dashboard.evaluationCutoffDateUtc).toISOString().slice(0, 10)}`
-                    : "Not set"}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="hod-eval-cutoff-date"
-                type="date"
-                value={cutoffDate}
-                onChange={(e) => setCutoffDate(e.target.value)}
-                className="h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-emerald-600"
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={savingCutoff || !cutoffDate}
-                onClick={async () => {
-                  setCutoffError(null);
-                  setSavingCutoff(true);
-                  try {
-                    const updated = await hodApi.updateEvaluationCutoff(`${cutoffDate}T23:59:59Z`);
-                    setDashboard(updated);
-                    showToast("Department evaluation cutoff updated.", "success");
-                  } catch (err: unknown) {
-                    setCutoffError(err instanceof Error ? err.message : "Failed to update evaluation cutoff.");
-                  } finally {
-                    setSavingCutoff(false);
-                  }
-                }}
-              >
-                {savingCutoff ? "Saving..." : "Save"}
-              </Button>
-              {dashboard?.evaluationCutoffDateUtc && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={savingCutoff}
-                  onClick={async () => {
-                    setCutoffError(null);
-                    setSavingCutoff(true);
-                    try {
-                      const updated = await hodApi.updateEvaluationCutoff(null);
-                      setDashboard(updated);
-                      setCutoffDate("");
-                      showToast("Department evaluation cutoff cleared.", "success");
-                    } catch (err: unknown) {
-                      setCutoffError(err instanceof Error ? err.message : "Failed to clear evaluation cutoff.");
-                    } finally {
-                      setSavingCutoff(false);
-                    }
-                  }}
-                >
-                  Clear
-                </Button>
-              )}
-            </div>
           </div>
         </CardContent>
       </Card>

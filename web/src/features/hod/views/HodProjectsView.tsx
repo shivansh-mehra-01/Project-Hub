@@ -283,16 +283,6 @@ export const HodProjectsView: React.FC = () => {
               <span className="font-medium">No Guide Only</span>
             </label>
 
-            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyAtRisk}
-                onChange={(e) => handleFilterChange(setOnlyAtRisk, e.target.checked)}
-                className="rounded border-slate-300 text-brand-primary accent-brand-primary cursor-pointer"
-              />
-              <span className="font-medium">At-Risk Only</span>
-            </label>
-
             {isAnyFilterActive && (
               <button
                 type="button"

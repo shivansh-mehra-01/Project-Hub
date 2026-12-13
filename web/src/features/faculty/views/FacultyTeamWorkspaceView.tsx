@@ -480,12 +480,8 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
         activeTab={activeTab}
         onChange={setActiveTab}
         tabs={[
-          { id: "overview", label: "Overview & Formulation" },
-          { id: "milestones", label: "Milestones", count: supervisedDetail?.milestones.length ?? 0 },
-          { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
-          { id: "deliverables", label: "Deliverables Vault", count: artifacts.length },
-          { id: "submission", label: "Final Report & Closure" },
-          { id: "proposal", label: "Proposal Controls" },
+          { id: "overview", label: "Overview & Team" },
+          { id: "proposal", label: "Proposal Review" },
         ]}
       />
 

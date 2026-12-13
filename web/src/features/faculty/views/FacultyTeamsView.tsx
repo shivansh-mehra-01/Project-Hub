@@ -80,7 +80,7 @@ export const FacultyTeamsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
-          {["ALL", "ActiveBuild", "PendingGuide", "ReadyForViva", "AtRisk"].map((st) => (
+          {["ALL", "PendingGuide", "ActiveBuild"].map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}

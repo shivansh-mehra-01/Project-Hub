@@ -66,7 +66,7 @@ test("getSidebarNav returns strictly role-scoped items with profile moved to foo
   const studentNav = getSidebarNav("Student");
   assert.deepEqual(
     studentNav.map((i) => i.href),
-    ["/student", "/student/explore", "/student/portfolio"]
+    ["/student"]
   );
 
   const facultyNav = getSidebarNav("Faculty", {}, false);
@@ -74,20 +74,17 @@ test("getSidebarNav returns strictly role-scoped items with profile moved to foo
     facultyNav.map((i) => i.href),
     [
       "/faculty",
-      "/faculty/teams",
       "/faculty/proposals",
-      "/faculty/logs",
-      "/faculty/deliverables",
-      "/faculty/evaluations",
+      "/faculty/teams",
     ]
   );
 
   const coordinatorNav = getSidebarNav("Faculty", {}, true);
-  assert.equal(coordinatorNav.length, 7);
-  assert.equal(coordinatorNav[6].href, "/coordinator");
-  assert.equal(coordinatorNav[6].section, "COORDINATOR");
+  assert.equal(coordinatorNav.length, 4);
+  assert.equal(coordinatorNav[3].href, "/coordinator");
+  assert.equal(coordinatorNav[3].section, "COORDINATOR");
 
-  const hodNav = getSidebarNav("HOD");
+  const hodNav = getSidebarNav("HOD", {}, false, "hod");
   assert.deepEqual(
     hodNav.map((i) => i.href),
     [
@@ -95,7 +92,16 @@ test("getSidebarNav returns strictly role-scoped items with profile moved to foo
       "/hod/projects",
       "/hod/people",
       "/hod/approvals",
-      "/hod/reports",
+    ]
+  );
+
+  const hodAsFacultyNav = getSidebarNav("HOD", {}, false, "faculty");
+  assert.deepEqual(
+    hodAsFacultyNav.map((i) => i.href),
+    [
+      "/faculty",
+      "/faculty/proposals",
+      "/faculty/teams",
     ]
   );
 
