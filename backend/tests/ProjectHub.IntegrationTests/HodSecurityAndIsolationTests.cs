@@ -279,6 +279,11 @@ public class HodSecurityAndIsolationTests : IClassFixture<CustomWebApplicationFa
                 Status = ProjectStatus.PendingHOD
             };
             await db.ProjectTeams.AddAsync(cseTeam);
+            var students = await db.Users.Where(u => u.CollegeId == DbInitializer.SistecTenantId && u.DepartmentId == DbInitializer.CseDepartmentId && u.Role == UserRole.Student && !u.IsDeleted).Take(2).ToListAsync();
+            await db.TeamMembers.AddRangeAsync(
+                new TeamMember { CollegeId = DbInitializer.SistecTenantId, ProjectTeamId = cseTeamId, UserId = students[0].Id, IsTeamLead = true, IsActive = true },
+                new TeamMember { CollegeId = DbInitializer.SistecTenantId, ProjectTeamId = cseTeamId, UserId = students[1].Id, IsTeamLead = false, IsActive = true }
+            );
             await db.SaveChangesAsync();
         }
 

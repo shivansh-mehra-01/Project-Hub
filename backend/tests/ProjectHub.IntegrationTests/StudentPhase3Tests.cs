@@ -109,6 +109,25 @@ public class StudentPhase3Tests : IClassFixture<CustomWebApplicationFactory>
         return (studentId, token);
     }
 
+    private async Task AddSecondMemberToTeamAsync(Guid teamId, string suffix)
+    {
+        var (memberId, _) = await CreateUnallocatedStudentWithEnrollmentAsync(suffix);
+        using var scope = _factory.Services.CreateScope();
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.IsSuperAdmin = true;
+        tenantContext.CollegeId = DbInitializer.SistecTenantId;
+        var db = scope.ServiceProvider.GetRequiredService<ProjectHubDbContext>();
+        db.TeamMembers.Add(new TeamMember
+        {
+            CollegeId = DbInitializer.SistecTenantId,
+            ProjectTeamId = teamId,
+            UserId = memberId,
+            IsTeamLead = false,
+            IsActive = true
+        });
+        await db.SaveChangesAsync();
+    }
+
     [Fact]
     public async Task GetFacultyGuides_AuthenticatedStudent_ReturnsActiveDepartmentGuides()
     {
@@ -444,6 +463,7 @@ public class StudentPhase3Tests : IClassFixture<CustomWebApplicationFactory>
         postRes.EnsureSuccessStatusCode();
         var created = await postRes.Content.ReadFromJsonAsync<ProjectIdeaDto>();
         Assert.NotNull(created);
+        await AddSecondMemberToTeamAsync(created.Id, "submit_lead_m2");
 
         // Act: Submit proposal for review
         var submitMsg = new HttpRequestMessage(HttpMethod.Post, $"/api/student/ideas/{created.Id}/submit")
@@ -494,6 +514,7 @@ public class StudentPhase3Tests : IClassFixture<CustomWebApplicationFactory>
         postRes.EnsureSuccessStatusCode();
         var created = await postRes.Content.ReadFromJsonAsync<ProjectIdeaDto>();
         Assert.NotNull(created);
+        await AddSecondMemberToTeamAsync(created.Id, "resubmit_lead_m2");
 
         // Seed a return audit entry simulating faculty return
         using (var scope = _factory.Services.CreateScope())
@@ -611,6 +632,7 @@ public class StudentPhase3Tests : IClassFixture<CustomWebApplicationFactory>
         var created = await createRes.Content.ReadFromJsonAsync<ProjectIdeaDto>();
         Assert.NotNull(created);
         Assert.Equal("Draft", created.Status);
+        await AddSecondMemberToTeamAsync(created.Id, "e2e_student_m2");
 
         // 2. Step 2: Student submits proposal -> PendingGuide
         var submitMsg = new HttpRequestMessage(HttpMethod.Post, $"/api/student/ideas/{created.Id}/submit")

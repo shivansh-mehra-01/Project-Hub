@@ -510,6 +510,6 @@ public class DepartmentTrackLifecycleTests : IClassFixture<CustomWebApplicationF
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ProjectHubDbContext>();
         var facultyUser = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Id == fx.FacultyId);
-        Assert.False(facultyUser.IsProjectCoordinator);
+        Assert.True(facultyUser.IsProjectCoordinator);
     }
 }
