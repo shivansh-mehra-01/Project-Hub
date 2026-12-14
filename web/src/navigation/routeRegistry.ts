@@ -597,9 +597,9 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     breadcrumbTitle: "Department Academic Reports",
     iconName: "BarChart3",
     allowedRoles: ["HOD"],
-    description: "Project completion, faculty workload balance & student result marksheet",
-    isSidebarItem: false,
-    sidebarOrder: 99,
+    description: "Dynamic evaluation results, grade publication & marksheet export",
+    isSidebarItem: true,
+    sidebarOrder: 5,
   },
 
   // =========================================================================
@@ -678,10 +678,10 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     breadcrumbGroup: "Faculty & Guide Console",
     breadcrumbTitle: "Defense Rubric & Examination Scoring",
     iconName: "Award",
-    allowedRoles: ["Faculty"],
-    description: "60/40 blended viva defense rubric & individual student assessment matrix",
-    isSidebarItem: false,
-    sidebarOrder: 99,
+    allowedRoles: ["Faculty", "HOD"],
+    description: "Dynamic viva panel phase scoring & individual student assessment",
+    isSidebarItem: true,
+    sidebarOrder: 4,
   },
 
   // =========================================================================

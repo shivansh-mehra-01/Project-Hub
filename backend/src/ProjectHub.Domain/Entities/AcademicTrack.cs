@@ -52,6 +52,9 @@ public class AcademicTrack : BaseEntity, ITenantEntity
     public int SharedProjectRubricPct { get; set; } = 60;
     public int IndividualStudentRubricPct { get; set; } = 40;
 
+    public bool ResultsPublished { get; set; } = false;
+    public DateTime? ResultsPublishedAtUtc { get; set; }
+
     /// <summary>
     /// Enforces domain invariant that continuous weights and rubric splits equal 100%.
     /// </summary>

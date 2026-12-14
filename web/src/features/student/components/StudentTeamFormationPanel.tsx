@@ -109,6 +109,9 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
     () => availableTracks.find((t) => t.id === selectedTrackId) || availableTracks[0] || null,
     [availableTracks, selectedTrackId]
   );
+  const isRegistrationNotOpenYet = Boolean(
+    activeTrack?.registrationOpensUtc && new Date(activeTrack.registrationOpensUtc).getTime() > Date.now()
+  );
 
   useEffect(() => {
     studentApi
@@ -437,13 +440,26 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
                   Guidelines
                 </Button>
               )}
-              <Button variant="primary" size="sm" onClick={() => openSubmitIdeaModal()}>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => openSubmitIdeaModal()}
+                disabled={isRegistrationNotOpenYet}
+                title={isRegistrationNotOpenYet ? "Registration has not opened yet" : undefined}
+              >
                 <Plus className="w-3.5 h-3.5 mr-1.5" />
                 Propose Own Idea
               </Button>
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {isRegistrationNotOpenYet && activeTrack?.registrationOpensUtc && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <strong>Registration opens on {new Date(activeTrack.registrationOpensUtc).toLocaleString()}.</strong>{" "}
+          You can browse approved project ideas right now — creating or joining teams will unlock automatically once registration opens.
+        </div>
       )}
 
       {/* Primary 2-Tab Navigation */}
@@ -616,8 +632,13 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
                         </p>
                       </div>
                       <div className="flex justify-end pt-1">
-                        <Button variant="primary" size="sm" onClick={() => openCreateTeamModal(idea)}>
-                          Select & Create Team
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => openCreateTeamModal(idea)}
+                          disabled={isRegistrationNotOpenYet}
+                        >
+                          {isRegistrationNotOpenYet ? "Opens Soon" : "Select & Create Team"}
                         </Button>
                       </div>
                     </CardContent>

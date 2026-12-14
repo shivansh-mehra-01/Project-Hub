@@ -13,6 +13,7 @@ import {
   WeeklyLogDto,
 } from "@/lib/api/types";
 import { DeliverableVaultTable } from "../components/DeliverableVaultTable";
+import { TeamPhaseReviewPanel } from "../components/TeamPhaseReviewPanel";
 import {
   ProposalDecisionModal,
   ProposalDecisionType,
@@ -59,7 +60,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   const [error, setError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<
-    "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal"
+    "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal" | "phases"
   >("overview");
 
   // Milestone review modal state
@@ -481,9 +482,15 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
         onChange={setActiveTab}
         tabs={[
           { id: "overview", label: "Overview & Team" },
+          { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
+          { id: "phases", label: "Phase Reviews & Grading" },
           { id: "proposal", label: "Proposal Review" },
         ]}
       />
+
+      {activeTab === "phases" && team && (
+        <TeamPhaseReviewPanel teamId={team.teamId} members={team.members || []} />
+      )}
 
       {/* Tab 1: Overview */}
       {activeTab === "overview" && team && (

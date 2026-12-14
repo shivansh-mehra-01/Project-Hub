@@ -12,7 +12,10 @@ export interface WorkspaceRosterTabProps {
 }
 
 export const WorkspaceRosterTab: React.FC<WorkspaceRosterTabProps> = ({ project }) => {
-  const doneCount = project.tasks.filter((t) => t.status === "Done").length;
+  const tasks = project.tasks ?? [];
+  const weeklyLogs = project.weeklyLogs ?? [];
+  const members = project.members ?? [];
+  const doneCount = tasks.filter((t) => t.status === "Done").length;
 
   return (
     <div className="space-y-4">
@@ -42,13 +45,13 @@ export const WorkspaceRosterTab: React.FC<WorkspaceRosterTabProps> = ({ project 
             <div>
               <span className="text-slate-500 block">Weekly Logs</span>
               <span className="font-semibold text-slate-900 tabular-nums">
-                {project.weeklyLogs.length} Submitted
+                {weeklyLogs.length} Submitted
               </span>
             </div>
             <div>
               <span className="text-slate-500 block">Sprint Tasks</span>
               <span className="font-semibold text-slate-900 tabular-nums">
-                {doneCount}/{project.tasks.length} Done
+                {doneCount}/{tasks.length} Done
               </span>
             </div>
           </div>
@@ -72,9 +75,9 @@ export const WorkspaceRosterTab: React.FC<WorkspaceRosterTabProps> = ({ project 
           )}
 
           <div className="space-y-2">
-            <h4 className="font-bold text-slate-900">Team Members ({project.members.length})</h4>
+            <h4 className="font-bold text-slate-900">Team Members ({members.length})</h4>
             <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white">
-              {project.members.map((m) => (
+              {members.map((m) => (
                 <div key={m.userId} className="p-3 flex items-center justify-between">
                   <div>
                     <div className="font-semibold text-slate-900">

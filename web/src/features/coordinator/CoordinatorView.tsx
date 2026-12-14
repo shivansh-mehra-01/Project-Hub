@@ -31,6 +31,8 @@ import { SdgMultiSelect } from "@/design-system/components/SdgMultiSelect";
 import { SlideOverDrawer } from "@/design-system/components/SlideOverDrawer";
 import { EmptyState } from "@/design-system/patterns/EmptyState";
 import { PREDEFINED_DOMAINS, formatSdgLabel } from "@/features/shared/projectIdeaCatalog";
+import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
+import { dynamicEvalApi, BatchTeamProgressDto } from "@/lib/api/dynamicEvalApi";
 import { coordinatorApi, getUserProfile, authApi } from "@/lib/api";
 import { BulkIdeaPreviewResponse, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, UserProfileDto, VivaPanelDto } from "@/lib/api/types";
 import { showToast } from "@/lib/toast";
@@ -48,13 +50,18 @@ export const CoordinatorView: React.FC = () => {
   useDashboardHeader({ title: "Coordinator" });
 
   const [profile, setProfile] = useState<UserProfileDto | null>(() => getUserProfile());
-  const [activeSubTab, setActiveSubTab] = useState<"teams" | "ideas" | "panels" | "reports">(() => {
+  const [activeSubTab, setActiveSubTab] = useState<"teams" | "ideas" | "progress" | "panels" | "reports">(() => {
     if (typeof window !== "undefined") {
       const tab = new URLSearchParams(window.location.search).get("tab");
-      if (tab === "ideas" || tab === "panels" || tab === "reports") return tab;
+      if (tab === "ideas" || tab === "progress" || tab === "panels" || tab === "reports") return tab;
     }
     return "teams";
   });
+
+  const [progressTrackId, setProgressTrackId] = useState("");
+  const [batchProgress, setBatchProgress] = useState<BatchTeamProgressDto[]>([]);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
 
   const [teams, setTeams] = useState<ProjectProposalDto[]>([]);
   const [projectIdeas, setProjectIdeas] = useState<ProjectIdeaItemDto[]>([]);
@@ -369,7 +376,10 @@ export const CoordinatorView: React.FC = () => {
     try {
       await coordinatorApi.schedulePanel({
         departmentId,
-        academicTrackId: "00000000-0000-0000-0000-000000000000",
+        academicTrackId:
+          progressTrackId ||
+          projectIdeas.find((i) => i.academicTrackId)?.academicTrackId ||
+          "00000000-0000-0000-0000-000000000000",
         panelName: newPanelName.trim(),
         scheduledAtUtc: newPanelDate ? new Date(newPanelDate).toISOString() : new Date().toISOString(),
         roomOrLink: newPanelVenue.trim(),
@@ -513,10 +523,44 @@ export const CoordinatorView: React.FC = () => {
     }
   };
 
-  const tabs: { id: "teams" | "ideas" | "panels" | "reports"; label: string }[] = [
+  const tabs: { id: "teams" | "ideas" | "progress" | "panels" | "reports"; label: string }[] = [
     { id: "teams", label: `Teams & Approvals (${teamCounts.pending > 0 ? `${teamCounts.pending} pending` : teams.length})` },
     { id: "ideas", label: `Project Ideas (${pendingIdeasCount > 0 ? `${pendingIdeasCount} pending` : projectIdeas.length})` },
+    { id: "progress", label: "Batch Progress & Plan" },
+    { id: "panels", label: `Viva Panels (${panels.length})` },
   ];
+
+  const availableTracks = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const idea of projectIdeas) {
+      if (idea.academicTrackId && !map.has(idea.academicTrackId)) {
+        map.set(idea.academicTrackId, idea.trackName || "Project Track");
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [projectIdeas]);
+
+  const effectiveProgressTrackId = progressTrackId || availableTracks[0]?.id || "";
+
+  useEffect(() => {
+    if (activeSubTab !== "progress" || !effectiveProgressTrackId) return;
+    let active = true;
+    setBatchLoading(true);
+    dynamicEvalApi
+      .getBatchProgress(effectiveProgressTrackId)
+      .then((res) => {
+        if (active) setBatchProgress(res || []);
+      })
+      .catch(() => {
+        if (active) setBatchProgress([]);
+      })
+      .finally(() => {
+        if (active) setBatchLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSubTab, effectiveProgressTrackId]);
 
   return (
     <div className="space-y-5">
@@ -978,7 +1022,109 @@ export const CoordinatorView: React.FC = () => {
         </Card>
       )}
 
-      {/* Tab 3: Viva Panels */}
+      {/* Tab 3: Batch Progress & Evaluation Plan */}
+      {activeSubTab === "progress" && (
+        <div className="space-y-4">
+          {isPlanModalOpen && effectiveProgressTrackId ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Track Evaluation Plan</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Configure evaluation phases, criteria, marks, and evaluator roles for the selected track.
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setIsPlanModalOpen(false)}>
+                  ← Back to Batch Progress
+                </Button>
+              </div>
+              <Card className="p-5 border-slate-200 bg-white">
+                <EvaluationPlanEditor
+                  trackId={effectiveProgressTrackId}
+                  onSaved={() => {
+                    setIsPlanModalOpen(false);
+                    loadAll();
+                  }}
+                />
+              </Card>
+            </div>
+          ) : (
+            <>
+              <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold text-slate-700">Project Track:</span>
+                  {availableTracks.length > 0 ? (
+                    <select
+                      value={effectiveProgressTrackId}
+                      onChange={(e) => setProgressTrackId(e.target.value)}
+                      className="h-8 text-xs border border-slate-200 rounded-md px-2.5 bg-white"
+                    >
+                      {availableTracks.map((tr) => (
+                        <option key={tr.id} value={tr.id}>{tr.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-xs text-slate-500">No active tracks with teams yet</span>
+                  )}
+                </div>
+                {effectiveProgressTrackId && (
+                  <Button size="sm" variant="primary" onClick={() => setIsPlanModalOpen(true)}>
+                    Edit Evaluation Plan
+                  </Button>
+                )}
+              </Card>
+
+              <Card>
+                <CardContent className="p-0 overflow-x-auto">
+                  {batchLoading ? (
+                    <p className="py-10 text-center text-xs text-slate-500">Loading batch progress...</p>
+                  ) : batchProgress.length === 0 ? (
+                    <p className="py-10 text-center text-xs text-slate-500">No teams found for this track.</p>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                          <th className="py-2.5 px-4 font-semibold">Team</th>
+                          <th className="py-2.5 px-4 font-semibold">Guide</th>
+                          <th className="py-2.5 px-4 font-semibold">Status</th>
+                          <th className="py-2.5 px-4 font-semibold">Verified Logs</th>
+                          <th className="py-2.5 px-4 font-semibold">Deliverables</th>
+                          <th className="py-2.5 px-4 font-semibold">Evaluations</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {batchProgress.map((row) => (
+                          <tr key={row.teamId} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-4">
+                              <div className="font-semibold text-slate-900">{row.title}</div>
+                              <div className="text-[11px] font-mono text-slate-500">{row.teamCode} · {row.memberCount} members</div>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-700">{row.guideName || "Unassigned"}</td>
+                            <td className="py-2.5 px-4">
+                              <Badge variant={row.status === "ActiveBuild" ? "success" : "neutral"} size="sm">
+                                {row.status}
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 px-4 font-mono">{row.verifiedLogsCount}</td>
+                            <td className="py-2.5 px-4 font-mono">
+                              {row.approvedSubmissionsCount} / {row.requiredSubmissionsCount}
+                            </td>
+                            <td className="py-2.5 px-4 font-mono">
+                              {row.completedEvaluationsCount} / {row.totalPhasesCount}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Tab 4: Viva Panels */}
       {activeSubTab === "panels" && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-3">

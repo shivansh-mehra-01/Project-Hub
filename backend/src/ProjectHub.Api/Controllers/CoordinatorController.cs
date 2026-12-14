@@ -266,10 +266,6 @@ public class CoordinatorController : ControllerBase
             team.GuideAllocatedAtUtc = DateTime.UtcNow;
             team.GuideAllocatedByUserId = _tenantContext.UserId;
             team.GuideAllocationRemarks = reason;
-            if (team.Status == ProjectStatus.Draft)
-            {
-                team.Status = ProjectStatus.PendingGuide;
-            }
 
             var excLog = new ExceptionAuditLog
             {
@@ -1294,6 +1290,8 @@ public class CoordinatorController : ControllerBase
         if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
 
         var team = await _context.ProjectTeams
+            .Include(t => t.AcademicTrack)
+            .Include(t => t.Members)
             .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
         if (team == null) return NotFound(new { message = "Team not found." });
 
@@ -1305,6 +1303,13 @@ public class CoordinatorController : ControllerBase
         if (team.Status != ProjectStatus.PendingCoordinator)
         {
             return BadRequest(new { message = $"Only teams in PendingCoordinator status can be approved. Current status is {team.Status}." });
+        }
+
+        var (minSize, _) = StudentController.ResolveTrackCapacity(team.AcademicTrack);
+        var activeMemberCount = team.Members.Count(m => m.IsActive && !m.IsDeleted);
+        if (activeMemberCount < minSize)
+        {
+            return BadRequest(new { message = $"Cannot approve team: it has {activeMemberCount} member(s), but the track requires at least {minSize} members." });
         }
 
         var prevStatus = team.Status;

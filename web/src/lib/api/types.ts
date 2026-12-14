@@ -588,6 +588,7 @@ export interface CreateCollegeTrackRequest {
   enrolmentMode?: EnrolmentMode;
   allowCrossBranchTeams?: boolean;
   allowInterdisciplinaryTeams?: boolean;
+  registrationOpensUtc?: string;
   proposalDeadlineUtc?: string;
   finalSubmissionDeadlineUtc?: string;
   guideWeightPct?: number;
@@ -777,6 +778,7 @@ export interface UpdateDepartmentTrackRequest {
   maxTeamSize?: number;
   allowCrossBranchTeams?: boolean;
   allowInterdisciplinaryTeams?: boolean;
+  registrationOpensUtc?: string;
   proposalDeadlineUtc?: string;
   finalSubmissionDeadlineUtc?: string;
   guideWeightPct?: number;

@@ -527,7 +527,7 @@ public class HodController : ControllerBase
         Guid? coordinatorUserId = null;
         if (request.CoordinatorUserId.HasValue && request.CoordinatorUserId.Value != Guid.Empty)
         {
-            var coordinator = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u =>
+            var coordinator = await _context.Users.FirstOrDefaultAsync(u =>
                 u.Id == request.CoordinatorUserId.Value &&
                 u.CollegeId == collegeId &&
                 u.DepartmentId == deptId &&
@@ -539,6 +539,10 @@ public class HodController : ControllerBase
                 return BadRequest(new { message = "Selected faculty coordinator is not an active member of your department." });
             }
             coordinatorUserId = coordinator.Id;
+            if (!coordinator.IsProjectCoordinator)
+            {
+                coordinator.IsProjectCoordinator = true;
+            }
         }
 
         var normalizedName = request.Name.Trim();
@@ -685,10 +689,11 @@ public class HodController : ControllerBase
             var normalizedName = request.Name.Trim();
             var duplicate = await _context.AcademicTracks
                 .AnyAsync(t => t.Id != trackId && t.CollegeId == collegeId && t.DepartmentId == deptId &&
-                               t.AcademicYear == track.AcademicYear && t.Name.ToLower() == normalizedName.ToLower() && !t.IsDeleted);
+                               t.AcademicYear == track.AcademicYear && t.Name.ToLower() == normalizedName.ToLower() &&
+                               t.Status != AcademicTrackStatus.Closed && !t.IsDeleted);
             if (duplicate)
             {
-                return Conflict(new { message = $"A track named '{normalizedName}' already exists for academic year {track.AcademicYear}." });
+                return Conflict(new { message = $"An active track named '{normalizedName}' already exists for academic year {track.AcademicYear}." });
             }
             track.Name = normalizedName;
         }
@@ -714,8 +719,15 @@ public class HodController : ControllerBase
 
         track.AllowCrossBranchTeams = false;
         track.AllowInterdisciplinaryTeams = false;
+        if (request.RegistrationOpensUtc.HasValue) track.RegistrationOpensUtc = request.RegistrationOpensUtc;
         if (request.ProposalDeadlineUtc.HasValue) track.ProposalDeadlineUtc = request.ProposalDeadlineUtc;
         if (request.FinalSubmissionDeadlineUtc.HasValue) track.FinalSubmissionDeadlineUtc = request.FinalSubmissionDeadlineUtc;
+
+        if (track.RegistrationOpensUtc.HasValue && track.ProposalDeadlineUtc.HasValue &&
+            track.RegistrationOpensUtc.Value >= track.ProposalDeadlineUtc.Value)
+        {
+            return BadRequest(new { message = "Registration opens date must be earlier than the proposal deadline." });
+        }
 
         if (track.ProposalDeadlineUtc.HasValue && track.FinalSubmissionDeadlineUtc.HasValue &&
             track.ProposalDeadlineUtc.Value >= track.FinalSubmissionDeadlineUtc.Value)
@@ -738,7 +750,7 @@ public class HodController : ControllerBase
             }
             else
             {
-                var coordinator = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u =>
+                var coordinator = await _context.Users.FirstOrDefaultAsync(u =>
                     u.Id == request.CoordinatorUserId.Value &&
                     u.CollegeId == collegeId &&
                     u.DepartmentId == deptId &&
@@ -751,6 +763,10 @@ public class HodController : ControllerBase
                 }
                 track.CoordinatorUserId = coordinator.Id;
                 track.CoordinatorUser = coordinator;
+                if (!coordinator.IsProjectCoordinator)
+                {
+                    coordinator.IsProjectCoordinator = true;
+                }
             }
         }
 
@@ -1001,10 +1017,6 @@ public class HodController : ControllerBase
         var previousGuideName = team.GuideUser?.FullName;
 
         team.GuideUserId = guide.Id;
-        if (team.Status == ProjectStatus.Draft)
-        {
-            team.Status = ProjectStatus.PendingGuide;
-        }
 
         var reason = request.Reason ?? (previousGuideId.HasValue ? "Guide reassigned by HOD" : "Guide allocated by HOD");
 
@@ -1093,12 +1105,22 @@ public class HodController : ControllerBase
     {
         var collegeId = _tenantContext.CollegeId!.Value;
         var deptId = await ResolveDepartmentIdAsync();
-        var team = await _context.ProjectTeams.FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && t.DepartmentId == deptId && !t.IsDeleted);
+        var team = await _context.ProjectTeams
+            .Include(t => t.AcademicTrack)
+            .Include(t => t.Members)
+            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && t.DepartmentId == deptId && !t.IsDeleted);
         if (team == null) return NotFound(new { message = "Proposal not found in department." });
 
         if (team.Status != ProjectStatus.PendingHOD)
         {
             return BadRequest(new { message = $"Only proposals in PendingHOD status can be approved. Current status is {team.Status}." });
+        }
+
+        var (minSize, _) = StudentController.ResolveTrackCapacity(team.AcademicTrack);
+        var activeMemberCount = team.Members.Count(m => m.IsActive && !m.IsDeleted);
+        if (activeMemberCount < minSize)
+        {
+            return BadRequest(new { message = $"Cannot approve proposal: team has {activeMemberCount} member(s), but the track requires at least {minSize} members." });
         }
 
         team.Status = ProjectStatus.ActiveBuild;

@@ -70,6 +70,7 @@ public record UpdateDepartmentTrackRequest
     public bool AllowInterdisciplinaryTeams { get; init; } = false;
     public int MinTeamSize { get; init; } = 2;
     public int MaxTeamSize { get; init; } = 4;
+    public DateTime? RegistrationOpensUtc { get; init; }
     public DateTime? ProposalDeadlineUtc { get; init; }
     public DateTime? FinalSubmissionDeadlineUtc { get; init; }
     public int GuideWeightPct { get; init; } = 30;

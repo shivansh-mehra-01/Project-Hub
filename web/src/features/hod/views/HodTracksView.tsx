@@ -17,12 +17,14 @@ import {
   Calendar,
   BookOpen,
   X,
+  ArrowLeft,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { PageErrorState } from "@/design-system/patterns/PageStates";
+import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import {
   hodApi,
   CollegeTrackDto,
@@ -52,6 +54,7 @@ interface TrackFormState {
   maxTeamSize: number;
   allowCrossBranchTeams: boolean;
   allowInterdisciplinaryTeams: boolean;
+  registrationOpensUtc: string;
   proposalDeadlineUtc: string;
   finalSubmissionDeadlineUtc: string;
   guideWeightPct: number;
@@ -76,6 +79,7 @@ const DEFAULT_FORM: TrackFormState = {
   maxTeamSize: 4,
   allowCrossBranchTeams: false,
   allowInterdisciplinaryTeams: false,
+  registrationOpensUtc: "",
   proposalDeadlineUtc: "",
   finalSubmissionDeadlineUtc: "",
   guideWeightPct: 30,
@@ -101,6 +105,7 @@ export const HodTracksView: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [evalPlanTrack, setEvalPlanTrack] = useState<CollegeTrackDto | null>(null);
   const [editingTrack, setEditingTrack] = useState<CollegeTrackDto | null>(null);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [form, setForm] = useState<TrackFormState>(DEFAULT_FORM);
@@ -154,6 +159,14 @@ export const HodTracksView: React.FC = () => {
     setModalOpen(true);
   };
 
+  const toLocalDateInput = (iso?: string) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
   const openEditModal = (track: CollegeTrackDto) => {
     setEditingTrack(track);
     setWizardStep(1);
@@ -170,8 +183,9 @@ export const HodTracksView: React.FC = () => {
       maxTeamSize: track.maxTeamSize ?? 4,
       allowCrossBranchTeams: !!track.allowCrossBranchTeams,
       allowInterdisciplinaryTeams: !!track.allowInterdisciplinaryTeams,
-      proposalDeadlineUtc: track.proposalDeadlineUtc ? track.proposalDeadlineUtc.slice(0, 16) : "",
-      finalSubmissionDeadlineUtc: track.finalSubmissionDeadlineUtc ? track.finalSubmissionDeadlineUtc.slice(0, 16) : "",
+      registrationOpensUtc: toLocalDateInput(track.registrationOpensUtc),
+      proposalDeadlineUtc: toLocalDateInput(track.proposalDeadlineUtc),
+      finalSubmissionDeadlineUtc: toLocalDateInput(track.finalSubmissionDeadlineUtc),
       guideWeightPct: track.guideWeightPct,
       midTermWeightPct: track.midTermWeightPct,
       finalVivaWeightPct: track.finalVivaWeightPct,
@@ -209,18 +223,19 @@ export const HodTracksView: React.FC = () => {
       return;
     }
     if (
+      form.registrationOpensUtc &&
       form.proposalDeadlineUtc &&
-      form.finalSubmissionDeadlineUtc &&
-      new Date(form.proposalDeadlineUtc) >= new Date(form.finalSubmissionDeadlineUtc)
+      form.proposalDeadlineUtc <= form.registrationOpensUtc
     ) {
-      setFormError("Proposal deadline must be earlier than the final submission deadline.");
+      setFormError("Registration deadline must be after the registration opens date.");
       return;
     }
 
     try {
       setSubmitting(true);
-      const proposalIso = form.proposalDeadlineUtc ? new Date(form.proposalDeadlineUtc).toISOString() : undefined;
-      const finalIso = form.finalSubmissionDeadlineUtc ? new Date(form.finalSubmissionDeadlineUtc).toISOString() : undefined;
+      const opensIso = form.registrationOpensUtc ? new Date(`${form.registrationOpensUtc}T00:00:00`).toISOString() : undefined;
+      const proposalIso = form.proposalDeadlineUtc ? new Date(`${form.proposalDeadlineUtc}T23:59:59`).toISOString() : undefined;
+      const finalIso = form.finalSubmissionDeadlineUtc ? new Date(`${form.finalSubmissionDeadlineUtc}T23:59:59`).toISOString() : undefined;
 
       if (editingTrack) {
         await hodApi.updateTrack(editingTrack.id, {
@@ -231,6 +246,7 @@ export const HodTracksView: React.FC = () => {
           maxTeamSize: form.participationMode === "Individual" ? 1 : form.maxTeamSize,
           allowCrossBranchTeams: form.allowCrossBranchTeams,
           allowInterdisciplinaryTeams: form.allowInterdisciplinaryTeams,
+          registrationOpensUtc: opensIso,
           proposalDeadlineUtc: proposalIso,
           finalSubmissionDeadlineUtc: finalIso,
           guideWeightPct: form.guideWeightPct,
@@ -298,6 +314,336 @@ export const HodTracksView: React.FC = () => {
 
   const openTracksCount = tracks.filter((t) => (t.status ?? (t.isActive ? "Open" : "Closed")) === "Open").length;
 
+  if (evalPlanTrack) {
+    return (
+      <div className="space-y-6">
+        <HodProjectsTabBar />
+        {toast && (
+          <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">{evalPlanTrack.name} — Evaluation Plan</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Define evaluation phases, criteria, marks, and evaluator roles for this project track.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+            onClick={() => setEvalPlanTrack(null)}
+            className="shrink-0"
+          >
+            Back to Tracks
+          </Button>
+        </div>
+
+        <Card className="border-slate-200/90 bg-white">
+          <CardContent className="p-5 sm:p-6">
+            <EvaluationPlanEditor
+              trackId={evalPlanTrack.id}
+              trackName={evalPlanTrack.name}
+              onSaved={() => {
+                setEvalPlanTrack(null);
+                showToast("Evaluation plan saved.");
+              }}
+            />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (modalOpen && editingTrack) {
+    return (
+      <div className="space-y-6">
+        <HodProjectsTabBar />
+        {toast && (
+          <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Edit Project Track</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Update settings, coordinator, team bounds, and deadlines for {editingTrack.name}.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+            onClick={() => setModalOpen(false)}
+            className="shrink-0"
+          >
+            Back to Tracks
+          </Button>
+        </div>
+
+        {formError && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+
+        <Card className="border-slate-200/90 bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-slate-900">1. Project Details</CardTitle>
+            <CardDescription className="text-xs">
+              Configure the track name and assigned faculty coordinator. Academic year is locked to the session.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Track Name *</label>
+                <input
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g., Minor 1 — 5th Semester"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Academic Year</label>
+                <input
+                  type="text"
+                  value={form.academicYear}
+                  disabled
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Project Coordinator</label>
+              <select
+                value={form.coordinatorUserId}
+                onChange={(e) => setForm((p) => ({ ...p, coordinatorUserId: e.target.value }))}
+                className="w-full sm:max-w-md rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="">Unassigned (Select faculty coordinator...)</option>
+                {facultyList.map((f) => (
+                  <option key={f.facultyId} value={f.facultyId}>
+                    {f.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200/90 bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-slate-900">2. Team Rules</CardTitle>
+            <CardDescription className="text-xs">
+              Configure allowed team size bounds for student registrations in this window.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {[
+                {
+                  id: "flexible",
+                  label: "Flexible Range (Min – Max)",
+                  active: form.minTeamSize !== form.maxTeamSize,
+                  onClick: () => {
+                    if (form.minTeamSize === form.maxTeamSize) {
+                      setForm((p) => ({ ...p, minTeamSize: 2, maxTeamSize: 4 }));
+                    }
+                  },
+                },
+                {
+                  id: "fixed",
+                  label: "Fixed Team Size",
+                  active: form.minTeamSize === form.maxTeamSize,
+                  onClick: () => {
+                    const val = form.maxTeamSize >= 2 ? form.maxTeamSize : 3;
+                    setForm((p) => ({ ...p, minTeamSize: val, maxTeamSize: val }));
+                  },
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={opt.onClick}
+                  className={`px-3 py-1.5 rounded-lg font-medium border transition-colors cursor-pointer ${
+                    opt.active
+                      ? "bg-emerald-700 text-white border-emerald-700"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {form.minTeamSize === form.maxTeamSize ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Fixed Team Size *</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={form.maxTeamSize}
+                    onChange={(e) => {
+                      const val = Math.max(2, Math.min(10, Number(e.target.value) || 2));
+                      setForm((p) => ({ ...p, minTeamSize: val, maxTeamSize: val }));
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs text-slate-500 pb-2">
+                  Every team must have exactly <strong className="text-slate-800">{form.maxTeamSize}</strong> members.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Minimum Team Size *</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={form.minTeamSize}
+                    onChange={(e) => setForm((p) => ({ ...p, minTeamSize: Math.max(2, Number(e.target.value) || 2) }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Maximum Team Size *</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={form.maxTeamSize}
+                    onChange={(e) => setForm((p) => ({ ...p, maxTeamSize: Math.max(2, Number(e.target.value) || 4) }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200/90 bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-slate-900">3. Registration Schedule</CardTitle>
+            <CardDescription className="text-xs">
+              Define when eligible students can begin registering teams and the final registration cutoff.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Registration Opens *</label>
+              <input
+                type="date"
+                value={form.registrationOpensUtc}
+                onChange={(e) => setForm((p) => ({ ...p, registrationOpensUtc: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {[
+                  { label: "Today", days: 0 },
+                  { label: "Tomorrow", days: 1 },
+                  { label: "Next Monday", days: ((8 - new Date().getDay()) % 7) || 7 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() + preset.days);
+                      const y = d.getFullYear();
+                      const m = String(d.getMonth() + 1).padStart(2, "0");
+                      const day = String(d.getDate()).padStart(2, "0");
+                      setForm((p) => ({ ...p, registrationOpensUtc: `${y}-${m}-${day}` }));
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Registration Deadline *</label>
+              <input
+                type="date"
+                value={form.proposalDeadlineUtc}
+                min={form.registrationOpensUtc || undefined}
+                onChange={(e) => setForm((p) => ({ ...p, proposalDeadlineUtc: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {[
+                  { label: "+7 Days", days: 7 },
+                  { label: "+14 Days", days: 14 },
+                  { label: "+30 Days", days: 30 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const base = form.registrationOpensUtc ? new Date(`${form.registrationOpensUtc}T00:00:00`) : new Date();
+                      base.setDate(base.getDate() + preset.days);
+                      const y = base.getFullYear();
+                      const m = String(base.getMonth() + 1).padStart(2, "0");
+                      const day = String(base.getDate()).padStart(2, "0");
+                      setForm((p) => ({ ...p, proposalDeadlineUtc: `${y}-${m}-${day}` }));
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200/90 bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-slate-900">4. Project Guidelines</CardTitle>
+            <CardDescription className="text-xs">
+              General academic rules and submission instructions displayed to students in this cycle.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <textarea
+              rows={3}
+              value={form.description}
+              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+              placeholder="Objectives, deliverables, and expectations for students..."
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
+            />
+          </CardContent>
+        </Card>
+
+        <div className="flex items-center justify-end gap-3 pb-4">
+          <Button variant="secondary" size="sm" onClick={() => setModalOpen(false)}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" disabled={submitting} onClick={handleSave}>
+            {submitting ? "Saving..." : "Save Changes"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <HodProjectsTabBar />
@@ -321,27 +667,20 @@ export const HodTracksView: React.FC = () => {
 
       <PageErrorState error={error} />
 
-      {!loading && openTracksCount === 0 && (
+      {!loading && openTracksCount === 0 && tracks.length > 0 && (
         <Card className="border-amber-200 bg-amber-50/60">
-          <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="rounded-lg bg-amber-100 p-2 text-amber-700">
-                <Compass className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-amber-950">
-                  No Open Project Track for Students
-                </h2>
-                <p className="text-xs text-amber-800 mt-0.5">
-                  Students in your department cannot start new Minor, Major, or Individual projects until at least one track is launched.
-                </p>
-              </div>
+          <CardContent className="p-4 flex items-start gap-3">
+            <div className="rounded-lg bg-amber-100 p-2 text-amber-700 shrink-0">
+              <Compass className="h-5 w-5" />
             </div>
-            <Link href="/hod/projects/start-window">
-              <Button variant="primary" size="sm" leftIcon={<Plus className="h-4 w-4" />}>
-                Start Project Window
-              </Button>
-            </Link>
+            <div>
+              <h2 className="text-sm font-semibold text-amber-950">
+                No Open Project Track for Students
+              </h2>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Students in your department cannot start new Minor or Major projects until at least one track is launched. Use <strong>Start Project Window</strong> above or launch an existing track.
+              </p>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -402,10 +741,10 @@ export const HodTracksView: React.FC = () => {
 
                 <CardContent className="space-y-4">
                   {track.description && (
-                    <p className="text-xs text-slate-600">{track.description}</p>
+                    <p className="text-xs text-slate-600 line-clamp-2" title={track.description}>{track.description}</p>
                   )}
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <div className="rounded-lg bg-slate-50 border border-slate-200/70 p-2.5">
                       <div className="text-[11px] text-slate-500 flex items-center gap-1">
                         {isIndividual ? <User className="h-3 w-3" /> : <Users className="h-3 w-3" />}
@@ -438,7 +777,7 @@ export const HodTracksView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 p-2.5 col-span-2 sm:col-span-1">
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 p-2.5">
                       <div className="text-[11px] text-slate-500 flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
                         Proposal Cutoff
@@ -451,12 +790,19 @@ export const HodTracksView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                     <span className="text-[11px] text-slate-500">
-                      Eval: {track.guideWeightPct}% Guide / {track.midTermWeightPct}% Mid / {track.finalVivaWeightPct}% Viva
+                      Dynamic Evaluation Plan
                     </span>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setEvalPlanTrack(track)}
+                      >
+                        Evaluation Plan
+                      </Button>
                       {status === "Draft" && (
                         <Button
                           variant="primary"
@@ -506,431 +852,6 @@ export const HodTracksView: React.FC = () => {
         </div>
       )}
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    {editingTrack ? "Edit Project Track" : "Initialize Department Project Track"}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Step {wizardStep} of 3 • {wizardStep === 1 ? "Track Identity & Scope" : wizardStep === 2 ? "Participation & Deadlines" : "Evaluation Weights & Launch"}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                  aria-label="Close modal"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { step: 1 as const, label: "1. Identity & Scope" },
-                  { step: 2 as const, label: "2. Mode & Deadlines" },
-                  { step: 3 as const, label: "3. Weights & Launch" },
-                ].map((item) => (
-                  <button
-                    key={item.step}
-                    type="button"
-                    onClick={() => {
-                      if (item.step <= wizardStep || form.name.trim()) {
-                        setFormError(null);
-                        setWizardStep(item.step);
-                      }
-                    }}
-                    className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-left transition ${
-                      wizardStep === item.step
-                        ? "bg-emerald-700 text-white"
-                        : wizardStep > item.step
-                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                        : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
-              {formError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {formError}
-                </div>
-              )}
-
-              {wizardStep === 1 && (
-                <div className="space-y-4">
-                  {!editingTrack && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Quick Presets</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          { label: "Minor Project", name: `Minor Project Sem ${form.semesterNumber ?? 6} (${form.academicYear})`, mode: "Team" as ParticipationMode, min: 2, max: 4 },
-                          { label: "Major Project", name: `Major Project Sem ${form.semesterNumber ?? 8} (${form.academicYear})`, mode: "Team" as ParticipationMode, min: 2, max: 4 },
-                          { label: "Mini Project", name: `Mini Project Sem ${form.semesterNumber ?? 4} (${form.academicYear})`, mode: "Team" as ParticipationMode, min: 2, max: 3 },
-                          { label: "Individual Capstone", name: `Individual Capstone Sem ${form.semesterNumber ?? 1} (${form.academicYear})`, mode: "Individual" as ParticipationMode, min: 1, max: 1 },
-                        ].map((preset) => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                name: preset.name,
-                                participationMode: preset.mode,
-                                minTeamSize: preset.min,
-                                maxTeamSize: preset.max,
-                              }))
-                            }
-                            className="rounded-full border border-slate-200 bg-slate-50 hover:border-emerald-400 hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition"
-                          >
-                            + {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Track Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={form.name}
-                      onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="e.g., Minor Project Sem 6 (2025-26)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Description / Guidelines
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={form.description}
-                      onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                      placeholder="Objectives, deliverables, and expectations for students..."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Academic Year
-                      </label>
-                      <input
-                        type="text"
-                        value={form.academicYear}
-                        disabled={!!editingTrack}
-                        onChange={(e) => setForm((p) => ({ ...p, academicYear: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
-                      />
-                    </div>
-
-                    {!editingTrack && (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Target Semester
-                        </label>
-                        <select
-                          value={form.semesterNumber ? String(form.semesterNumber) : ""}
-                          onChange={(e) => {
-                            const semNum = e.target.value ? Number(e.target.value) : undefined;
-                            const matched = context?.availableSemesters?.find((s) => s.semesterNumber === semNum);
-                            const validId =
-                              matched?.id && matched.id !== "00000000-0000-0000-0000-000000000000"
-                                ? matched.id
-                                : "";
-                            setForm((p) => ({
-                              ...p,
-                              semesterNumber: semNum,
-                              semesterTermId: validId,
-                            }));
-                          }}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                        >
-                          <option value="">Default Department Semester</option>
-                          {context?.availableSemesters?.map((s) => (
-                            <option key={`sem-${s.semesterNumber}`} value={String(s.semesterNumber)}>
-                              Sem {s.semesterNumber} — {s.semesterName}
-                            </option>
-                          ))}
-                        </select>
-                        <p className="text-[11px] text-slate-500 mt-1">
-                          Only students enrolled in this semester will see this track.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Project Coordinator
-                    </label>
-                    <select
-                      value={form.coordinatorUserId}
-                      onChange={(e) => setForm((p) => ({ ...p, coordinatorUserId: e.target.value }))}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
-                    >
-                      <option value="">Unassigned (Select faculty coordinator...)</option>
-                      {facultyList.map((f) => (
-                        <option key={f.facultyId} value={f.facultyId}>
-                          {f.fullName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {!editingTrack && (context?.availableOfferings?.length ?? 0) > 0 && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Subject Offering
-                      </label>
-                      <select
-                        value={form.subjectOfferingId}
-                        onChange={(e) => setForm((p) => ({ ...p, subjectOfferingId: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      >
-                        <option value="">Default / General Track</option>
-                        {context?.availableOfferings?.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.subjectCode} — {o.subjectName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {wizardStep === 2 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Min Team Size
-                      </label>
-                      <input
-                        type="number"
-                        min={2}
-                        max={10}
-                        value={form.minTeamSize}
-                        onChange={(e) => setForm((p) => ({ ...p, minTeamSize: Math.max(2, Number(e.target.value) || 2) }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Max Team Size
-                      </label>
-                      <input
-                        type="number"
-                        min={2}
-                        max={10}
-                        value={form.maxTeamSize}
-                        onChange={(e) => setForm((p) => ({ ...p, maxTeamSize: Math.max(2, Number(e.target.value) || 4) }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Proposal Cutoff
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={form.proposalDeadlineUtc}
-                        onChange={(e) => setForm((p) => ({ ...p, proposalDeadlineUtc: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Final Submission Cutoff
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={form.finalSubmissionDeadlineUtc}
-                        onChange={(e) => setForm((p) => ({ ...p, finalSubmissionDeadlineUtc: e.target.value }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {wizardStep === 3 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Guide Weight (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={form.guideWeightPct}
-                        onChange={(e) => setForm((p) => ({ ...p, guideWeightPct: Number(e.target.value) || 0 }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Mid-Term (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={form.midTermWeightPct}
-                        onChange={(e) => setForm((p) => ({ ...p, midTermWeightPct: Number(e.target.value) || 0 }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Final Viva (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={form.finalVivaWeightPct}
-                        onChange={(e) => setForm((p) => ({ ...p, finalVivaWeightPct: Number(e.target.value) || 0 }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Shared Rubric (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={form.sharedProjectRubricPct}
-                        onChange={(e) => setForm((p) => ({ ...p, sharedProjectRubricPct: Number(e.target.value) || 0 }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Individual Rubric (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={form.individualStudentRubricPct}
-                        onChange={(e) => setForm((p) => ({ ...p, individualStudentRubricPct: Number(e.target.value) || 0 }))}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  {!editingTrack && (
-                    <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.launchImmediately}
-                        onChange={(e) => setForm((p) => ({ ...p, launchImmediately: e.target.checked }))}
-                      />
-                      <span className="font-medium text-slate-800">
-                        Launch immediately (students can discover and start projects right away)
-                      </span>
-                    </label>
-                  )}
-
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-700">Evaluation Split Total</span>
-                      <Badge
-                        variant={form.guideWeightPct + form.midTermWeightPct + form.finalVivaWeightPct === 100 ? "success" : "danger"}
-                        size="sm"
-                      >
-                        {form.guideWeightPct + form.midTermWeightPct + form.finalVivaWeightPct}% / 100%
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-700">Rubric Split Total</span>
-                      <Badge
-                        variant={form.sharedProjectRubricPct + form.individualStudentRubricPct === 100 ? "success" : "danger"}
-                        size="sm"
-                      >
-                        {form.sharedProjectRubricPct + form.individualStudentRubricPct}% / 100%
-                      </Badge>
-                    </div>
-                    <div className="pt-1 text-[11px] text-slate-500">
-                      Track: <strong className="text-slate-800">{form.name || "Untitled"}</strong> •{" "}
-                      {form.semesterNumber ? `Semester ${form.semesterNumber}` : "Default Semester"} •{" "}
-                      {form.participationMode === "Individual" ? "Individual (1)" : `Team (${form.minTeamSize}–${form.maxTeamSize})`}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-t border-slate-200">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setFormError(null);
-                  if (wizardStep === 1) setModalOpen(false);
-                  else setWizardStep((s) => (s - 1) as 1 | 2);
-                }}
-              >
-                {wizardStep === 1 ? "Cancel" : "Back"}
-              </Button>
-
-              {wizardStep < 3 ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    if (wizardStep === 1 && !form.name.trim()) {
-                      setFormError("Track name is required before continuing.");
-                      return;
-                    }
-                    if (wizardStep === 2) {
-                      if (form.participationMode === "Team" && (form.minTeamSize < 1 || form.maxTeamSize < form.minTeamSize || form.maxTeamSize > 10)) {
-                        setFormError("Team size bounds must satisfy 1 <= Min <= Max <= 10.");
-                        return;
-                      }
-                      if (
-                        form.proposalDeadlineUtc &&
-                        form.finalSubmissionDeadlineUtc &&
-                        new Date(form.proposalDeadlineUtc) >= new Date(form.finalSubmissionDeadlineUtc)
-                      ) {
-                        setFormError("Proposal deadline must be earlier than the final submission deadline.");
-                        return;
-                      }
-                    }
-                    setFormError(null);
-                    setWizardStep((s) => (s + 1) as 2 | 3);
-                  }}
-                >
-                  Next
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={handleSave}
-                >
-                  {submitting ? "Saving..." : editingTrack ? "Save Changes" : form.launchImmediately ? "Initialize & Launch" : "Save as Draft"}
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

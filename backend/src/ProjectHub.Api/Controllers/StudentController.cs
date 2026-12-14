@@ -5297,44 +5297,51 @@ public class StudentController : ControllerBase
             .GroupBy(r => r.ProjectTeamId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var summaries = teams.Select(t =>
-        {
-            var (minSize, maxSize) = ResolveTrackCapacity(t.AcademicTrack);
-            var activeMembers = t.Members
-                .Where(m => m.IsActive && !m.IsDeleted)
-                .Select(m => new TeamMemberDto
-                {
-                    UserId = m.UserId,
-                    FullName = m.User?.FullName ?? string.Empty,
-                    EnrollmentCode = m.User?.EnrollmentOrEmployeeCode ?? string.Empty,
-                    IsTeamLead = m.IsTeamLead,
-                    ModuleResponsibility = m.ModuleResponsibility,
-                    Skills = ParseCsvList(m.User?.SkillsCsv)
-                })
-                .ToList();
-
-            myRequestByTeam.TryGetValue(t.Id, out var myReq);
-            return new PublishedTeamSummaryDto
+        var summaries = teams
+            .Select(t =>
             {
-                TeamId = t.Id,
-                TeamCode = t.TeamCode,
-                TeamName = t.TeamName,
-                Title = t.Title,
-                Abstract = t.Abstract,
-                DomainTag = t.DomainTag,
-                AcademicTrackId = t.AcademicTrackId,
-                AcademicTrackName = t.AcademicTrack?.Name ?? string.Empty,
-                SemesterNumber = t.AcademicTrack?.SemesterTerm?.SemesterNumber,
-                MinTeamSize = minSize,
-                MaxTeamSize = maxSize,
-                CurrentMemberCount = activeMembers.Count,
-                RequiredSkills = ParseCsvList(t.RequiredSkillsCsv),
-                Members = activeMembers,
-                MyJoinRequestId = myReq?.Id,
-                MyJoinRequestStatus = myReq?.Status,
-                PublishedAtUtc = t.PublishedAtUtc
-            };
-        });
+                var (minSize, maxSize) = ResolveTrackCapacity(t.AcademicTrack);
+                var activeMembers = t.Members
+                    .Where(m => m.IsActive && !m.IsDeleted)
+                    .Select(m => new TeamMemberDto
+                    {
+                        UserId = m.UserId,
+                        FullName = m.User?.FullName ?? string.Empty,
+                        EnrollmentCode = m.User?.EnrollmentOrEmployeeCode ?? string.Empty,
+                        IsTeamLead = m.IsTeamLead,
+                        ModuleResponsibility = m.ModuleResponsibility,
+                        Skills = ParseCsvList(m.User?.SkillsCsv)
+                    })
+                    .ToList();
+
+                return (Team: t, MinSize: minSize, MaxSize: maxSize, ActiveMembers: activeMembers);
+            })
+            .Where(x => x.ActiveMembers.Count < x.MaxSize)
+            .Select(x =>
+            {
+                var t = x.Team;
+                myRequestByTeam.TryGetValue(t.Id, out var myReq);
+                return new PublishedTeamSummaryDto
+                {
+                    TeamId = t.Id,
+                    TeamCode = t.TeamCode,
+                    TeamName = t.TeamName,
+                    Title = t.Title,
+                    Abstract = t.Abstract,
+                    DomainTag = t.DomainTag,
+                    AcademicTrackId = t.AcademicTrackId,
+                    AcademicTrackName = t.AcademicTrack?.Name ?? string.Empty,
+                    SemesterNumber = t.AcademicTrack?.SemesterTerm?.SemesterNumber,
+                    MinTeamSize = x.MinSize,
+                    MaxTeamSize = x.MaxSize,
+                    CurrentMemberCount = x.ActiveMembers.Count,
+                    RequiredSkills = ParseCsvList(t.RequiredSkillsCsv),
+                    Members = x.ActiveMembers,
+                    MyJoinRequestId = myReq?.Id,
+                    MyJoinRequestStatus = myReq?.Status,
+                    PublishedAtUtc = t.PublishedAtUtc
+                };
+            });
 
         if (!string.IsNullOrWhiteSpace(search))
         {

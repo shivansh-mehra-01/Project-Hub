@@ -27,9 +27,9 @@ const COLUMNS: { key: SprintTaskStatus; label: string }[] = [
 ];
 
 export const WorkspaceTasksTab: React.FC<WorkspaceTasksTabProps> = ({
-  tasks,
+  tasks = [],
   progress,
-  members,
+  members = [],
   isTeamLead,
   onRefreshTasks,
 }) => {

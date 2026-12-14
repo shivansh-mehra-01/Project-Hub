@@ -26,11 +26,9 @@ import { Button } from "@/design-system/components/Button";
 import { StudentTeamFormationPanel } from "./components/StudentTeamFormationPanel";
 import { WorkspacePreApproval } from "./components/WorkspacePreApproval";
 import { WorkspaceTasksTab } from "./components/WorkspaceTasksTab";
-import { WorkspaceMilestonesTab } from "./components/WorkspaceMilestonesTab";
 import { WorkspaceLogsTab } from "./components/WorkspaceLogsTab";
-import { WorkspaceVaultTab } from "./components/WorkspaceVaultTab";
-import { WorkspaceSubmissionTab } from "./components/WorkspaceSubmissionTab";
-import { WorkspaceEvaluationsTab } from "./components/WorkspaceEvaluationsTab";
+import { WorkspacePhaseSubmissionsTab } from "./components/WorkspacePhaseSubmissionsTab";
+import { WorkspaceResultsTab } from "./components/WorkspaceResultsTab";
 import { WorkspaceRosterTab } from "./components/WorkspaceRosterTab";
 import { studentApi } from "@/lib/api/studentApi";
 import {
@@ -291,14 +289,15 @@ export const StudentWorkspaceView: React.FC = () => {
   const projectStatus = activeProject?.status || teamRoster?.status || "Draft";
 
   const isActiveExecution =
-    allocationState === "Allocated" &&
+    Boolean(activeProject) &&
     (projectStatus === "ActiveBuild" ||
+      projectStatus === "AtRisk" ||
       projectStatus === "ReadyForViva" ||
       projectStatus === "Completed" ||
       projectStatus === "Archived");
 
   const isPreApproval =
-    (allocationState === "Allocated" || Boolean(teamRoster)) && !isActiveExecution;
+    (Boolean(activeProject) || Boolean(teamRoster)) && !isActiveExecution;
 
   const isClosed = projectStatus === "Completed" || projectStatus === "Archived";
   const isSoloTrack = teamRoster ? teamRoster.maxTeamSize === 1 : activeProject?.memberCount === 1;
@@ -313,13 +312,11 @@ export const StudentWorkspaceView: React.FC = () => {
     : 2;
 
   const tabs: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: "roster", label: "Overview", icon: Users2 },
     { id: "tasks", label: "Tasks", icon: Kanban },
-    { id: "milestones", label: "Milestones", icon: Target },
-    { id: "logs", label: "Logbook", icon: FileCheck2 },
-    { id: "vault", label: "Vault", icon: ShieldCheck },
-    { id: "final-submission", label: "Final Report", icon: FileCheck2 },
-    { id: "evaluations", label: "Evaluations", icon: CheckCircle2 },
-    { id: "roster", label: "Team", icon: Users2 },
+    { id: "logs", label: "Weekly Logs", icon: FileCheck2 },
+    { id: "vault", label: "Submissions", icon: ShieldCheck },
+    { id: "evaluations", label: "Viva & Results", icon: CheckCircle2 },
   ];
 
   const headerTitle = isActiveExecution && activeProject
@@ -440,19 +437,48 @@ export const StudentWorkspaceView: React.FC = () => {
         />
       )}
 
-      {/* Stage 3: Approved Project Summary (Part 1 Complete) */}
+      {/* Stage 3: Active Execution Workspace */}
       {isActiveExecution && activeProject && (
         <div className="space-y-4">
-          <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center gap-3 text-xs">
-            <Award className="h-5 w-5 text-emerald-700 shrink-0" />
-            <div>
-              <div className="font-bold text-emerald-950">Project Approved ({projectStatus})</div>
-              <div className="text-emerald-800">
-                Team formation and proposal approval are complete. Execution modules will appear here in the next phase.
-              </div>
-            </div>
-          </div>
-          <WorkspaceRosterTab project={activeProject} />
+          <TabBar
+            ariaLabel="Project execution sections"
+            activeTab={subTab === "milestones" || subTab === "final-submission" ? "roster" : subTab}
+            onChange={setSubTab}
+            tabs={tabs.map((tab) => {
+              const Icon = tab.icon;
+              return {
+                id: tab.id,
+                label: tab.label,
+                icon: <Icon className="h-4 w-4" />,
+              };
+            })}
+          />
+
+          {(subTab === "roster" || subTab === "milestones" || subTab === "final-submission") && (
+            <WorkspaceRosterTab project={activeProject} />
+          )}
+
+          {subTab === "tasks" && (
+            <WorkspaceTasksTab
+              tasks={liveTasks ?? activeProject.tasks ?? []}
+              progress={liveProgress}
+              members={activeProject.members ?? []}
+              isTeamLead={isTeamLead}
+              onRefreshTasks={fetchTasks}
+            />
+          )}
+
+          {subTab === "logs" && (
+            <WorkspaceLogsTab
+              logs={activeProject.weeklyLogs ?? []}
+              guideName={activeProject.guideName}
+              onRefresh={refreshWorkspace}
+            />
+          )}
+
+          {subTab === "vault" && <WorkspacePhaseSubmissionsTab />}
+
+          {subTab === "evaluations" && <WorkspaceResultsTab evaluation={evaluationData} />}
         </div>
       )}
     </div>

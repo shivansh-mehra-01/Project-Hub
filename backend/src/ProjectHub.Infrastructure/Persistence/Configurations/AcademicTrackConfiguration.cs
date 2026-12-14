@@ -45,7 +45,7 @@ public class AcademicTrackConfiguration : IEntityTypeConfiguration<AcademicTrack
 
         builder.HasIndex(t => new { t.CollegeId, t.DepartmentId, t.AcademicYear, t.Name })
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = false AND \"Status\" <> 'Closed'");
 
         builder.HasIndex(t => new { t.CollegeId, t.DepartmentId, t.Status });
 

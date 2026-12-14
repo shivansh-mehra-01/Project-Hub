@@ -124,7 +124,8 @@ export const WorkspacePreApproval: React.FC<WorkspacePreApprovalProps> = ({
     if (!teamRoster) return;
     try {
       setPublishing(true);
-      await studentApi.publishCurrentTeam();
+      const updated = await studentApi.publishCurrentTeam();
+      onRosterChange(updated);
       await onRefresh();
       showToast("Team published in Join Existing Team.", "success");
     } catch (err: unknown) {
