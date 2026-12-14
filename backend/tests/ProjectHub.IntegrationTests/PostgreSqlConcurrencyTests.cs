@@ -24,6 +24,9 @@ public class PostgreSqlConcurrencyTests : IDisposable
     private static readonly Guid MinorTrackId = Guid.Parse("30000000-0000-0000-0000-000000000001");
     private static readonly Guid EvaluatorVermaId = Guid.Parse("20000000-0000-0000-0000-000000000004");
 
+    private static readonly object _seedLock = new();
+    private static bool _seeded;
+
     public PostgreSqlConcurrencyTests()
     {
         var optionsBuilder = new DbContextOptionsBuilder<ProjectHubDbContext>();
@@ -41,6 +44,18 @@ public class PostgreSqlConcurrencyTests : IDisposable
         try
         {
             _isPostgreSqlAvailable = _context.Database.CanConnect();
+            if (_isPostgreSqlAvailable && !_seeded)
+            {
+                lock (_seedLock)
+                {
+                    if (!_seeded)
+                    {
+                        _context.Database.Migrate();
+                        DbInitializer.SeedAsync(_context, tenantContext, isDevelopment: true).GetAwaiter().GetResult();
+                        _seeded = true;
+                    }
+                }
+            }
         }
         catch
         {

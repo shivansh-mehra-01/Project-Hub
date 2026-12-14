@@ -394,9 +394,10 @@ public class EmailOutboxTests : IClassFixture<CustomWebApplicationFactory>
 
         await serverTask;
         Assert.Equal(3, received.Count);
-        Assert.Contains(received, m => m.Contains("135790") && m.Contains("15 minutes"));
-        Assert.Contains(received, m => m.Contains("https://app.colabex.in/activate?email=act%40sistec.ac.in&token=tok_smtp_01") && m.Contains("24 hours"));
-        Assert.Contains(received, m => m.Contains("246810") && m.Contains("10 minutes"));
+        var normalized = received.Select(m => m.Replace("=\r\n", "").Replace("=\n", "").Replace("=3D", "=")).ToList();
+        Assert.Contains(normalized, m => m.Contains("135790") && m.Contains("15 minutes"));
+        Assert.Contains(normalized, m => m.Contains("https://app.colabex.in/activate?email=act%40sistec.ac.in&token=tok_smtp_01") && m.Contains("24 hours"));
+        Assert.Contains(normalized, m => m.Contains("246810") && m.Contains("10 minutes"));
     }
 
     [Fact]

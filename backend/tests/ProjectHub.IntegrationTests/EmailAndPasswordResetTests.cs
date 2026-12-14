@@ -406,8 +406,8 @@ public class EmailAndPasswordResetTests : IClassFixture<CustomWebApplicationFact
 
         await serverTask;
         Assert.Equal(2, receivedMessages.Count);
-        var normalizedOtpBody = receivedMessages[0].Replace("=\r\n", "").Replace("=3D", "=");
-        var normalizedActivationBody = receivedMessages[1].Replace("=\r\n", "").Replace("=3D", "=");
+        var normalizedOtpBody = receivedMessages[0].Replace("=\r\n", "").Replace("=\n", "").Replace("=3D", "=");
+        var normalizedActivationBody = receivedMessages[1].Replace("=\r\n", "").Replace("=\n", "").Replace("=3D", "=");
         Assert.Contains("654321", normalizedOtpBody);
         Assert.Contains("https://app.colabex.in/activate?email=sink.test%40sistec.ac.in&token=tok_test_123", normalizedActivationBody);
     }

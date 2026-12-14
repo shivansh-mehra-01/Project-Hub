@@ -61,6 +61,12 @@ public class RlsEmailOutboxWorkerTests
             return;
         }
 
+        var adminOpts = new DbContextOptionsBuilder<ProjectHubDbContext>().UseNpgsql(AdminConnStr).Options;
+        await using (var adminDb = new ProjectHubDbContext(adminOpts, new TenantContext { IsSuperAdmin = true }))
+        {
+            await adminDb.Database.MigrateAsync();
+        }
+
         await using (var adminConn = new NpgsqlConnection(AdminConnStr))
         {
             await adminConn.OpenAsync();
@@ -70,11 +76,11 @@ public class RlsEmailOutboxWorkerTests
                 BEGIN
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'colabex_rls_app') THEN
                         CREATE ROLE colabex_rls_app LOGIN PASSWORD 'ColabexRlsTest!2026' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-                        GRANT USAGE ON SCHEMA public TO colabex_rls_app;
-                        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO colabex_rls_app;
-                        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO colabex_rls_app;
                     END IF;
                 END $$;
+                GRANT USAGE ON SCHEMA public TO colabex_rls_app;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO colabex_rls_app;
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO colabex_rls_app;
                 """;
             await roleCmd.ExecuteNonQueryAsync();
         }

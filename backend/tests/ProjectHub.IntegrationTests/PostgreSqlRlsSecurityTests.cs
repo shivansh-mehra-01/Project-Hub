@@ -45,24 +45,6 @@ public class PostgreSqlRlsSecurityTests
         var deptAId = Guid.NewGuid();
         var deptBId = Guid.NewGuid();
 
-        // 1. Ensure non-superuser, non-owner role exists with NOBYPASSRLS and table grants
-        await using (var adminConn = new NpgsqlConnection(AdminConnStr))
-        {
-            await adminConn.OpenAsync();
-            await using var roleCmd = adminConn.CreateCommand();
-            roleCmd.CommandText = """
-                DO $$
-                BEGIN
-                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'colabex_rls_app') THEN
-                        CREATE ROLE colabex_rls_app LOGIN PASSWORD 'ColabexRlsTest!2026' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-                    END IF;
-                END $$;
-                GRANT USAGE ON SCHEMA public TO colabex_rls_app;
-                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO colabex_rls_app;
-                """;
-            await roleCmd.ExecuteNonQueryAsync();
-        }
-
         var adminTenantCtx = new TenantContext { IsSuperAdmin = true };
         var adminOpts = new DbContextOptionsBuilder<ProjectHubDbContext>()
             .UseNpgsql(AdminConnStr)
@@ -73,6 +55,25 @@ public class PostgreSqlRlsSecurityTests
             await using (var adminDb = new ProjectHubDbContext(adminOpts, adminTenantCtx))
             {
                 await adminDb.Database.MigrateAsync();
+
+                // Ensure non-superuser, non-owner role exists with NOBYPASSRLS and table grants AFTER migrations
+                await using (var adminConn = new NpgsqlConnection(AdminConnStr))
+                {
+                    await adminConn.OpenAsync();
+                    await using var roleCmd = adminConn.CreateCommand();
+                    roleCmd.CommandText = """
+                        DO $$
+                        BEGIN
+                            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'colabex_rls_app') THEN
+                                CREATE ROLE colabex_rls_app LOGIN PASSWORD 'ColabexRlsTest!2026' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+                            END IF;
+                        END $$;
+                        GRANT USAGE ON SCHEMA public TO colabex_rls_app;
+                        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO colabex_rls_app;
+                        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO colabex_rls_app;
+                        """;
+                    await roleCmd.ExecuteNonQueryAsync();
+                }
 
                 adminDb.CollegeTenants.AddRange(
                     new CollegeTenant { Id = tenantA, Name = "RLS College A", TenantCode = $"RLSA-{tenantA.ToString("N")[..6]}", SsoDomain = $"{tenantA:N}.edu.in" },
