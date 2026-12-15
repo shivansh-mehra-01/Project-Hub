@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   /* Master Brand & Shell Design Tokens (Default: Deep Forest Emerald + Charcoal Slate L-Frame) */

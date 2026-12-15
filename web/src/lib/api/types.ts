@@ -1266,7 +1266,7 @@ export interface StudentDashboardDto {
   identity: StudentIdentitySummaryDto;
   activeSession?: AcademicSessionSummaryDto;
   activeEnrollment?: AcademicEnrollmentSummaryDto;
-  allocationState: "Allocated" | "Unallocated" | "NoActiveEnrollment" | "Offseason" | "Archived";
+  allocationState: "Allocated" | "PendingGuide" | "Unallocated" | "NoActiveEnrollment" | "Offseason" | "Archived";
   activeProject?: DashboardProjectSummaryDto;
   historicalTeams: DashboardProjectSummaryDto[];
   capabilities: DashboardActionCapabilitiesDto;

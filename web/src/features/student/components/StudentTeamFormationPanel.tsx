@@ -2,19 +2,23 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   BookOpen,
   Calendar,
   CheckCircle2,
   Compass,
   Edit3,
+  Globe,
   Lightbulb,
+  Lock,
   Plus,
   Search,
   Send,
+  Trash2,
   Users,
   XCircle,
 } from "lucide-react";
-import { Card, CardContent } from "@/design-system/components/Card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { Input } from "@/design-system/components/Input";
@@ -73,9 +77,11 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
   const [selectedIdea, setSelectedIdea] = useState<ProjectIdeaItemDto | null>(null);
   const [teamName, setTeamName] = useState("");
   const [creatorRole, setCreatorRole] = useState("");
-  const [requiredSkills, setRequiredSkills] = useState<string[]>([]);
-  const [customSkillInput, setCustomSkillInput] = useState("");
+  const [yourSkills, setYourSkills] = useState<string[]>([""]);
+  const [requiredRoles, setRequiredRoles] = useState<string[]>([""]);
+  const [requiredSkills, setRequiredSkills] = useState<string[]>([""]);
   const [publishImmediately, setPublishImmediately] = useState(true);
+  const [teamNote, setTeamNote] = useState("");
   // Fallback custom idea fields when creating without a pre-approved idea
   const [customTitle, setCustomTitle] = useState("");
   const [customDomain, setCustomDomain] = useState<string>(PREDEFINED_DOMAINS[0]);
@@ -244,9 +250,11 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
     setSelectedIdea(idea);
     setTeamName("");
     setCreatorRole("");
-    setRequiredSkills([]);
-    setCustomSkillInput("");
+    setYourSkills(profileSkills.length > 0 ? [...profileSkills] : [""]);
+    setRequiredRoles([""]);
+    setRequiredSkills([""]);
     setPublishImmediately(activeTrack?.participationMode !== "Individual");
+    setTeamNote("");
     setCustomTitle("");
     setCustomDomain(PREDEFINED_DOMAINS[0]);
     setCustomSdg("SDG-9");
@@ -255,17 +263,21 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
     setCreateOpen(true);
   };
 
-  const addSkillTag = () => {
-    const val = customSkillInput.trim();
-    if (val && !requiredSkills.includes(val) && requiredSkills.length < 8) {
-      setRequiredSkills((prev) => [...prev, val]);
-      setCustomSkillInput("");
-    }
-  };
-
-  const handleCreateTeam = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreateTeam = async (publishNow: boolean) => {
     if (!activeTrack) return;
+    if (teamName.trim().length < 2) {
+      setCreateError("Team Name is required.");
+      return;
+    }
+    if (creatorRole.trim().length < 2) {
+      setCreateError("Your Role is required.");
+      return;
+    }
+    const cleanYourSkills = yourSkills.map((s) => s.trim()).filter(Boolean);
+    if (cleanYourSkills.length === 0) {
+      setCreateError("Please add at least one skill in Your Skills.");
+      return;
+    }
     if (!selectedIdea && customTitle.trim().length < 5) {
       setCreateError("Project title must be at least 5 characters.");
       return;
@@ -278,20 +290,34 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
       setCreating(true);
       setCreateError(null);
       const isSolo = activeTrack.participationMode === "Individual";
+      const baseAbstract = selectedIdea
+        ? selectedIdea.abstract || `${selectedIdea.problemStatement}\n${selectedIdea.proposedSolution}`
+        : customAbstract.trim();
+      const finalAbstract =
+        selectedIdea && teamNote.trim()
+          ? `${baseAbstract}\n\nTeam Note: ${teamNote.trim()}`
+          : baseAbstract;
+
+      const cleanReqRoles = requiredRoles.map((r) => r.trim()).filter(Boolean);
+      const cleanReqSkills = requiredSkills.map((s) => s.trim()).filter(Boolean);
+      const combinedLookingFor = Array.from(new Set([...cleanReqRoles, ...cleanReqSkills]));
+
       await studentApi.createTeam({
         academicTrackId: activeTrack.id,
         projectIdeaId: selectedIdea?.id,
-        teamName: teamName.trim() || undefined,
+        teamName: teamName.trim(),
         title: selectedIdea ? selectedIdea.title : customTitle.trim(),
-        abstract: selectedIdea
-          ? selectedIdea.abstract || `${selectedIdea.problemStatement}\n${selectedIdea.proposedSolution}`
-          : customAbstract.trim(),
+        abstract: finalAbstract,
         domainTag: selectedIdea ? selectedIdea.domainTag : customDomain,
         sdgCode: selectedIdea ? selectedIdea.sdgCode : customSdg,
-        creatorRole: creatorRole.trim() || "Team Lead",
-        requiredSkillsCsv: !isSolo && requiredSkills.length > 0 ? requiredSkills.join(",") : undefined,
-        publishImmediately: !isSolo && publishImmediately,
+        creatorRole: creatorRole.trim(),
+        requiredSkillsCsv: !isSolo && publishNow && combinedLookingFor.length > 0 ? combinedLookingFor.join(",") : undefined,
+        publishImmediately: !isSolo && publishNow,
       });
+
+      // Best-effort sync of creator's skills to their student profile
+      studentApi.updateProfile({ skills: cleanYourSkills }).catch(() => {});
+
       setCreateOpen(false);
       await onTeamCreated();
     } catch (err: unknown) {
@@ -300,6 +326,11 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleCreateTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCreateTeam(publishImmediately);
   };
 
   const handleSendJoinRequest = async (e: React.FormEvent) => {
@@ -374,6 +405,370 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
   }
 
   const isSoloTrack = activeTrack?.participationMode === "Individual";
+  const allBankProjects = useMemo(() => {
+    const ownApproved = myIdeas.filter((i) => i.status === "Approved" && !i.claimedByTeamId);
+    const seen = new Set(ownApproved.map((i) => i.id));
+    return [...ownApproved, ...existingIdeas.filter((i) => !seen.has(i.id))];
+  }, [myIdeas, existingIdeas]);
+
+  if (createOpen && activeTrack) {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">Create Project Team</h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              {activeTrack.name} · Team size: {activeTrack.minTeamSize}–{activeTrack.maxTeamSize} members
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setCreateOpen(false)}
+            className="shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
+            Back to Ideas & Teams
+          </Button>
+        </div>
+
+        {createError && (
+          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-2.5">
+            {createError}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateTeam} className="space-y-5">
+          {/* 1. Project Selection */}
+          <Card className="border-[var(--border-subtle)] bg-[var(--surface-primary)]">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold">1. Project Selection</CardTitle>
+              <CardDescription className="text-xs">
+                Select an approved project from the Department Project Bank, or enter a custom project.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Department Project Bank *
+                </label>
+                <select
+                  value={selectedIdea?.id || "__custom__"}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "__custom__") {
+                      setSelectedIdea(null);
+                    } else {
+                      const found = allBankProjects.find((p) => p.id === val) || null;
+                      setSelectedIdea(found);
+                    }
+                  }}
+                  className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-3 bg-[var(--surface-primary)]"
+                >
+                  {allBankProjects.length > 0 && (
+                    <optgroup label="Approved Department & Own Ideas">
+                      {allBankProjects.map((idea) => (
+                        <option key={idea.id} value={idea.id}>
+                          {idea.title} ({idea.domainTag})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="__custom__">+ Enter Custom Project Details</option>
+                </select>
+              </div>
+
+              {selectedIdea ? (
+                <div className="p-3.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="success" size="sm">Selected Project</Badge>
+                    <Badge variant="neutral" size="sm">{selectedIdea.domainTag}</Badge>
+                    {selectedIdea.sdgCode && (
+                      <span className="text-[11px] font-mono text-[var(--text-secondary)]">{selectedIdea.sdgCode}</span>
+                    )}
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">{selectedIdea.title}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {selectedIdea.problemStatement || selectedIdea.abstract}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 pt-1">
+                  <Input
+                    label="Project Title *"
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
+                    placeholder="e.g., AI Attendance Tracker"
+                    required
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Domain</label>
+                      <select
+                        value={customDomain}
+                        onChange={(e) => setCustomDomain(e.target.value)}
+                        className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-2.5 bg-[var(--surface-primary)]"
+                      >
+                        {PREDEFINED_DOMAINS.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">UN SDG Goal</label>
+                      <select
+                        value={customSdg}
+                        onChange={(e) => setCustomSdg(e.target.value)}
+                        className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-2.5 bg-[var(--surface-primary)]"
+                      >
+                        {UN_SDG_GOALS.map((g) => (
+                          <option key={g.code} value={g.code}>{formatSdgLabel(g.code)}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <Textarea
+                    label="Project Description *"
+                    value={customAbstract}
+                    onChange={(e) => setCustomAbstract(e.target.value)}
+                    placeholder="Brief summary of what you plan to build (min 20 chars)"
+                    rows={3}
+                    required
+                  />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 2. Team Name & Your Role / Skills */}
+          <Card className="border-[var(--border-subtle)] bg-[var(--surface-primary)]">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold">2. Team Details &amp; Your Role</CardTitle>
+              <CardDescription className="text-xs">
+                Enter your team name, your role, and the skills you bring to the project.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Team Name *"
+                  value={teamName}
+                  onChange={(e) => setTeamName(e.target.value)}
+                  placeholder="e.g., CodeCrafters"
+                  required
+                />
+                <Input
+                  label="Your Role *"
+                  value={creatorRole}
+                  onChange={(e) => setCreatorRole(e.target.value)}
+                  placeholder="e.g., Backend Developer"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                  Your Skills *
+                </label>
+                <div className="space-y-2">
+                  {yourSkills.map((sk, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Input
+                        value={sk}
+                        onChange={(e) => {
+                          const next = [...yourSkills];
+                          next[idx] = e.target.value;
+                          setYourSkills(next);
+                        }}
+                        placeholder={`Skill ${idx + 1} (e.g., React, Node.js, Python)`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (yourSkills.length === 1) setYourSkills([""]);
+                          else setYourSkills(yourSkills.filter((_, i) => i !== idx));
+                        }}
+                        className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        aria-label="Remove skill"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setYourSkills([...yourSkills, ""])}
+                  className="w-full"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1.5" />
+                  Add Skill
+                </Button>
+              </div>
+
+              {selectedIdea && (
+                <Textarea
+                  label="Description / Team Note (optional)"
+                  value={teamNote}
+                  onChange={(e) => setTeamNote(e.target.value)}
+                  placeholder="Optional: Share your planned tech stack, schedule, or note for teammates..."
+                  rows={2}
+                />
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 3. Team Visibility & Recruitment */}
+          {!isSoloTrack && (
+            <Card className="border-[var(--border-subtle)] bg-[var(--surface-primary)]">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold">3. Team Visibility</CardTitle>
+                <CardDescription className="text-xs">
+                  Choose whether other eligible students in your semester can see and request to join your team.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    Publish team for other students to join? *
+                  </label>
+                  <select
+                    value={publishImmediately ? "yes" : "no"}
+                    onChange={(e) => setPublishImmediately(e.target.value === "yes")}
+                    className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-3 bg-[var(--surface-primary)]"
+                  >
+                    <option value="yes">Yes — Open for Joining</option>
+                    <option value="no">No — Private (Invite Only)</option>
+                  </select>
+                </div>
+
+                {publishImmediately && (
+                  <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
+                    {/* Required Roles */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                        Required Roles
+                      </label>
+                      <div className="space-y-2">
+                        {requiredRoles.map((role, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <Input
+                              value={role}
+                              onChange={(e) => {
+                                const next = [...requiredRoles];
+                                next[idx] = e.target.value;
+                                setRequiredRoles(next);
+                              }}
+                              placeholder={`Required Role ${idx + 1} (e.g., Frontend Developer)`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (requiredRoles.length === 1) setRequiredRoles([""]);
+                                else setRequiredRoles(requiredRoles.filter((_, i) => i !== idx));
+                              }}
+                              className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              aria-label="Remove required role"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setRequiredRoles([...requiredRoles, ""])}
+                        className="w-full"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1.5" />
+                        Add Role
+                      </Button>
+                    </div>
+
+                    {/* Required Skills */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                        Required Skills
+                      </label>
+                      <div className="space-y-2">
+                        {requiredSkills.map((sk, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <Input
+                              value={sk}
+                              onChange={(e) => {
+                                const next = [...requiredSkills];
+                                next[idx] = e.target.value;
+                                setRequiredSkills(next);
+                              }}
+                              placeholder={`Required Skill ${idx + 1} (e.g., React, Figma, Python)`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (requiredSkills.length === 1) setRequiredSkills([""]);
+                                else setRequiredSkills(requiredSkills.filter((_, i) => i !== idx));
+                              }}
+                              className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              aria-label="Remove required skill"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setRequiredSkills([...requiredSkills, ""])}
+                        className="w-full"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1.5" />
+                        Add Skill
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Action Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 pb-4">
+            <p className="text-xs text-[var(--text-secondary)]">
+              {(activeTrack.minTeamSize ?? 2) > 1
+                ? `Team starts with 1/${activeTrack.minTeamSize ?? 2} required members. Once ${(activeTrack.minTeamSize ?? 2) - 1} more teammate(s) join, you can Submit for Approval.`
+                : "All team size requirements are met."}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setCreateOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isLoading={creating}
+                onClick={() => void submitCreateTeam(false)}
+              >
+                Save as Draft
+              </Button>
+              {!isSoloTrack && publishImmediately && (
+                <Button type="submit" variant="primary" size="sm" isLoading={creating}>
+                  Publish Team
+                </Button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -441,7 +836,7 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
                 </Button>
               )}
               <Button
-                variant="primary"
+                variant="secondary"
                 size="sm"
                 onClick={() => openSubmitIdeaModal()}
                 disabled={isRegistrationNotOpenYet}
@@ -449,6 +844,16 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
               >
                 <Plus className="w-3.5 h-3.5 mr-1.5" />
                 Propose Own Idea
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => openCreateTeamModal(allBankProjects[0] ?? null)}
+                disabled={isRegistrationNotOpenYet}
+                title={isRegistrationNotOpenYet ? "Registration has not opened yet" : undefined}
+              >
+                <Users className="w-3.5 h-3.5 mr-1.5" />
+                Create Team
               </Button>
             </div>
           </CardContent>
@@ -861,154 +1266,6 @@ export const StudentTeamFormationPanel: React.FC<StudentTeamFormationPanelProps>
             </Button>
             <Button type="submit" variant="primary" isLoading={submittingIdea}>
               Submit for Coordinator Approval
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Create Team Modal */}
-      <Modal
-        isOpen={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title={selectedIdea ? "Create Team for Selected Idea" : "Start Custom Project & Team"}
-        size="lg"
-      >
-        <form onSubmit={handleCreateTeam} className="space-y-4">
-          {createError && (
-            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
-              {createError}
-            </div>
-          )}
-
-          {selectedIdea ? (
-            <div className="p-3 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-1">
-              <div className="flex items-center gap-2">
-                <Badge variant="success" size="sm">Selected Idea</Badge>
-                <span className="text-xs text-[var(--text-secondary)]">{selectedIdea.domainTag} · {selectedIdea.sdgCode}</span>
-              </div>
-              <p className="text-sm font-semibold text-[var(--text-primary)]">{selectedIdea.title}</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <Input
-                label="Project Title"
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="e.g., AI Attendance Tracker"
-                required
-              />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Domain</label>
-                  <select
-                    value={customDomain}
-                    onChange={(e) => setCustomDomain(e.target.value)}
-                    className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-2.5 bg-[var(--surface-primary)]"
-                  >
-                    {PREDEFINED_DOMAINS.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">UN SDG Goal</label>
-                  <select
-                    value={customSdg}
-                    onChange={(e) => setCustomSdg(e.target.value)}
-                    className="w-full h-9 text-sm border border-[var(--border-subtle)] rounded-md px-2.5 bg-[var(--surface-primary)]"
-                  >
-                    {UN_SDG_GOALS.map((g) => (
-                      <option key={g.code} value={g.code}>{formatSdgLabel(g.code)}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <Textarea
-                label="Short Project Description"
-                value={customAbstract}
-                onChange={(e) => setCustomAbstract(e.target.value)}
-                placeholder="Brief summary of what you plan to build (min 20 chars)"
-                rows={3}
-                required
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Team Name (optional)"
-              value={teamName}
-              onChange={(e) => setTeamName(e.target.value)}
-              placeholder="e.g., CodeCrafters"
-            />
-            <Input
-              label="Your Role"
-              value={creatorRole}
-              onChange={(e) => setCreatorRole(e.target.value)}
-              placeholder="e.g., Team Lead / Backend"
-            />
-          </div>
-
-          {!isSoloTrack && (
-            <>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[var(--text-secondary)]">
-                  Skills Looking For (helps classmates match with your team)
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    value={customSkillInput}
-                    onChange={(e) => setCustomSkillInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addSkillTag();
-                      }
-                    }}
-                    placeholder="e.g., React, Python, UI/UX"
-                  />
-                  <Button type="button" variant="secondary" size="sm" onClick={addSkillTag}>
-                    Add
-                  </Button>
-                </div>
-                {requiredSkills.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {requiredSkills.map((sk) => (
-                      <span
-                        key={sk}
-                        className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-[var(--surface-secondary)] border border-[var(--border-subtle)]"
-                      >
-                        {sk}
-                        <button
-                          type="button"
-                          onClick={() => setRequiredSkills((prev) => prev.filter((s) => s !== sk))}
-                          className="text-[var(--text-muted)] hover:text-red-600"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={publishImmediately}
-                  onChange={(e) => setPublishImmediately(e.target.checked)}
-                />
-                Publish team in &quot;Join Existing Team&quot; so classmates can request to join
-              </label>
-            </>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" isLoading={creating}>
-              Create Team
             </Button>
           </div>
         </form>

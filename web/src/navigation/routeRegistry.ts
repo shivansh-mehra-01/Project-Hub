@@ -722,8 +722,8 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "Compass",
     allowedRoles: ["Student", "TeamLead"],
     description: "Faculty research bank, SDG alignment & peer team matching",
-    isSidebarItem: false,
-    sidebarOrder: 99,
+    isSidebarItem: true,
+    sidebarOrder: 2,
   },
   {
     path: "/student/portfolio",
@@ -733,8 +733,8 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "GraduationCap",
     allowedRoles: ["Student", "TeamLead"],
     description: "Continuous degree project lineage, QR credentials & 60-second exit survey",
-    isSidebarItem: false,
-    sidebarOrder: 99,
+    isSidebarItem: true,
+    sidebarOrder: 3,
   },
   {
     path: "/student/profile",
@@ -744,8 +744,8 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "User",
     allowedRoles: ["Student", "TeamLead"],
     description: "Institutional enrollment USN, technical skill badges & VCS endpoints",
-    isSidebarItem: false,
-    sidebarOrder: 99,
+    isSidebarItem: true,
+    sidebarOrder: 4,
   },
 
   // =========================================================================

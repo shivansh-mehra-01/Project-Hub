@@ -1,0 +1,483 @@
+"use client";
+
+import React from "react";
+import {
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  FileText,
+  Users,
+  ArrowRight,
+  Sparkles,
+  BookOpen,
+} from "lucide-react";
+import type {
+  ProjectMilestoneDto,
+  ProjectProgressDto,
+  StudentWorkspaceDto,
+  TeamInvitationDto,
+} from "@/lib/api/types";
+import {
+  StudioBadge,
+  StudioButton,
+  StudioCard,
+  StudioProgressBar,
+  formatShortDate,
+  statusToTone,
+} from "./StudioPrimitives";
+
+export function WorkspaceOverviewTab({
+  workspace,
+  progress,
+  milestones,
+  invitations,
+  onNavigateTab,
+  onQuickLog,
+}: {
+  workspace: StudentWorkspaceDto;
+  progress?: ProjectProgressDto;
+  milestones: ProjectMilestoneDto[];
+  invitations: TeamInvitationDto[];
+  onNavigateTab: (tab: "tasks" | "milestones" | "logs" | "team" | "submission") => void;
+  onQuickLog: () => void;
+  onQuickTask: () => void;
+}) {
+  const tasks = workspace.tasks || [];
+  const logs = workspace.weeklyLogs || [];
+  const artifacts = workspace.artifacts || [];
+  const members = workspace.members || [];
+
+  const completedTasks = progress?.completedTasks ?? tasks.filter((t) => t.status === "Done").length;
+  const totalTasks = progress?.totalTasks ?? tasks.length;
+  const completionPct =
+    progress?.completionPercentage ??
+    (totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0);
+
+  const statusCounts = [
+    { label: "Todo", count: progress?.todoTasks ?? tasks.filter((t) => t.status === "Todo").length },
+    {
+      label: "In Progress",
+      count: progress?.inProgressTasks ?? tasks.filter((t) => t.status === "InProgress").length,
+    },
+    {
+      label: "In Review",
+      count: progress?.inReviewTasks ?? tasks.filter((t) => t.status === "InReview").length,
+    },
+    { label: "Done", count: completedTasks },
+    {
+      label: "Blocked",
+      count: progress?.blockedTasks ?? tasks.filter((t) => t.status === "Blocked").length,
+    },
+  ];
+
+  const approvedMilestones = milestones.filter((m) => m.status === "Approved").length;
+  const overdueMilestones = milestones.filter((m) => m.isOverdue && m.status !== "Approved");
+  const revisionMilestones = milestones.filter((m) => m.status === "RevisionRequested");
+  const nextMilestone =
+    milestones.find((m) => m.status === "Pending" || m.status === "RevisionRequested") ||
+    milestones[0];
+
+  const uploadedArtifacts = artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
+  const pendingInvites = invitations.filter((i) => i.status === "Pending");
+  const latestLog =
+    logs.length > 0 ? [...logs].sort((a, b) => b.weekNumber - a.weekNumber)[0] : null;
+
+  const feedbackItems = [
+    ...milestones
+      .filter((m) => Boolean(m.reviewFeedback))
+      .map((m) => ({
+        id: `m-${m.id}`,
+        source: `Milestone: ${m.title}`,
+        note: m.reviewFeedback!,
+        status: m.status,
+      })),
+    ...artifacts
+      .filter((a) => Boolean(a.reviewerNote))
+      .map((a) => ({
+        id: `a-${a.slotType}`,
+        source: `Deliverable: ${a.slotType}`,
+        note: a.reviewerNote!,
+        status: a.status,
+      })),
+  ].slice(0, 3);
+
+  const hasAlerts =
+    overdueMilestones.length > 0 ||
+    revisionMilestones.length > 0 ||
+    workspace.missedLogStreak > 0 ||
+    pendingInvites.length > 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Band 1: Priority Attention Strip */}
+      {hasAlerts && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {overdueMilestones.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+                <div className="text-xs">
+                  <span className="font-semibold text-[#991B1B]">
+                    {overdueMilestones.length} Overdue Milestone
+                    {overdueMilestones.length > 1 ? "s" : ""}:
+                  </span>{" "}
+                  <span className="text-[#B91C1C]">
+                    {overdueMilestones[0].title} ({formatShortDate(overdueMilestones[0].targetDateUtc)})
+                  </span>
+                </div>
+              </div>
+              <StudioButton size="sm" variant="secondary" onClick={() => onNavigateTab("milestones")}>
+                Review
+              </StudioButton>
+            </div>
+          )}
+
+          {revisionMilestones.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5">
+              <div className="flex items-center gap-2.5 text-xs">
+                <Clock className="h-4 w-4 shrink-0 text-[#D97706]" />
+                <span>
+                  <strong className="text-[#92400E]">Revision Requested:</strong>{" "}
+                  <span className="text-[#B45309]">{revisionMilestones[0].title}</span>
+                </span>
+              </div>
+              <StudioButton size="sm" variant="secondary" onClick={() => onNavigateTab("milestones")}>
+                Update
+              </StudioButton>
+            </div>
+          )}
+
+          {workspace.missedLogStreak > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5">
+              <div className="flex items-center gap-2.5 text-xs">
+                <BookOpen className="h-4 w-4 shrink-0 text-[#D97706]" />
+                <span>
+                  <strong className="text-[#92400E]">
+                    {workspace.missedLogStreak} Missed Log{workspace.missedLogStreak > 1 ? "s" : ""}:
+                  </strong>{" "}
+                  <span className="text-[#B45309]">Submit your weekly update</span>
+                </span>
+              </div>
+              <StudioButton size="sm" variant="secondary" onClick={onQuickLog}>
+                Log Week
+              </StudioButton>
+            </div>
+          )}
+
+          {pendingInvites.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5">
+              <div className="flex items-center gap-2.5 text-xs">
+                <Sparkles className="h-4 w-4 shrink-0 text-[#047857]" />
+                <span>
+                  <strong className="text-[#065F46]">
+                    {pendingInvites.length} Team Invitation{pendingInvites.length > 1 ? "s" : ""}
+                  </strong>{" "}
+                  <span className="text-[#047857]">waiting for response</span>
+                </span>
+              </div>
+              <StudioButton size="sm" variant="secondary" onClick={() => onNavigateTab("team")}>
+                View
+              </StudioButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Band 2: 4 Uniform KPI Summary Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StudioCard className="flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#64748B]">Sprint Completion</span>
+              <CheckCircle2 className="h-4 w-4 text-[#047857]" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                {completionPct}%
+              </span>
+              <span className="text-xs text-[#64748B]">
+                ({completedTasks}/{totalTasks} tasks)
+              </span>
+            </div>
+          </div>
+          <div className="mt-3">
+            <StudioProgressBar value={completionPct} />
+          </div>
+        </StudioCard>
+
+        <StudioCard className="flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#64748B]">Milestones Approved</span>
+              <Clock className="h-4 w-4 text-[#047857]" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                {approvedMilestones}
+              </span>
+              <span className="text-xs text-[#64748B]">of {milestones.length} total</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab("milestones")}
+            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
+          >
+            Open timeline <ArrowRight className="h-3 w-3" />
+          </button>
+        </StudioCard>
+
+        <StudioCard className="flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#64748B]">Weekly Logbook</span>
+              <BookOpen className="h-4 w-4 text-[#0284C7]" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">{logs.length}</span>
+              <span className="text-xs text-[#64748B]">weeks logged</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onQuickLog}
+            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
+          >
+            Submit weekly log <ArrowRight className="h-3 w-3" />
+          </button>
+        </StudioCard>
+
+        <StudioCard className="flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#64748B]">Deliverables Vault</span>
+              <FileText className="h-4 w-4 text-[#D97706]" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                {uploadedArtifacts}
+              </span>
+              <span className="text-xs text-[#64748B]">of {artifacts.length || 4} slots</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab("logs")}
+            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
+          >
+            Manage files <ArrowRight className="h-3 w-3" />
+          </button>
+        </StudioCard>
+      </div>
+
+      {/* Band 3: Organized 2-Column Grid (2 Balanced Cards Left, 2 Balanced Cards Right) */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        {/* Left Column (2/3 width) */}
+        <div className="space-y-5 lg:col-span-2">
+          {/* Card 1: Project Brief & Scope */}
+          <StudioCard className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#0F172A]">Project Brief & Scope</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {workspace.domainTag && <StudioBadge tone="indigo">{workspace.domainTag}</StudioBadge>}
+                {workspace.sdgCode && <StudioBadge tone="sky">{workspace.sdgCode}</StudioBadge>}
+              </div>
+            </div>
+            <p className="text-sm leading-relaxed text-[#334155]">
+              {workspace.abstract || "No abstract added yet."}
+            </p>
+            <div className="grid gap-3 border-t border-[#E2E8F0] pt-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <span className="block text-[11px] text-[#64748B]">Faculty Guide</span>
+                <span className="font-semibold text-[#0F172A]">
+                  {workspace.guideName
+                    ? workspace.guideName
+                    : workspace.preferredGuideName
+                    ? `${workspace.preferredGuideName} (Requested)`
+                    : "Pending allocation"}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[11px] text-[#64748B]">Coordinator</span>
+                <span className="font-semibold text-[#0F172A]">
+                  {workspace.coordinatorName || "—"}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[11px] text-[#64748B]">Repository</span>
+                {workspace.repoUrl ? (
+                  <a
+                    href={workspace.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#047857] hover:underline"
+                  >
+                    Open Repository ↗
+                  </a>
+                ) : (
+                  <span className="text-[#64748B]">Not linked</span>
+                )}
+              </div>
+            </div>
+          </StudioCard>
+
+          {/* Card 2: Unified Milestones & Mentor Feedback */}
+          <StudioCard className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0F172A]">
+                Milestones & Review Feedback
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("milestones")}
+                className="text-xs font-medium text-[#047857] hover:underline"
+              >
+                View all →
+              </button>
+            </div>
+
+            {nextMilestone ? (
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#0F172A]">
+                    Next: {nextMilestone.title}
+                  </span>
+                  <StudioBadge tone={statusToTone(nextMilestone.status)}>
+                    {nextMilestone.status}
+                  </StudioBadge>
+                </div>
+                <p className="mt-1 text-xs text-[#475569]">{nextMilestone.description}</p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[#64748B]">
+                  <span>Due {formatShortDate(nextMilestone.targetDateUtc)}</span>
+                  <span>•</span>
+                  <span>Min tasks: {nextMilestone.requiredTaskCompletionPercentage}%</span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#64748B]">
+                No milestones scheduled yet. Add phase milestones in the Milestones tab.
+              </p>
+            )}
+
+            <div className="border-t border-[#E2E8F0] pt-3.5">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Recent Reviewer Notes
+              </p>
+              {feedbackItems.length > 0 ? (
+                <div className="space-y-2">
+                  {feedbackItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-3 rounded-lg bg-[#F8FAFC] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#0F172A]">{item.source}</p>
+                        <p className="text-[#475569]">{item.note}</p>
+                      </div>
+                      <StudioBadge tone={statusToTone(item.status)}>{item.status}</StudioBadge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[#64748B]">
+                  No mentor or reviewer comments yet.
+                </p>
+              )}
+            </div>
+          </StudioCard>
+        </div>
+
+        {/* Right Column (1/3 width) */}
+        <div className="space-y-5">
+          {/* Card 1: Team Pulse */}
+          <StudioCard className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#047857]" />
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  Team Pulse ({members.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("team")}
+                className="text-xs font-medium text-[#047857] hover:underline"
+              >
+                Manage →
+              </button>
+            </div>
+            <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+              {members.map((m) => (
+                <div key={m.userId} className="flex items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[#0F172A]">{m.fullName}</p>
+                    <p className="truncate text-[11px] text-[#64748B]">{m.enrollmentCode}</p>
+                  </div>
+                  <StudioBadge tone={m.isTeamLead ? "indigo" : "neutral"}>
+                    {m.isTeamLead ? "Lead" : m.moduleResponsibility || "Member"}
+                  </StudioBadge>
+                </div>
+              ))}
+            </div>
+          </StudioCard>
+
+          {/* Card 2: Engineering Activity (Sprint Breakdown + Latest Log) */}
+          <StudioCard className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0F172A]">Engineering Activity</h3>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("tasks")}
+                className="text-xs font-medium text-[#047857] hover:underline"
+              >
+                Board →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 text-center">
+              {statusCounts.map((s) => (
+                <div
+                  key={s.label}
+                  className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-2"
+                >
+                  <p className="text-sm font-bold tabular-nums text-[#0F172A]">{s.count}</p>
+                  <p className="truncate text-[10px] text-[#64748B]">{s.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-[#E2E8F0] pt-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Latest Weekly Log
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("logs")}
+                  className="text-[11px] font-medium text-[#047857] hover:underline"
+                >
+                  All logs
+                </button>
+              </div>
+              {latestLog ? (
+                <div className="space-y-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                  <div className="flex items-center justify-between">
+                    <StudioBadge tone="indigo">Week {latestLog.weekNumber}</StudioBadge>
+                    <span className="text-[11px] text-[#64748B]">
+                      {latestLog.hoursLogged}h • {latestLog.gitCommitCount} commits
+                    </span>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-[#334155]">
+                    {latestLog.accomplishmentsSummary}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-[#64748B]">No weekly logs submitted yet.</p>
+              )}
+            </div>
+          </StudioCard>
+        </div>
+      </div>
+    </div>
+  );
+}
