@@ -139,6 +139,12 @@ export const dynamicEvalApi = {
       { approve, remarks }
     ),
 
+  unlockSubmission: (submissionId: string, remarks?: string) =>
+    apiClient.post<{ message: string; status: string }>(
+      `/api/dynamic-eval/submissions/${submissionId}/unlock`,
+      { remarks }
+    ),
+
   submitPhaseScores: (
     teamId: string,
     phaseId: string,

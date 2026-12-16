@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProjectHub.Api.Authorization;
+using ProjectHub.Api.Hubs;
 using ProjectHub.Application.Common.Models;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
@@ -18,15 +19,18 @@ public class DynamicEvaluationController : ControllerBase
     private readonly ProjectHubDbContext _context;
     private readonly ITenantContext _tenantContext;
     private readonly IFileStorageService _fileStorage;
+    private readonly ITeamRealtimeNotifier _realtimeNotifier;
 
     public DynamicEvaluationController(
         ProjectHubDbContext context,
         ITenantContext tenantContext,
-        IFileStorageService fileStorage)
+        IFileStorageService fileStorage,
+        ITeamRealtimeNotifier realtimeNotifier)
     {
         _context = context;
         _tenantContext = tenantContext;
         _fileStorage = fileStorage;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     // -------------------------------------------------------------------------
@@ -217,14 +221,23 @@ public class DynamicEvaluationController : ControllerBase
         if (allowed.Length > 0 && !allowed.Contains(ext))
             return BadRequest(new { message = $"Allowed file types for this phase: {phase.AllowedFileTypes.ToUpperInvariant()}." });
 
-        await using var stream = file.OpenReadStream();
-        var stored = await _fileStorage.SaveFileAsync(collegeId, team.Id, $"phase-{phase.OrderIndex}", file.FileName, stream, ct);
-
         var existing = await _context.TeamPhaseSubmissions
             .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.ProjectTeamId == team.Id && s.PhaseId == phase.Id && !s.IsDeleted, ct);
 
+        if (existing != null && existing.Status == PhaseSubmissionStatus.Approved)
+        {
+            return BadRequest(new { message = "This deliverable has already been approved by your Faculty Guide and is locked. Ask your guide to unlock it if a re-upload is needed." });
+        }
+
+        await using var stream = file.OpenReadStream();
+        var stored = await _fileStorage.SaveFileAsync(collegeId, team.Id, $"phase-{phase.OrderIndex}", file.FileName, stream, ct);
+
         if (existing != null)
         {
+            if (!string.IsNullOrWhiteSpace(existing.StorageKey))
+            {
+                try { await _fileStorage.DeleteFileAsync(existing.StorageKey, ct); } catch { }
+            }
             existing.StorageKey = stored.StorageKey;
             existing.FileName = file.FileName;
             existing.ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
@@ -253,6 +266,16 @@ public class DynamicEvaluationController : ControllerBase
         }
 
         await _context.SaveChangesAsync(ct);
+
+        if (team.GuideUserId.HasValue)
+        {
+            await _realtimeNotifier.NotifyUserAsync(collegeId, team.GuideUserId.Value, new TeamFormationRealtimeEvent
+            {
+                EventType = "PhaseDeliverableSubmitted",
+                TeamId = team.Id,
+                Status = PhaseSubmissionStatus.Submitted.ToString(),
+            }, ct);
+        }
 
         var submitterName = await _context.Users.Where(u => u.Id == studentId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Student";
         return Ok(new TeamPhaseSubmissionDto
@@ -315,8 +338,56 @@ public class DynamicEvaluationController : ControllerBase
         sub.ReviewedByUserId = callerId;
         sub.ReviewedAtUtc = DateTime.UtcNow;
 
+        if (!request.Approve && !string.IsNullOrWhiteSpace(sub.StorageKey))
+        {
+            try { await _fileStorage.DeleteFileAsync(sub.StorageKey, ct); } catch { }
+            sub.StorageKey = string.Empty;
+            sub.FileName = string.Empty;
+            sub.FileSizeBytes = 0;
+        }
+
         await _context.SaveChangesAsync(ct);
-        return Ok(new { message = request.Approve ? "Submission approved." : "Revision requested.", status = sub.Status.ToString() });
+        return Ok(new
+        {
+            message = request.Approve
+                ? "Deliverable approved and locked."
+                : "Deliverable rejected with feedback; rejected file removed so the team can re-upload.",
+            status = sub.Status.ToString()
+        });
+    }
+
+    [HttpPost("submissions/{submissionId:guid}/unlock")]
+    [Authorize(Policy = ProjectHubPolicies.FacultyOrAbove)]
+    public async Task<IActionResult> UnlockPhaseSubmission(
+        Guid submissionId,
+        [FromBody] UnlockPhaseSubmissionRequest? request,
+        CancellationToken ct)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+
+        var sub = await _context.TeamPhaseSubmissions
+            .Include(s => s.ProjectTeam)
+            .FirstOrDefaultAsync(s => s.Id == submissionId && s.CollegeId == collegeId && !s.IsDeleted, ct);
+        if (sub == null) return NotFound(new { message = "Submission not found." });
+
+        var isGuide = sub.ProjectTeam?.GuideUserId == callerId;
+        var isHodOrAdmin = _tenantContext.Role == UserRole.HOD || _tenantContext.IsSuperAdmin || _tenantContext.Role == UserRole.CollegeAdmin;
+        if (!isGuide && !isHodOrAdmin)
+            return Forbid();
+
+        if (sub.Status != PhaseSubmissionStatus.Approved)
+            return BadRequest(new { message = "Only approved submissions can be unlocked." });
+
+        sub.Status = PhaseSubmissionStatus.RevisionRequested;
+        sub.ReviewerRemarks = string.IsNullOrWhiteSpace(request?.Remarks)
+            ? "Unlocked by Faculty Guide for re-upload."
+            : request.Remarks.Trim();
+        sub.ReviewedByUserId = callerId;
+        sub.ReviewedAtUtc = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync(ct);
+        return Ok(new { message = "Submission unlocked. Team can now re-upload.", status = sub.Status.ToString() });
     }
 
     [HttpPost("teams/{teamId:guid}/phases/{phaseId:guid}/score")]
@@ -792,3 +863,5 @@ public class DynamicEvaluationController : ControllerBase
         _ => "F"
     };
 }
+
+public record UnlockPhaseSubmissionRequest(string? Remarks);

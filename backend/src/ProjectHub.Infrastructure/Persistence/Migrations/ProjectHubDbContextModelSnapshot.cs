@@ -3091,6 +3091,81 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("TeamMembers", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AttachmentContentType")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("AttachmentFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long?>("AttachmentSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("AttachmentStorageKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("PinnedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SenderRoleLabel")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectTeamId");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("CollegeId", "ProjectTeamId", "SentAtUtc");
+
+                    b.ToTable("TeamMessages", (string)null);
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamPhaseScore", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4816,6 +4891,25 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("ProjectTeam");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamMessage", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "SenderUser")
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("SenderUser");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamPhaseScore", b =>

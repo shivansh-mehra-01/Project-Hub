@@ -62,6 +62,7 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<SubmissionReviewHistory> SubmissionReviewHistories => Set<SubmissionReviewHistory>();
     public DbSet<TeamArtifact> TeamArtifacts => Set<TeamArtifact>();
     public DbSet<WeeklyLogbook> WeeklyLogbooks => Set<WeeklyLogbook>();
+    public DbSet<TeamMessage> TeamMessages => Set<TeamMessage>();
     public DbSet<VivaPanel> VivaPanels => Set<VivaPanel>();
     public DbSet<VivaPanelEvaluator> VivaPanelEvaluators => Set<VivaPanelEvaluator>();
     public DbSet<VivaEvaluation> VivaEvaluations => Set<VivaEvaluation>();

@@ -128,7 +128,7 @@ public class HodController : ControllerBase
             CompletedTeams = teams.Count(t => t.Status == ProjectStatus.Completed),
             DraftTeams = teams.Count(t => t.Status == ProjectStatus.Draft),
             ProjectsWithoutGuide = teams.Count(t => t.GuideUserId == null),
-            PendingProposals = teams.Count(t => t.Status == ProjectStatus.PendingHOD),
+            PendingProposals = teams.Count(t => t.Status == ProjectStatus.PendingHOD || t.Status == ProjectStatus.PendingCoordinator || t.Status == ProjectStatus.PendingGuide),
             PendingGradeUnlocks = pendingGradeUnlocks,
             PendingExceptions = pendingExceptions,
             TotalStudentsEnrolled = students,
@@ -1077,8 +1077,14 @@ public class HodController : ControllerBase
         var deptId = await ResolveDepartmentIdAsync();
         var proposals = await _context.ProjectTeams
             .Include(t => t.GuideUser)
+            .Include(t => t.PreferredGuideUser)
             .Include(t => t.Members)
-            .Where(t => t.CollegeId == collegeId && t.DepartmentId == deptId && t.Status == ProjectStatus.PendingHOD && !t.IsDeleted)
+            .Where(t => t.CollegeId == collegeId &&
+                        t.DepartmentId == deptId &&
+                        (t.Status == ProjectStatus.PendingHOD ||
+                         t.Status == ProjectStatus.PendingCoordinator ||
+                         t.Status == ProjectStatus.PendingGuide) &&
+                        !t.IsDeleted)
             .Select(t => new ProjectProposalDto
             {
                 TeamId = t.Id,
@@ -1090,6 +1096,9 @@ public class HodController : ControllerBase
                 Status = t.Status,
                 GuideUserId = t.GuideUserId,
                 GuideName = t.GuideUser != null ? t.GuideUser.FullName : null,
+                PreferredGuideUserId = t.PreferredGuideUserId,
+                PreferredGuideName = t.PreferredGuideUser != null ? t.PreferredGuideUser.FullName : null,
+                GuidePreferenceStatus = t.GuidePreferenceStatus.ToString(),
                 MemberCount = t.Members.Count(m => !m.IsDeleted),
                 SimilarityScorePct = t.SimilarityScorePct,
                 SimilarProjectCode = t.SimilarProjectCode
@@ -1111,9 +1120,11 @@ public class HodController : ControllerBase
             .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && t.DepartmentId == deptId && !t.IsDeleted);
         if (team == null) return NotFound(new { message = "Proposal not found in department." });
 
-        if (team.Status != ProjectStatus.PendingHOD)
+        if (team.Status != ProjectStatus.PendingHOD &&
+            team.Status != ProjectStatus.PendingCoordinator &&
+            team.Status != ProjectStatus.PendingGuide)
         {
-            return BadRequest(new { message = $"Only proposals in PendingHOD status can be approved. Current status is {team.Status}." });
+            return BadRequest(new { message = $"Only pending proposals (PendingHOD, PendingCoordinator, or PendingGuide) can be approved. Current status is {team.Status}." });
         }
 
         var (minSize, _) = StudentController.ResolveTrackCapacity(team.AcademicTrack);
@@ -1123,8 +1134,22 @@ public class HodController : ControllerBase
             return BadRequest(new { message = $"Cannot approve proposal: team has {activeMemberCount} member(s), but the track requires at least {minSize} members." });
         }
 
+        var prevStatus = team.Status;
         team.Status = ProjectStatus.ActiveBuild;
         team.IsRosterLocked = true;
+
+        var autoAssignedGuide = false;
+        if (!team.GuideUserId.HasValue &&
+            team.PreferredGuideUserId.HasValue &&
+            team.GuidePreferenceStatus == GuidePreferenceStatus.Accepted)
+        {
+            team.GuideUserId = team.PreferredGuideUserId.Value;
+            team.GuideAllocatedAtUtc = DateTime.UtcNow;
+            team.GuideAllocatedByUserId = _tenantContext.UserId;
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Allocated;
+            team.GuideAllocationRemarks = "Auto-assigned from guide pre-approval on HOD proposal approval.";
+            autoAssignedGuide = true;
+        }
 
         var caller = await ResolveCurrentUserAsync();
         var audit = new PlatformAuditLog
@@ -1138,9 +1163,11 @@ public class HodController : ControllerBase
             {
                 teamId = team.Id,
                 teamCode = team.TeamCode,
-                previousStatus = ProjectStatus.PendingHOD.ToString(),
+                previousStatus = prevStatus.ToString(),
                 newStatus = ProjectStatus.ActiveBuild.ToString(),
-                departmentId = deptId
+                departmentId = deptId,
+                autoAssignedGuide,
+                guideUserId = team.GuideUserId
             }),
             OccurredAtUtc = DateTime.UtcNow
         };
@@ -1160,11 +1187,14 @@ public class HodController : ControllerBase
         var team = await _context.ProjectTeams.FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && t.DepartmentId == deptId && !t.IsDeleted);
         if (team == null) return NotFound(new { message = "Proposal not found in department." });
 
-        if (team.Status != ProjectStatus.PendingHOD)
+        if (team.Status != ProjectStatus.PendingHOD &&
+            team.Status != ProjectStatus.PendingCoordinator &&
+            team.Status != ProjectStatus.PendingGuide)
         {
-            return BadRequest(new { message = $"Only proposals in PendingHOD status can be returned. Current status is {team.Status}." });
+            return BadRequest(new { message = $"Only pending proposals (PendingHOD, PendingCoordinator, or PendingGuide) can be returned. Current status is {team.Status}." });
         }
 
+        var prevStatus = team.Status;
         var remarks = request?.Remarks ?? request?.Reason ?? "Returned for technical revision by HOD";
         team.Status = ProjectStatus.Draft;
         team.IsRosterLocked = false;
@@ -1181,7 +1211,7 @@ public class HodController : ControllerBase
             {
                 teamId = team.Id,
                 teamCode = team.TeamCode,
-                previousStatus = ProjectStatus.PendingHOD.ToString(),
+                previousStatus = prevStatus.ToString(),
                 newStatus = ProjectStatus.Draft.ToString(),
                 remarks,
                 departmentId = deptId
@@ -1216,19 +1246,31 @@ public class HodController : ControllerBase
             .Where(t => request.TeamIds.Contains(t.Id) &&
                         t.CollegeId == collegeId &&
                         t.DepartmentId == deptId &&
-                        t.Status == ProjectStatus.PendingHOD &&
+                        (t.Status == ProjectStatus.PendingHOD ||
+                         t.Status == ProjectStatus.PendingCoordinator ||
+                         t.Status == ProjectStatus.PendingGuide) &&
                         !t.IsDeleted)
             .ToListAsync();
 
         if (!teams.Any())
         {
-            return BadRequest(new { message = "No matching proposals in PendingHOD status found for approval." });
+            return BadRequest(new { message = "No matching pending proposals found for approval." });
         }
 
         foreach (var team in teams)
         {
             team.Status = ProjectStatus.ActiveBuild;
             team.IsRosterLocked = true;
+            if (!team.GuideUserId.HasValue &&
+                team.PreferredGuideUserId.HasValue &&
+                team.GuidePreferenceStatus == GuidePreferenceStatus.Accepted)
+            {
+                team.GuideUserId = team.PreferredGuideUserId.Value;
+                team.GuideAllocatedAtUtc = DateTime.UtcNow;
+                team.GuideAllocatedByUserId = _tenantContext.UserId;
+                team.GuidePreferenceStatus = GuidePreferenceStatus.Allocated;
+                team.GuideAllocationRemarks = "Auto-assigned from guide pre-approval on HOD bulk approval.";
+            }
         }
 
         var caller = await ResolveCurrentUserAsync();

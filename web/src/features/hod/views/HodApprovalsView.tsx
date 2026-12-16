@@ -332,7 +332,26 @@ export const HodApprovalsView: React.FC = () => {
                         </Badge>
                       </td>
                       <td className="py-3 px-4 font-medium text-slate-800">
-                        {pr.guideName || "Unassigned"}
+                        {pr.guideName ? (
+                          pr.guideName
+                        ) : pr.preferredGuideName ? (
+                          <div>
+                            <span className="text-slate-500">Unassigned</span>
+                            <div
+                              className={`text-[11px] ${
+                                pr.guidePreferenceStatus === "Accepted"
+                                  ? "font-semibold text-emerald-700"
+                                  : "text-amber-700"
+                              }`}
+                            >
+                              {pr.guidePreferenceStatus === "Accepted"
+                                ? `Guide Pre-Approved: ${pr.preferredGuideName} ✓`
+                                : `Requested: ${pr.preferredGuideName}`}
+                            </div>
+                          </div>
+                        ) : (
+                          "Unassigned"
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums text-slate-700">
                         {pr.memberCount} Members

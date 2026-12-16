@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/types";
 import { DeliverableVaultTable } from "../components/DeliverableVaultTable";
 import { TeamPhaseReviewPanel } from "../components/TeamPhaseReviewPanel";
+import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
 import {
   ProposalDecisionModal,
   ProposalDecisionType,
@@ -60,7 +61,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   const [error, setError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<
-    "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal" | "phases"
+    "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal" | "phases" | "chat"
   >("overview");
 
   // Milestone review modal state
@@ -484,12 +485,21 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
           { id: "overview", label: "Overview & Team" },
           { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
           { id: "phases", label: "Phase Reviews & Grading" },
+          { id: "chat", label: "Team Chat" },
           { id: "proposal", label: "Proposal Review" },
         ]}
       />
 
       {activeTab === "phases" && team && (
         <TeamPhaseReviewPanel teamId={team.teamId} members={team.members || []} />
+      )}
+
+      {activeTab === "chat" && team && (
+        <TeamChatPanel
+          teamId={team.teamId}
+          teamCode={team.teamCode}
+          guideName={team.guideName || "Assigned Guide"}
+        />
       )}
 
       {/* Tab 1: Overview */}

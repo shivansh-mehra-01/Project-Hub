@@ -64,7 +64,7 @@ export const DashboardHeaderContext = React.createContext<{
   setHeader: (config: HeaderConfig | null) => void;
 }>({
   header: null,
-  setHeader: () => {},
+  setHeader: () => { },
 });
 
 export const useDashboardHeader = (config?: HeaderConfig) => {
@@ -165,7 +165,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
             setRealHodPendingCount(total);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [effectiveRole, pathname]);
 
@@ -424,32 +424,44 @@ const AppShellInner: React.FC<AppShellProps> = ({
         href={item.href}
         prefetch={true}
         aria-current={isActive ? "page" : undefined}
+        title={isSidebarCollapsed ? item.label : undefined}
         className={cn(
-          "group flex items-center gap-3 px-3 py-2 text-[13px] font-medium rounded-xl transition-all duration-150 relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
+          "group flex items-center text-[13px] font-medium rounded-xl transition-all duration-150 relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
+          isSidebarCollapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2",
           isActive
             ? "bg-emerald-600 text-white font-semibold shadow-xs shadow-emerald-950/30 border border-emerald-500/30"
             : "text-slate-300/90 hover:bg-white/[0.07] hover:text-white"
         )}
       >
-        <Icon
+        <span
           className={cn(
-            "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
-            isActive ? "text-white" : "text-slate-400 group-hover:text-slate-200"
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-150",
+            isActive
+              ? "bg-white/20 text-white"
+              : "bg-white/[0.07] text-emerald-300/90 group-hover:bg-emerald-500/20 group-hover:text-emerald-200"
           )}
-          strokeWidth={isActive ? 2.2 : 1.75}
-        />
-        <span className="truncate tracking-[-0.01em]">{item.label}</span>
-        {item.count !== undefined && item.count > 0 && (
-          <span
-            className={cn(
-              "ml-auto text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full",
-              isActive
-                ? "bg-white/20 text-white"
-                : "bg-white/10 text-slate-300 border border-white/10"
+        >
+          <Icon
+            className="h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105"
+            strokeWidth={isActive ? 2.25 : 2}
+          />
+        </span>
+        {!isSidebarCollapsed && (
+          <>
+            <span className="truncate tracking-[-0.01em]">{item.label}</span>
+            {item.count !== undefined && item.count > 0 && (
+              <span
+                className={cn(
+                  "ml-auto text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full",
+                  isActive
+                    ? "bg-white/20 text-white"
+                    : "bg-white/10 text-slate-300 border border-white/10"
+                )}
+              >
+                {item.count}
+              </span>
             )}
-          >
-            {item.count}
-          </span>
+          </>
         )}
       </Link>
     );
@@ -491,10 +503,19 @@ const AppShellInner: React.FC<AppShellProps> = ({
             : "text-slate-300 hover:bg-white/[0.07] hover:text-white"
         )}
       >
-        <Icon
-          className={cn("h-4 w-4 shrink-0", isActive ? "text-white" : "text-slate-400")}
-          strokeWidth={isActive ? 2.2 : 1.75}
-        />
+        <span
+          className={cn(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-150",
+            isActive
+              ? "bg-white/20 text-white"
+              : "bg-white/[0.07] text-emerald-300/90 group-hover:bg-emerald-500/20 group-hover:text-emerald-200"
+          )}
+        >
+          <Icon
+            className="h-[18px] w-[18px] shrink-0"
+            strokeWidth={isActive ? 2.25 : 2}
+          />
+        </span>
         <span className="truncate tracking-[-0.01em]">{item.label}</span>
         {item.count !== undefined && item.count > 0 && (
           <span
@@ -558,79 +579,85 @@ const AppShellInner: React.FC<AppShellProps> = ({
       {/* ========================================================================= */}
       <aside
         className={cn(
-          "hidden w-64 flex-col border-r border-white/[0.08] bg-[#111827] text-white fixed inset-y-0 z-30 select-none transition-all duration-200",
-          isSidebarCollapsed ? "lg:hidden" : "lg:flex"
+          "hidden lg:flex flex-col border-r border-white/[0.08] bg-[#111827] text-white fixed inset-y-0 z-30 select-none transition-all duration-200",
+          isSidebarCollapsed ? "w-[76px]" : "w-64"
         )}
       >
-        
+
         {/* Top-Left Brand Lockup & Multi-Campus Switcher (Locked to 56px / h-14) */}
-        <div className="h-14 flex items-center justify-between px-4 border-b border-white/[0.08] relative">
-          <CollabexLogo variant="dark" size="sm" />
-
-          {effectiveRole === "SuperAdmin" ? (
-            <span className="text-[10px] font-mono text-emerald-400/90 font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
-              Platform
-            </span>
-          ) : isCollegeAdminMultiCampus ? (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowCampusMenu(!showCampusMenu)}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
-                title="Switch campus branch"
-              >
-                <span className="font-semibold text-white">{college?.code || "SISTEC"}</span>
-                <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">({selectedBranch.split(" ")[0]})</span>
-                <ChevronsUpDown
-                  className="w-3 h-3 text-slate-400 shrink-0 ml-0.5"
-                  strokeWidth={1.75}
-                />
-              </button>
-
-              {/* Multi-Campus Dropdown */}
-              {showCampusMenu && (
-                <div className="absolute top-full right-0 mt-2 w-[216px] rounded-xl border border-white/10 bg-[#1F2937] shadow-2xl p-1.5 z-50 space-y-0.5 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold border-b border-white/[0.08]">
-                    Campus Branches
-                  </div>
-                  {campuses.map((branch) => (
-                    <button
-                      key={branch.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedBranch(branch.name);
-                        setShowCampusMenu(false);
-                      }}
-                      className={cn(
-                        "w-full text-left px-2 py-1.5 rounded-lg flex flex-col cursor-pointer transition-colors",
-                        selectedBranch === branch.name
-                          ? "bg-brand-primary text-white font-semibold"
-                          : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
-                      )}
-                    >
-                      <span className="text-xs truncate">{branch.name}</span>
-                      <span className="text-[10px] opacity-75 font-mono">{branch.code}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <span
-              suppressHydrationWarning
-              className="text-[10px] font-mono font-medium text-slate-400 px-1.5 py-0.5 rounded bg-white/5 border border-white/10"
-            >
-              {effectiveRole === "CollegeAdmin"
-                ? college?.code || "SISTEC"
-                : effectiveRole === "Student" || effectiveRole === "TeamLead"
-                  ? [college?.code, currentPersona?.departmentCode].filter(Boolean).join(" • ") || "Student"
-                  : `${college?.code || "SISTEC"} • CSE`}
-            </span>
+        <div
+          className={cn(
+            "h-14 flex items-center border-b border-white/[0.08] relative",
+            isSidebarCollapsed ? "justify-center px-2" : "justify-between px-4"
           )}
+        >
+          <CollabexLogo variant="dark" size="sm" iconOnly={isSidebarCollapsed} />
+
+          {!isSidebarCollapsed && (
+            effectiveRole === "SuperAdmin" ? (
+              <span className="text-[10px] font-mono text-emerald-400/90 font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                Platform
+              </span>
+            ) : isCollegeAdminMultiCampus ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowCampusMenu(!showCampusMenu)}
+                  className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  title="Switch campus branch"
+                >
+                  <span className="font-semibold text-white">{college?.code || "SISTEC"}</span>
+                  <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">({selectedBranch.split(" ")[0]})</span>
+                  <ChevronsUpDown
+                    className="w-3 h-3 text-slate-400 shrink-0 ml-0.5"
+                    strokeWidth={1.75}
+                  />
+                </button>
+
+                {/* Multi-Campus Dropdown */}
+                {showCampusMenu && (
+                  <div className="absolute top-full right-0 mt-2 w-[216px] rounded-xl border border-white/10 bg-[#1F2937] shadow-2xl p-1.5 z-50 space-y-0.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold border-b border-white/[0.08]">
+                      Campus Branches
+                    </div>
+                    {campuses.map((branch) => (
+                      <button
+                        key={branch.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBranch(branch.name);
+                          setShowCampusMenu(false);
+                        }}
+                        className={cn(
+                          "w-full text-left px-2 py-1.5 rounded-lg flex flex-col cursor-pointer transition-colors",
+                          selectedBranch === branch.name
+                            ? "bg-brand-primary text-white font-semibold"
+                            : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                        )}
+                      >
+                        <span className="text-xs truncate">{branch.name}</span>
+                        <span className="text-[10px] opacity-75 font-mono">{branch.code}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span
+                suppressHydrationWarning
+                className="text-[10px] font-mono font-medium text-slate-400 px-1.5 py-0.5 rounded bg-white/5 border border-white/10"
+              >
+                {effectiveRole === "CollegeAdmin"
+                  ? college?.code || "SISTEC"
+                  : effectiveRole === "Student" || effectiveRole === "TeamLead"
+                    ? [college?.code, currentPersona?.departmentCode].filter(Boolean).join(" • ") || "Student"
+                    : `${college?.code || "SISTEC"} • CSE`}
+              </span>
+            ))}
         </div>
 
         {/* HOD Workspace Switcher Dropdown (HOD Console <-> Faculty Guide) */}
-        {isHodUser && (
+        {isHodUser && !isSidebarCollapsed && (
           <div className="px-3 pt-2.5 pb-1 relative">
             <button
               type="button"
@@ -694,28 +721,36 @@ const AppShellInner: React.FC<AppShellProps> = ({
         )}
 
         {/* Navigation Tabs */}
-        <nav className="flex-1 px-3 py-2.5 space-y-1.5 overflow-y-auto">
+        <nav className={cn("flex-1 py-2.5 space-y-1.5 overflow-y-auto", isSidebarCollapsed ? "px-2.5" : "px-3")}>
           {sidebarSlot ? (
             sidebarSlot
           ) : effectiveRole === "SuperAdmin" ? (
             <div className="space-y-0.5">
-              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
-                Platform Console
-              </div>
+              {!isSidebarCollapsed && (
+                <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+                  Platform Console
+                </div>
+              )}
               {primaryItems.map(renderNavItem)}
             </div>
           ) : (
             <>
-              <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400 select-none">
-                Menu
-              </div>
+              {!isSidebarCollapsed && (
+                <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400 select-none">
+                  Menu
+                </div>
+              )}
               {primaryItems.map(renderNavItem)}
 
               {coordinatorItems.length > 0 && (
                 <>
-                  <div className="pt-3 pb-1 px-2 border-t border-white/[0.06] text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400 mt-2">
-                    Coordinator
-                  </div>
+                  {!isSidebarCollapsed ? (
+                    <div className="pt-3 pb-1 px-2 border-t border-white/[0.06] text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400 mt-2">
+                      Coordinator
+                    </div>
+                  ) : (
+                    <div className="my-2 border-t border-white/[0.08]" />
+                  )}
                   {coordinatorItems.map(renderNavItem)}
                 </>
               )}
@@ -724,18 +759,19 @@ const AppShellInner: React.FC<AppShellProps> = ({
         </nav>
 
         {/* Unified Bottom-Left Sidebar Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-[#111827]">
+        <div className={cn("border-t border-white/[0.08] bg-[#111827]", isSidebarCollapsed ? "p-2.5" : "p-3")}>
           {/* User Profile Mini Block */}
           <Link
             href={profileHref}
             className={cn(
-              "px-3 py-2.5 mb-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center gap-2.5 hover:bg-white/[0.08] transition-colors group cursor-pointer",
+              "mb-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center hover:bg-white/[0.08] transition-colors group cursor-pointer",
+              isSidebarCollapsed ? "justify-center p-2" : "px-3 py-2.5 gap-2.5",
               (pathname === "/platform/account/profile" ||
                 pathname === "/account" ||
                 pathname === "/student/profile") &&
-                "border-brand-primary/50 bg-white/[0.08]"
+              "border-brand-primary/50 bg-white/[0.08]"
             )}
-            title="My Profile & Security Settings"
+            title={isSidebarCollapsed ? `${displayPersonaName} — Profile` : "My Profile & Security Settings"}
           >
             <div
               suppressHydrationWarning
@@ -743,24 +779,30 @@ const AppShellInner: React.FC<AppShellProps> = ({
             >
               {getAvatarInitials(displayPersonaName)}
             </div>
-            <div className="min-w-0 flex-1">
-              <p suppressHydrationWarning className="text-xs font-semibold text-white truncate group-hover:text-emerald-400 transition-colors">
-                {displayPersonaName}
-              </p>
-              <p suppressHydrationWarning className="text-[11px] text-slate-400 truncate">
-                {getRoleSubtitle(effectiveRole, currentPersona.isProjectCoordinator)}
-              </p>
-            </div>
+            {!isSidebarCollapsed && (
+              <div className="min-w-0 flex-1">
+                <p suppressHydrationWarning className="text-xs font-semibold text-white truncate group-hover:text-emerald-400 transition-colors">
+                  {displayPersonaName}
+                </p>
+                <p suppressHydrationWarning className="text-[11px] text-slate-400 truncate">
+                  {getRoleSubtitle(effectiveRole, currentPersona.isProjectCoordinator)}
+                </p>
+              </div>
+            )}
           </Link>
 
           {/* Minimal Log out Action */}
           <button
             type="button"
             onClick={() => setShowLogoutModal(true)}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-xs font-medium text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
+            title={isSidebarCollapsed ? "Log out" : undefined}
+            className={cn(
+              "flex w-full items-center rounded-md py-2 text-xs font-medium text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer",
+              isSidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-3"
+            )}
           >
-            <LogOut className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
-            <span>Log out</span>
+            <LogOut className="w-4 h-4 text-slate-400 shrink-0" strokeWidth={1.75} />
+            {!isSidebarCollapsed && <span>Log out</span>}
           </button>
         </div>
       </aside>
@@ -771,18 +813,18 @@ const AppShellInner: React.FC<AppShellProps> = ({
       <div
         className={cn(
           "flex-1 flex flex-col min-w-0 pt-14 transition-all duration-200",
-          isSidebarCollapsed ? "lg:pl-0" : "lg:pl-64"
+          isSidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-64"
         )}
       >
-        
+
         {/* Top Header (Locked to 56px / h-14 with 1px Hairline Border) */}
         <header
           className={cn(
             "h-14 border-b border-white/[0.08] bg-[#111827] fixed top-0 right-0 left-0 z-20 px-3 sm:px-6 flex items-center justify-between gap-3 select-none transition-all duration-200",
-            isSidebarCollapsed ? "lg:left-0" : "lg:left-64"
+            isSidebarCollapsed ? "lg:left-[76px]" : "lg:left-64"
           )}
         >
-          
+
           {/* Breadcrumb Hierarchy & Mobile Menu Toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             {/* Mobile / Tablet Drawer Toggle Button (44x44px touch target) */}
@@ -821,8 +863,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
             )}
             {displayBreadcrumb && (
               <>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0 hidden sm:inline" strokeWidth={1.75} />
-                <span className="text-xs font-normal text-slate-400 truncate hidden md:inline">
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:inline" strokeWidth={2} />
+                <span className="text-[13px] font-medium text-slate-300 truncate hidden md:inline">
                   {displayBreadcrumb}
                 </span>
               </>

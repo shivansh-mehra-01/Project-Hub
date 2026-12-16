@@ -424,6 +424,31 @@ app.Use(async (context, next) =>
     await next();
 });
 
+// Keep scoped PostgreSQL connection open across multiple queries in a single /api/* request
+// so EF Core does not pay repeated Open/SET/Close/RESET round-trips to remote Postgres on every query.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        var db = context.RequestServices.GetService<ProjectHub.Infrastructure.Persistence.ProjectHubDbContext>();
+        if (db != null && db.Database.IsRelational())
+        {
+            await db.Database.OpenConnectionAsync(context.RequestAborted);
+            try
+            {
+                await next();
+            }
+            finally
+            {
+                await db.Database.CloseConnectionAsync();
+            }
+            return;
+        }
+    }
+
+    await next();
+});
+
 app.UseAuthentication();
 app.UseTenantResolution();
 app.UseAuthorization();

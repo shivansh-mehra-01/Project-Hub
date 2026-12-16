@@ -14,6 +14,7 @@ import {
   FolderArchive,
   Users,
   Award,
+  MessageSquare,
   Check,
   X,
   GraduationCap,
@@ -39,16 +40,18 @@ import { WorkspaceMilestonesTab } from "./WorkspaceMilestonesTab";
 import { WorkspaceLogsArtifactsTab } from "./WorkspaceLogsArtifactsTab";
 import { WorkspaceTeamGuideTab } from "./WorkspaceTeamGuideTab";
 import { WorkspaceSubmissionVivaTab } from "./WorkspaceSubmissionVivaTab";
+import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
 
-type WorkspaceTab = "overview" | "tasks" | "milestones" | "logs" | "team" | "submission";
+type WorkspaceTab = "overview" | "tasks" | "milestones" | "logs" | "team" | "chat" | "submission";
 
 const TABS: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "tasks", label: "Tasks & Sprints", icon: CheckSquare },
+  { id: "tasks", label: "Tasks", icon: CheckSquare },
   { id: "milestones", label: "Milestones", icon: Flag },
   { id: "logs", label: "Logs & Vault", icon: FolderArchive },
+  { id: "chat", label: "Team Chat", icon: MessageSquare },
   { id: "team", label: "Team & Guide", icon: Users },
-  { id: "submission", label: "Final Report & Viva", icon: Award },
+  { id: "submission", label: "Report & Viva", icon: Award },
 ];
 
 export function StudentWorkspaceStudio() {
@@ -92,6 +95,12 @@ export function StudentWorkspaceStudio() {
     enabled: isAllocated,
   });
 
+  const rosterQuery = useQuery({
+    queryKey: ["student", "team-roster"],
+    queryFn: () => studentApi.getCurrentTeamRoster(),
+    enabled: isAllocated,
+  });
+
   const invitationsQuery = useQuery({
     queryKey: ["student", "received-invitations"],
     queryFn: () => studentApi.getReceivedInvitations(),
@@ -127,10 +136,15 @@ export function StudentWorkspaceStudio() {
     "Archived",
   ]);
   const isExecutionUnlocked = Boolean(workspace && EXECUTION_STATUSES.has(workspace.status));
+  const isTeamLead = Boolean(rosterQuery.data?.isCallerLead);
+
+  const visibleTabs = isExecutionUnlocked
+    ? TABS
+    : TABS.filter((t) => t.id === "team" || t.id === "overview");
 
   const defaultTab: WorkspaceTab = isExecutionUnlocked ? "overview" : "team";
   const activeTab: WorkspaceTab =
-    paramTab && TABS.some((t) => t.id === paramTab) ? paramTab : defaultTab;
+    paramTab && visibleTabs.some((t) => t.id === paramTab) ? paramTab : defaultTab;
 
   const setActiveTab = (tab: WorkspaceTab) => {
     const params = new URLSearchParams(searchParams?.toString() || "");
@@ -182,15 +196,17 @@ export function StudentWorkspaceStudio() {
             >
               <BookOpen className="h-3.5 w-3.5" /> Log Week
             </StudioButton>
-            <StudioButton
-              size="sm"
-              onClick={() => {
-                setActiveTab("tasks");
-                setQuickTaskOpen(true);
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" /> New Task
-            </StudioButton>
+            {isTeamLead && (
+              <StudioButton
+                size="sm"
+                onClick={() => {
+                  setActiveTab("tasks");
+                  setQuickTaskOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> New Task
+              </StudioButton>
+            )}
           </div>
         ) : undefined
       }
@@ -325,15 +341,17 @@ export function StudentWorkspaceStudio() {
                   >
                     <BookOpen className="h-3.5 w-3.5" /> Log Week
                   </StudioButton>
-                  <StudioButton
-                    size="sm"
-                    onClick={() => {
-                      setActiveTab("tasks");
-                      setQuickTaskOpen(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" /> New Task
-                  </StudioButton>
+                  {isTeamLead && (
+                    <StudioButton
+                      size="sm"
+                      onClick={() => {
+                        setActiveTab("tasks");
+                        setQuickTaskOpen(true);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> New Task
+                    </StudioButton>
+                  )}
                 </div>
               ) : undefined
             }
@@ -343,44 +361,44 @@ export function StudentWorkspaceStudio() {
             ariaLabel="Student Workspace Sections"
             activeTab={activeTab}
             onChange={(id) => setActiveTab(id as WorkspaceTab)}
-            tabs={TABS.map((t) => {
+            tabs={visibleTabs.map((t) => {
               const Icon = t.icon;
-              const isPreExecutionAllowed = t.id === "team" || t.id === "overview";
               return {
                 id: t.id,
                 label: t.label,
                 icon: <Icon className="h-3.5 w-3.5" />,
-                disabled: !isExecutionUnlocked && !isPreExecutionAllowed,
               };
             })}
           />
 
-          {/* Pre-Execution Lifecycle Gate Banner */}
+          {/* Compact 3-Step Pre-Execution Progress Bar */}
           {!isExecutionUnlocked && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3">
-              <div className="flex items-center gap-2.5 text-xs text-[#92400E]">
-                <Clock className="h-4 w-4 shrink-0 text-[#D97706]" />
-                <span>
-                  {workspace.status === "Draft" ? (
-                    <>
-                      <strong>Stage 1 — Team Formation:</strong> Complete your required team
-                      members and submit your team for approval. Execution tabs (Tasks, Milestones,
-                      Logs, Final Report) unlock after approval.
-                    </>
-                  ) : workspace.guideName ? (
-                    <>
-                      <strong>Stage 2 — Approval Pipeline ({workspace.status}):</strong> Your
-                      assigned guide (<strong>{workspace.guideName}</strong>) and department
-                      authorities are reviewing your proposal. Execution tabs unlock once approved (
-                      <code>ActiveBuild</code>).
-                    </>
-                  ) : (
-                    <>
-                      <strong>Stage 2 — Approval Pipeline ({workspace.status}):</strong> Your
-                      team is in the approval queue. Execution tabs unlock once approved (
-                      <code>ActiveBuild</code>).
-                    </>
-                  )}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/50">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  1. Problem Statement ✓
+                </span>
+                <span className="text-slate-400">→</span>
+                <span
+                  className={
+                    workspace.status === "Draft"
+                      ? "inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-1 font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      : "inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  }
+                >
+                  2. Team Formation ({workspace.members?.length ?? 0} members)
+                  {workspace.status !== "Draft" ? " ✓" : ""}
+                </span>
+                <span className="text-slate-400">→</span>
+                <span
+                  className={
+                    workspace.status !== "Draft"
+                      ? "inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                      : "inline-flex items-center gap-1.5 rounded-full bg-slate-200/70 px-2.5 py-1 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                  }
+                >
+                  3. Approval & Guide
+                  {workspace.status !== "Draft" ? ` (${workspace.status})` : ""}
                 </span>
               </div>
               {activeTab !== "team" && (
@@ -398,6 +416,7 @@ export function StudentWorkspaceStudio() {
               progress={progressQuery.data}
               milestones={milestonesQuery.data || workspace.milestones || []}
               invitations={invitations}
+              isTeamLead={isTeamLead}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onQuickLog={() => {
                 setActiveTab("logs");
@@ -435,6 +454,7 @@ export function StudentWorkspaceStudio() {
                 <WorkspaceTasksTab
                   tasks={workspace.tasks || []}
                   members={workspace.members || []}
+                  isTeamLead={isTeamLead}
                   onRefresh={refreshAll}
                   externalCreateOpen={quickTaskOpen}
                   onExternalCreateClose={() => setQuickTaskOpen(false)}
@@ -445,6 +465,7 @@ export function StudentWorkspaceStudio() {
                 <WorkspaceMilestonesTab
                   milestones={milestonesQuery.data || workspace.milestones || []}
                   taskCompletionPct={progressQuery.data?.completionPercentage ?? 0}
+                  isTeamLead={isTeamLead}
                   onRefresh={refreshAll}
                 />
               )}
@@ -460,6 +481,14 @@ export function StudentWorkspaceStudio() {
               )}
 
               {activeTab === "team" && <WorkspaceTeamGuideTab onRefreshAll={refreshAll} />}
+
+              {activeTab === "chat" && (
+                <TeamChatPanel
+                  teamId={workspace.teamId}
+                  teamCode={workspace.teamCode}
+                  guideName={workspace.guideName}
+                />
+              )}
 
               {activeTab === "submission" && <WorkspaceSubmissionVivaTab />}
             </>

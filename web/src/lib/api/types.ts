@@ -1185,6 +1185,7 @@ export interface StudentProfileDto {
   gitHubHandle?: string | null;
   phoneNumber?: string | null;
   bio?: string | null;
+  avatarUrl?: string | null;
   profileCompletionPercentage: number;
 }
 
@@ -1194,6 +1195,7 @@ export interface UpdateStudentProfileRequest {
   gitHubHandle?: string;
   phoneNumber?: string;
   bio?: string;
+  avatarUrl?: string;
 }
 
 export interface StudentIdentitySummaryDto {
@@ -1800,6 +1802,8 @@ export interface TeamJoinRequestDto {
   studentUserId: string;
   studentName: string;
   studentUsn: string;
+  studentEmail?: string;
+  studentGitHubHandle?: string;
   studentSkills: string[];
   desiredRole: string;
   message?: string;
@@ -1901,7 +1905,7 @@ export interface StudentTeamRosterDto {
 // PHASE 5: OFFICIAL GUIDE ALLOCATION & PREFERENCE DTOs
 // =========================================================================
 
-export type GuidePreferenceStatus = "None" | "Requested" | "Allocated" | "Rejected";
+export type GuidePreferenceStatus = "None" | "Requested" | "Accepted" | "Allocated" | "Rejected";
 
 export interface SubmitGuidePreferenceRequest {
   guideUserId: string;

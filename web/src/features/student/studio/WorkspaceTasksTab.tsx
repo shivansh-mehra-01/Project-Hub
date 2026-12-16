@@ -8,7 +8,22 @@ import {
   flexRender,
   createColumnHelper,
 } from "@tanstack/react-table";
-import { LayoutGrid, Table as TableIcon, Plus, Search, Trash2, Edit3 } from "lucide-react";
+import {
+  LayoutGrid,
+  Table as TableIcon,
+  Plus,
+  Search,
+  Trash2,
+  Edit3,
+  CheckSquare,
+  RefreshCw,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Layers,
+  User,
+  Calendar,
+} from "lucide-react";
 import type { SprintTaskDto, SprintTaskStatus, TeamMemberDto } from "@/lib/api/types";
 import { studentApi } from "@/lib/api/studentApi";
 import { showToast } from "@/lib/toast";
@@ -24,15 +39,82 @@ import {
 
 const TASK_STATUSES: SprintTaskStatus[] = ["Todo", "InProgress", "InReview", "Done", "Blocked"];
 
+const COLUMN_META: Record<
+  SprintTaskStatus,
+  {
+    label: string;
+    dotClass: string;
+    titleClass: string;
+    countClass: string;
+    barClass: string;
+    selectClass: string;
+    emptyDesc: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }
+> = {
+  Todo: {
+    label: "Todo",
+    dotClass: "text-blue-600",
+    titleClass: "text-slate-800",
+    countClass: "bg-slate-200/70 text-slate-700",
+    barClass: "bg-blue-500",
+    selectClass: "border-blue-200/80 bg-blue-50/70 text-blue-700",
+    emptyDesc: "No tasks queued yet.",
+    Icon: CheckSquare,
+  },
+  InProgress: {
+    label: "In Progress",
+    dotClass: "text-amber-600",
+    titleClass: "text-slate-800",
+    countClass: "bg-amber-100 text-amber-800",
+    barClass: "bg-amber-500",
+    selectClass: "border-amber-200/80 bg-amber-50/70 text-amber-800",
+    emptyDesc: "Active tasks appear here.",
+    Icon: RefreshCw,
+  },
+  InReview: {
+    label: "In Review",
+    dotClass: "text-violet-600",
+    titleClass: "text-slate-800",
+    countClass: "bg-violet-100 text-violet-800",
+    barClass: "bg-violet-500",
+    selectClass: "border-violet-200/80 bg-violet-50/70 text-violet-700",
+    emptyDesc: "Tasks awaiting review.",
+    Icon: ShieldCheck,
+  },
+  Done: {
+    label: "Done",
+    dotClass: "text-emerald-600",
+    titleClass: "text-slate-800",
+    countClass: "bg-emerald-100 text-emerald-800",
+    barClass: "bg-emerald-600",
+    selectClass: "border-emerald-200/80 bg-emerald-50/70 text-emerald-700",
+    emptyDesc: "Completed tasks appear here.",
+    Icon: CheckCircle2,
+  },
+  Blocked: {
+    label: "Blocked",
+    dotClass: "text-rose-600",
+    titleClass: "text-slate-800",
+    countClass: "bg-rose-100 text-rose-800",
+    barClass: "bg-rose-500",
+    selectClass: "border-rose-200/80 bg-rose-50/70 text-rose-700",
+    emptyDesc: "No blocked items.",
+    Icon: AlertCircle,
+  },
+};
+
 export function WorkspaceTasksTab({
   tasks,
   members,
+  isTeamLead = false,
   onRefresh,
   externalCreateOpen,
   onExternalCreateClose,
 }: {
   tasks: SprintTaskDto[];
   members: TeamMemberDto[];
+  isTeamLead?: boolean;
   onRefresh: () => void;
   externalCreateOpen?: boolean;
   onExternalCreateClose?: () => void;
@@ -292,88 +374,135 @@ export function WorkspaceTasksTab({
               <TableIcon className="h-3.5 w-3.5" /> Table
             </button>
           </div>
-          <StudioButton size="sm" onClick={openCreate}>
-            <Plus className="h-3.5 w-3.5" /> New Task
-          </StudioButton>
+          {isTeamLead && (
+            <StudioButton size="sm" onClick={openCreate}>
+              <Plus className="h-3.5 w-3.5" /> New Task
+            </StudioButton>
+          )}
         </div>
       </div>
 
       {filteredTasks.length === 0 ? (
         <StudioEmptyState
           title="No sprint tasks yet"
-          description="Break your project into trackable tasks and assign them to team members."
+          description={
+            isTeamLead
+              ? "Break your project into trackable tasks and assign them to team members."
+              : "Your Team Lead hasn't assigned any sprint tasks yet."
+          }
           action={
-            <StudioButton size="sm" onClick={openCreate}>
-              <Plus className="h-3.5 w-3.5" /> Add First Task
-            </StudioButton>
+            isTeamLead ? (
+              <StudioButton size="sm" onClick={openCreate}>
+                <Plus className="h-3.5 w-3.5" /> Add First Task
+              </StudioButton>
+            ) : undefined
           }
         />
       ) : viewMode === "board" ? (
-        <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid gap-3.5 md:grid-cols-3 xl:grid-cols-5">
           {TASK_STATUSES.map((col) => {
+            const meta = COLUMN_META[col];
+            const ColIcon = meta.Icon;
             const colTasks = filteredTasks.filter((t) => t.status === col);
             return (
               <div
                 key={col}
-                className="flex min-h-[220px] flex-col rounded-2xl border border-slate-200/80 bg-slate-100/60 p-3 dark:border-slate-800 dark:bg-slate-900/50"
+                className="flex min-h-[280px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#F1F5F9]"
               >
-                <div className="mb-3 flex items-center justify-between px-1">
-                  <StudioBadge tone={statusToTone(col)}>{col}</StudioBadge>
-                  <span className="text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3.5 py-2.5">
+                  <div className={`flex items-center gap-2 text-xs font-semibold ${meta.titleClass}`}>
+                    <ColIcon className={`h-3.5 w-3.5 ${meta.dotClass}`} />
+                    <span>{meta.label}</span>
+                  </div>
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${meta.countClass}`}
+                  >
                     {colTasks.length}
                   </span>
                 </div>
-                {colTasks.length === 0 ? (
-                  <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-200/80 p-4 text-center text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                    No {col} tasks
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {colTasks.map((t) => (
-                    <StudioCard key={t.id} padding="p-3" className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-1 flex-col p-2.5">
+                  {colTasks.length === 0 ? (
+                    <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/60 px-3 py-6 text-center">
+                      <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white shadow-2xs">
+                        <ColIcon className={`h-4 w-4 ${meta.dotClass}`} />
+                      </div>
+                      <p className="text-xs font-medium text-slate-700">
+                        No {meta.label} tasks
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {meta.emptyDesc}
+                      </p>
+                      {col === "Todo" && isTeamLead && (
                         <button
                           type="button"
-                          onClick={() => openEdit(t)}
-                          className="text-left text-xs font-semibold text-slate-900 hover:text-emerald-700 dark:text-slate-100 dark:hover:text-emerald-500"
+                          onClick={openCreate}
+                          className="mt-3 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:text-emerald-700"
                         >
-                          {t.title}
+                          <Plus className="h-3 w-3" /> Add Task
                         </button>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span>{t.categoryTag}</span>
-                        <span>{t.assigneeName || "Unassigned"}</span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-2">
-                        <span
-                          className={`text-[10px] font-medium ${
-                            t.isOverdue && t.status !== "Done"
-                              ? "text-[#DC2626]"
-                              : "text-[#64748B]"
-                          }`}
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {colTasks.map((t) => (
+                        <div
+                          key={t.id}
+                          className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-3 pl-4 shadow-sm transition hover:border-slate-300 hover:shadow-md"
                         >
-                          {formatShortDate(t.dueDateUtc)}
-                          {t.isOverdue && t.status !== "Done" ? " (Overdue)" : ""}
-                        </span>
-                        <select
-                          aria-label={`Change status for ${t.title}`}
-                          value={t.status}
-                          onChange={(e) =>
-                            handleStatusChange(t.id, e.target.value as SprintTaskStatus)
-                          }
-                          className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        >
-                          {TASK_STATUSES.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </StudioCard>
-                  ))}
+                          <span
+                            aria-hidden="true"
+                            className={`absolute inset-y-0 left-0 w-[3px] ${meta.barClass}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => openEdit(t)}
+                            className="block w-full text-left text-[13px] font-semibold leading-snug text-slate-900 hover:text-emerald-700"
+                          >
+                            {t.title}
+                          </button>
+
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100/80 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                              <Layers className="h-3 w-3 text-slate-400" />
+                              {t.categoryTag}
+                            </span>
+                            <span className="inline-flex items-center gap-1 truncate text-[11px] text-slate-600">
+                              <User className="h-3 w-3 text-slate-400" />
+                              {t.assigneeName || "Unassigned"}
+                            </span>
+                          </div>
+
+                          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-medium ${
+                                t.isOverdue && t.status !== "Done"
+                                  ? "text-rose-600"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              <Calendar className="h-3 w-3" />
+                              {formatShortDate(t.dueDateUtc)}
+                            </span>
+                            <select
+                              aria-label={`Change status for ${t.title}`}
+                              value={t.status}
+                              onChange={(e) =>
+                                handleStatusChange(t.id, e.target.value as SprintTaskStatus)
+                              }
+                              className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10px] font-semibold outline-none ${meta.selectClass}`}
+                            >
+                              {TASK_STATUSES.map((st) => (
+                                <option key={st} value={st}>
+                                  {COLUMN_META[st].label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                )}
               </div>
             );
           })}

@@ -2827,9 +2827,10 @@ public class StudentController : ControllerBase
         return null;
     }
 
-    private static (string? Bio, List<StudentSocialLinkDto> SocialLinks) ParseConsoleProfileData(string? json, string? legacyGitHubHandle)
+    private static (string? Bio, List<StudentSocialLinkDto> SocialLinks, string? AvatarUrl) ParseConsoleProfileData(string? json, string? legacyGitHubHandle)
     {
         string? bio = null;
+        string? avatarUrl = null;
         var links = new List<StudentSocialLinkDto>();
 
         if (!string.IsNullOrWhiteSpace(json))
@@ -2843,6 +2844,14 @@ public class StudentController : ControllerBase
                     if (!string.IsNullOrWhiteSpace(parsedBio))
                     {
                         bio = parsedBio;
+                    }
+                }
+                if (doc.RootElement.TryGetProperty("avatarUrl", out var avatarProp))
+                {
+                    var parsedAvatar = avatarProp.GetString();
+                    if (!string.IsNullOrWhiteSpace(parsedAvatar))
+                    {
+                        avatarUrl = parsedAvatar;
                     }
                 }
                 if (doc.RootElement.TryGetProperty("socialLinks", out var linksProp) && linksProp.ValueKind == JsonValueKind.Array)
@@ -2883,7 +2892,7 @@ public class StudentController : ControllerBase
             });
         }
 
-        return (bio, links);
+        return (bio, links, avatarUrl);
     }
 
     [HttpGet("profile")]
@@ -2928,14 +2937,19 @@ public class StudentController : ControllerBase
             ? new List<string>()
             : user.SkillsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-        var (bio, socialLinks) = ParseConsoleProfileData(user.ConsolePreferencesJson, user.GitHubHandle);
+        var (bio, socialLinks, avatarUrl) = ParseConsoleProfileData(user.ConsolePreferencesJson, user.GitHubHandle);
 
         int completion = 0;
-        if (!string.IsNullOrWhiteSpace(user.FullName) && !string.IsNullOrWhiteSpace(user.EnrollmentOrEmployeeCode)) completion += 20;
-        if (enrollment != null && enrollment.AcademicStatus == AcademicStatus.Active) completion += 20;
+        if (!string.IsNullOrWhiteSpace(user.FullName) &&
+            !string.IsNullOrWhiteSpace(user.EnrollmentOrEmployeeCode) &&
+            enrollment != null &&
+            enrollment.AcademicStatus == AcademicStatus.Active) completion += 20;
+        if (!string.IsNullOrWhiteSpace(avatarUrl)) completion += 20;
         if (skillsList.Count > 0) completion += 20;
         if (!string.IsNullOrWhiteSpace(bio)) completion += 20;
-        if (!string.IsNullOrWhiteSpace(user.PhoneNumber) || socialLinks.Count > 0) completion += 20;
+        if (!string.IsNullOrWhiteSpace(user.PhoneNumber) ||
+            !string.IsNullOrWhiteSpace(user.GitHubHandle) ||
+            socialLinks.Count > 0) completion += 20;
 
         var profile = new StudentProfileDto
         {
@@ -2958,6 +2972,7 @@ public class StudentController : ControllerBase
             GitHubHandle = user.GitHubHandle,
             PhoneNumber = user.PhoneNumber,
             Bio = bio,
+            AvatarUrl = avatarUrl,
             ProfileCompletionPercentage = completion
         };
 
@@ -3164,6 +3179,44 @@ public class StudentController : ControllerBase
             else
             {
                 prefs["bio"] = cleanBio;
+            }
+            user.ConsolePreferencesJson = prefs.Count > 0 ? JsonSerializer.Serialize(prefs) : null;
+        }
+
+        if (request.AvatarUrl != null)
+        {
+            var cleanAvatar = request.AvatarUrl.Trim();
+            if (!string.IsNullOrEmpty(cleanAvatar))
+            {
+                var isDataImage = cleanAvatar.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase);
+                var isHttpUrl = Uri.TryCreate(cleanAvatar, UriKind.Absolute, out var avUri) &&
+                                (avUri.Scheme == Uri.UriSchemeHttps || avUri.Scheme == Uri.UriSchemeHttp);
+                if (!isDataImage && !isHttpUrl)
+                {
+                    return BadRequest(new { message = "Profile photo must be a valid image file or URL." });
+                }
+                if (cleanAvatar.Length > 350_000)
+                {
+                    return BadRequest(new { message = "Profile photo is too large. Please choose a smaller image." });
+                }
+            }
+
+            Dictionary<string, object> prefs = new();
+            if (!string.IsNullOrWhiteSpace(user.ConsolePreferencesJson))
+            {
+                try
+                {
+                    prefs = JsonSerializer.Deserialize<Dictionary<string, object>>(user.ConsolePreferencesJson) ?? new();
+                }
+                catch { }
+            }
+            if (string.IsNullOrEmpty(cleanAvatar))
+            {
+                prefs.Remove("avatarUrl");
+            }
+            else
+            {
+                prefs["avatarUrl"] = cleanAvatar;
             }
             user.ConsolePreferencesJson = prefs.Count > 0 ? JsonSerializer.Serialize(prefs) : null;
         }
@@ -3720,6 +3773,8 @@ public class StudentController : ControllerBase
                     StudentUserId = r.StudentUserId,
                     StudentName = r.StudentUser?.FullName ?? string.Empty,
                     StudentUsn = r.StudentUser?.EnrollmentOrEmployeeCode ?? string.Empty,
+                    StudentEmail = r.StudentUser?.Email,
+                    StudentGitHubHandle = r.StudentUser?.GitHubHandle,
                     StudentSkills = ParseCsvList(r.StudentUser?.SkillsCsv),
                     DesiredRole = r.DesiredRole,
                     Message = r.Message,

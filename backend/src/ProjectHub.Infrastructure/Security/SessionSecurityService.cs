@@ -50,23 +50,6 @@ public class SessionSecurityService : ISessionSecurityService
             return (false, "Missing session identifier claim.");
         }
 
-        if (!string.IsNullOrWhiteSpace(sid) && _redis is { IsConnected: true })
-        {
-            try
-            {
-                var db = _redis.GetDatabase();
-                var revoked = await db.StringGetAsync($"revoked_sid:{sid}");
-                if (!revoked.IsNullOrEmpty)
-                {
-                    return (false, "Session has been revoked.");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Redis revocation check failed for session {SessionId}; falling back to database.", sid);
-            }
-        }
-
         if (_tenantContext != null &&
             !_tenantContext.HasTenant &&
             Guid.TryParse(principal.FindFirst("college_id")?.Value, out var claimCollegeId))
@@ -74,6 +57,84 @@ public class SessionSecurityService : ISessionSecurityService
             _tenantContext.CollegeId = claimCollegeId;
         }
 
+        if (!string.IsNullOrWhiteSpace(sid))
+        {
+            // Run Redis revocation check and single joined User+Session DB query in parallel
+            Task<bool> redisRevokedTask = Task.FromResult(false);
+            if (_redis is { IsConnected: true })
+            {
+                redisRevokedTask = CheckRedisRevokedAsync(sid);
+            }
+
+            var sessionUser = await _context.UserSessions
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.Id == sid && s.UserId == userId)
+                .Join(
+                    _context.Users.IgnoreQueryFilters().AsNoTracking(),
+                    s => s.UserId,
+                    u => u.Id,
+                    (s, u) => new
+                    {
+                        s.IsRevoked,
+                        s.ExpiresAtUtc,
+                        UserIsActive = u.IsActive,
+                        UserIsDeleted = u.IsDeleted,
+                        UserIsActivated = u.IsActivated,
+                        HasPassword = !string.IsNullOrWhiteSpace(u.PasswordHash),
+                        u.SecurityStamp,
+                        u.Role,
+                        u.IsProjectCoordinator,
+                        CollegeIsActive = u.College != null ? u.College.IsActive : true
+                    })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (await redisRevokedTask)
+            {
+                return (false, "Session has been revoked.");
+            }
+
+            if (sessionUser == null)
+            {
+                return (false, "Session is invalid or revoked.");
+            }
+
+            if (sessionUser.UserIsDeleted || !sessionUser.UserIsActive || (!sessionUser.UserIsActivated && !sessionUser.HasPassword))
+            {
+                return (false, "User account is inactive or deleted.");
+            }
+
+            if (sessionUser.Role != Domain.Enums.UserRole.SuperAdmin && !sessionUser.CollegeIsActive)
+            {
+                return (false, "Institutional tenant workspace is suspended.");
+            }
+
+            if (!string.Equals(sessionUser.SecurityStamp, tokenStamp, StringComparison.Ordinal))
+            {
+                return (false, "Credential security stamp has rotated. Please re-authenticate.");
+            }
+
+            if (sessionUser.IsRevoked || sessionUser.ExpiresAtUtc <= DateTime.UtcNow)
+            {
+                return (false, "Session is invalid or revoked.");
+            }
+
+            var tokenRole = principal.FindFirst("role")?.Value ?? principal.FindFirst(ClaimTypes.Role)?.Value;
+            if (!string.Equals(tokenRole, sessionUser.Role.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "User role has changed. Please refresh your session.");
+            }
+
+            var tokenCoord = principal.FindFirst("is_coordinator")?.Value;
+            if (bool.TryParse(tokenCoord, out var isCoordClaim) && isCoordClaim != sessionUser.IsProjectCoordinator)
+            {
+                return (false, "Coordinator authorization has changed. Please refresh your session.");
+            }
+
+            return (true, null);
+        }
+
+        // Development synthetic test-minted JWT fallback (no sid)
         var user = await _context.Users
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -82,28 +143,21 @@ public class SessionSecurityService : ISessionSecurityService
                 u.Id,
                 u.IsActive,
                 u.IsDeleted,
-                u.IsActivated,
-                HasPassword = !string.IsNullOrWhiteSpace(u.PasswordHash),
-                u.SecurityStamp,
                 u.Role,
-                u.IsProjectCoordinator,
-                u.DepartmentId,
-                u.CollegeId,
                 CollegeIsActive = u.College != null ? u.College.IsActive : true
             })
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
         if (user == null)
         {
-            // In Development test harness only, allow synthetic test-minted JWTs without sid to reach controller-level 403/404 assertions
-            if (string.IsNullOrWhiteSpace(sid) && _environment.IsDevelopment())
+            if (_environment.IsDevelopment())
             {
                 return (true, null);
             }
             return (false, "User account not found.");
         }
 
-        if (user.IsDeleted || !user.IsActive || (!string.IsNullOrWhiteSpace(sid) && !user.IsActivated && !user.HasPassword))
+        if (user.IsDeleted || !user.IsActive)
         {
             return (false, "User account is inactive or deleted.");
         }
@@ -113,38 +167,22 @@ public class SessionSecurityService : ISessionSecurityService
             return (false, "Institutional tenant workspace is suspended.");
         }
 
-        // Enforce security stamp & session revocation for tokens issued with sid/security_stamp
-        if (!string.IsNullOrWhiteSpace(sid))
-        {
-            if (!string.Equals(user.SecurityStamp, tokenStamp, StringComparison.Ordinal))
-            {
-                return (false, "Credential security stamp has rotated. Please re-authenticate.");
-            }
-
-            var session = await _context.UserSessions
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == sid && s.UserId == userId, cancellationToken);
-
-            if (session == null || session.IsRevoked || session.ExpiresAtUtc <= DateTime.UtcNow)
-            {
-                return (false, "Session is invalid or revoked.");
-            }
-
-            // Detect stale role, coordinator, department, or tenant claims
-            var tokenRole = principal.FindFirst("role")?.Value ?? principal.FindFirst(ClaimTypes.Role)?.Value;
-            if (!string.Equals(tokenRole, user.Role.ToString(), StringComparison.OrdinalIgnoreCase))
-            {
-                return (false, "User role has changed. Please refresh your session.");
-            }
-
-            var tokenCoord = principal.FindFirst("is_coordinator")?.Value;
-            if (bool.TryParse(tokenCoord, out var isCoordClaim) && isCoordClaim != user.IsProjectCoordinator)
-            {
-                return (false, "Coordinator authorization has changed. Please refresh your session.");
-            }
-        }
-
         return (true, null);
+    }
+
+    private async Task<bool> CheckRedisRevokedAsync(string sid)
+    {
+        try
+        {
+            var db = _redis!.GetDatabase();
+            var revoked = await db.StringGetAsync($"revoked_sid:{sid}");
+            return !revoked.IsNullOrEmpty;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis revocation check failed for session {SessionId}; falling back to database.", sid);
+            return false;
+        }
     }
 
     public async Task MarkSessionActiveAsync(string sessionId, Guid userId, DateTime expiresAtUtc, CancellationToken cancellationToken = default)

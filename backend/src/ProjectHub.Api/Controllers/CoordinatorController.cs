@@ -1316,6 +1316,19 @@ public class CoordinatorController : ControllerBase
         team.Status = ProjectStatus.ActiveBuild;
         team.IsRosterLocked = true;
 
+        var autoAssignedGuide = false;
+        if (!team.GuideUserId.HasValue &&
+            team.PreferredGuideUserId.HasValue &&
+            team.GuidePreferenceStatus == GuidePreferenceStatus.Accepted)
+        {
+            team.GuideUserId = team.PreferredGuideUserId.Value;
+            team.GuideAllocatedAtUtc = DateTime.UtcNow;
+            team.GuideAllocatedByUserId = callerId;
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Allocated;
+            team.GuideAllocationRemarks = "Auto-assigned from guide pre-approval on team confirmation.";
+            autoAssignedGuide = true;
+        }
+
         await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
         {
             ActorUserId = callerId,
@@ -1327,13 +1340,25 @@ public class CoordinatorController : ControllerBase
                 teamId = team.Id,
                 teamCode = team.TeamCode,
                 previousStatus = prevStatus.ToString(),
-                newStatus = team.Status.ToString()
+                newStatus = team.Status.ToString(),
+                autoAssignedGuide,
+                guideUserId = team.GuideUserId
             }),
             OccurredAtUtc = DateTime.UtcNow
         });
 
         await _context.SaveChangesAsync();
-        return Ok(new { success = true, teamId = team.Id, status = team.Status.ToString(), message = "Team approved. Project lifecycle is now active." });
+        return Ok(new
+        {
+            success = true,
+            teamId = team.Id,
+            status = team.Status.ToString(),
+            autoAssignedGuide,
+            guideUserId = team.GuideUserId,
+            message = autoAssignedGuide
+                ? "Team approved and pre-accepted faculty guide assigned. Project lifecycle is now active."
+                : "Team approved. Project lifecycle is now active."
+        });
     }
 
     [HttpPost("teams/{teamId}/return")]

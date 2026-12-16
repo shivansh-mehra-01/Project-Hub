@@ -9,11 +9,13 @@ namespace ProjectHub.Infrastructure.Interceptors;
 /// PostgreSQL Row-Level Security (RLS) Connection Interceptor (Lock 2 of Double-Lock Isolation).
 /// Injects session variables into the PostgreSQL connection and transaction to enforce tenant isolation at the database engine level:
 /// SET LOCAL app.current_tenant = '{CollegeId}'; SET LOCAL app.is_super_admin = '{IsSuperAdmin}';
+/// Tracks the last applied tenant state on the connection so repeated queries on an open scoped connection incur zero extra round-trips.
 /// </summary>
-public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransactionInterceptor
+public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransactionInterceptor, IDbCommandInterceptor
 {
     private readonly ITenantContext _tenantContext;
     private readonly ILogger<TenantRlsConnectionInterceptor> _logger;
+    private string? _appliedRlsState;
 
     public TenantRlsConnectionInterceptor(
         ITenantContext tenantContext,
@@ -78,6 +80,67 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
     public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) { }
     public Task TransactionFailedAsync(DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    // IDbCommandInterceptor implementation: re-apply RLS variables only when tenant context changed mid-request
+    public InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        EnsureRlsForCommand(command);
+        return result;
+    }
+
+    public async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        await EnsureRlsForCommandAsync(command, cancellationToken);
+        return result;
+    }
+
+    public InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+    {
+        EnsureRlsForCommand(command);
+        return result;
+    }
+
+    public async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        await EnsureRlsForCommandAsync(command, cancellationToken);
+        return result;
+    }
+
+    public InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        EnsureRlsForCommand(command);
+        return result;
+    }
+
+    public async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        await EnsureRlsForCommandAsync(command, cancellationToken);
+        return result;
+    }
+
+    private void EnsureRlsForCommand(DbCommand command)
+    {
+        if (command.Connection == null || !IsPostgreSqlConnection(command.Connection))
+            return;
+
+        var currentState = BuildRlsStateKey();
+        if (string.Equals(_appliedRlsState, currentState, StringComparison.Ordinal))
+            return;
+
+        SetRlsSessionVariables(command.Connection, command.Transaction, isLocal: command.Transaction != null);
+    }
+
+    private async Task EnsureRlsForCommandAsync(DbCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Connection == null || !IsPostgreSqlConnection(command.Connection))
+            return;
+
+        var currentState = BuildRlsStateKey();
+        if (string.Equals(_appliedRlsState, currentState, StringComparison.Ordinal))
+            return;
+
+        await SetRlsSessionVariablesAsync(command.Connection, command.Transaction, isLocal: command.Transaction != null, cancellationToken);
+    }
+
     private void SetRlsSessionVariables(DbConnection connection, DbTransaction? transaction, bool isLocal)
     {
         if (!IsPostgreSqlConnection(connection))
@@ -85,6 +148,7 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
 
         try
         {
+            var stateKey = BuildRlsStateKey();
             var sql = BuildSetRlsSql(isLocal);
             using var command = connection.CreateCommand();
             command.CommandText = sql;
@@ -93,6 +157,7 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
                 command.Transaction = transaction;
             }
             command.ExecuteNonQuery();
+            _appliedRlsState = stateKey;
         }
         catch (Exception ex)
         {
@@ -111,6 +176,7 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
 
         try
         {
+            var stateKey = BuildRlsStateKey();
             var sql = BuildSetRlsSql(isLocal);
             await using var command = connection.CreateCommand();
             command.CommandText = sql;
@@ -119,6 +185,7 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
                 command.Transaction = transaction;
             }
             await command.ExecuteNonQueryAsync(cancellationToken);
+            _appliedRlsState = stateKey;
         }
         catch (Exception ex)
         {
@@ -128,14 +195,24 @@ public class TenantRlsConnectionInterceptor : DbConnectionInterceptor, IDbTransa
 
     public override void ConnectionClosed(DbConnection connection, ConnectionEndEventData eventData)
     {
+        _appliedRlsState = null;
         ResetRlsSessionVariables(connection);
         base.ConnectionClosed(connection, eventData);
     }
 
     public override async Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData)
     {
+        _appliedRlsState = null;
         await ResetRlsSessionVariablesAsync(connection);
         await base.ConnectionClosedAsync(connection, eventData);
+    }
+
+    private string BuildRlsStateKey()
+    {
+        var tenantId = _tenantContext.CollegeId?.ToString("D") ?? string.Empty;
+        var isSuperAdmin = _tenantContext.IsSuperAdmin ? "1" : "0";
+        var isAuthLookup = _tenantContext.IsAuthLookup ? "1" : "0";
+        return $"{tenantId}|{isSuperAdmin}|{isAuthLookup}";
     }
 
     private void ResetRlsSessionVariables(DbConnection connection)

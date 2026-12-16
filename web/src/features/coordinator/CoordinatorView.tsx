@@ -209,8 +209,8 @@ export const CoordinatorView: React.FC = () => {
   const handleApproveTeam = async (teamId: string) => {
     setApprovingTeamId(teamId);
     try {
-      await coordinatorApi.approveTeam(teamId);
-      showToast("Team approved. Project lifecycle is now active.", "success");
+      const res = await coordinatorApi.approveTeam(teamId);
+      showToast(res.message || "Team approved. Project lifecycle is now active.", "success");
       await loadAll();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to approve team.", "error");
@@ -842,8 +842,17 @@ export const CoordinatorView: React.FC = () => {
                                   Assign Guide
                                 </Button>
                                 {t.preferredGuideName && (
-                                  <div className="text-[11px] text-amber-700 truncate max-w-[180px]" title={t.preferredGuideName}>
-                                    Requested: {t.preferredGuideName}
+                                  <div
+                                    className={`text-[11px] truncate max-w-[200px] ${
+                                      t.guidePreferenceStatus === "Accepted"
+                                        ? "font-medium text-emerald-700"
+                                        : "text-amber-700"
+                                    }`}
+                                    title={t.preferredGuideName}
+                                  >
+                                    {t.guidePreferenceStatus === "Accepted"
+                                      ? `Guide Pre-Approved: ${t.preferredGuideName} ✓`
+                                      : `Requested: ${t.preferredGuideName}`}
                                   </div>
                                 )}
                               </div>

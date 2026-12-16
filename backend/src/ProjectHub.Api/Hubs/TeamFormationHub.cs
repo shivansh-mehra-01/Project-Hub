@@ -60,7 +60,13 @@ public class TeamFormationHub : Hub
             .Select(m => m.ProjectTeamId)
             .ToListAsync();
 
-        foreach (var teamId in myTeamIds)
+        var mentoredTeamIds = await _context.ProjectTeams
+            .AsNoTracking()
+            .Where(t => t.CollegeId == collegeId && t.GuideUserId == userId && !t.IsDeleted)
+            .Select(t => t.Id)
+            .ToListAsync();
+
+        foreach (var teamId in myTeamIds.Concat(mentoredTeamIds).Distinct())
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, TeamGroup(collegeId, teamId));
         }
@@ -78,8 +84,12 @@ public class TeamFormationHub : Hub
             .AsNoTracking()
             .AnyAsync(m => m.CollegeId == collegeId && m.ProjectTeamId == teamId && m.UserId == userId && m.IsActive && !m.IsDeleted);
 
-        if (!isMember)
-            throw new HubException("Forbidden: you are not an active member of this team.");
+        var isAssignedGuide = await _context.ProjectTeams
+            .AsNoTracking()
+            .AnyAsync(t => t.CollegeId == collegeId && t.Id == teamId && t.GuideUserId == userId && !t.IsDeleted);
+
+        if (!isMember && !isAssignedGuide)
+            throw new HubException("Forbidden: you are not an active member or assigned guide of this team.");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, TeamGroup(collegeId, teamId));
     }

@@ -35,6 +35,7 @@ export function useTeamFormationRealtime(
 
     let disposed = false;
     let connection: signalR.HubConnection | null = null;
+    let startPromise: Promise<void> | null = null;
 
     const connect = async () => {
       try {
@@ -55,7 +56,7 @@ export function useTeamFormationRealtime(
             },
           })
           .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-          .configureLogging(signalR.LogLevel.Warning)
+          .configureLogging(signalR.LogLevel.None)
           .build();
 
         connection.on("TeamFormationEvent", (evt: TeamFormationRealtimeEvent) => {
@@ -70,18 +71,31 @@ export function useTeamFormationRealtime(
           }
         });
 
-        await connection.start();
+        if (disposed) return;
+        startPromise = connection.start();
+        await startPromise;
+        if (disposed) {
+          await connection.stop().catch(() => {});
+        }
       } catch {
         // Silent fallback: normal API calls remain functional if WebSocket is unavailable
       }
     };
 
-    connect();
+    const timer = window.setTimeout(() => {
+      if (!disposed) void connect();
+    }, 50);
 
     return () => {
       disposed = true;
-      if (connection) {
-        connection.stop().catch(() => {});
+      window.clearTimeout(timer);
+      const conn = connection;
+      if (conn) {
+        Promise.resolve(startPromise)
+          .catch(() => {})
+          .finally(() => {
+            conn.stop().catch(() => {});
+          });
       }
     };
   }, [enabled]);

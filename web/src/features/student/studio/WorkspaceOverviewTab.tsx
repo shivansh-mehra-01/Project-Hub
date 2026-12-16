@@ -10,6 +10,15 @@ import {
   ArrowRight,
   Sparkles,
   BookOpen,
+  Target,
+  Lightbulb,
+  GraduationCap,
+  UserCheck,
+  Layers,
+  Calendar,
+  FolderArchive,
+  Flag,
+  Plus,
 } from "lucide-react";
 import type {
   ProjectMilestoneDto,
@@ -31,6 +40,7 @@ export function WorkspaceOverviewTab({
   progress,
   milestones,
   invitations,
+  isTeamLead = false,
   onNavigateTab,
   onQuickLog,
 }: {
@@ -38,6 +48,7 @@ export function WorkspaceOverviewTab({
   progress?: ProjectProgressDto;
   milestones: ProjectMilestoneDto[];
   invitations: TeamInvitationDto[];
+  isTeamLead?: boolean;
   onNavigateTab: (tab: "tasks" | "milestones" | "logs" | "team" | "submission") => void;
   onQuickLog: () => void;
   onQuickTask: () => void;
@@ -186,18 +197,20 @@ export function WorkspaceOverviewTab({
       {/* Band 2: 4 Uniform KPI Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StudioCard className="flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#64748B]">Sprint Completion</span>
-              <CheckCircle2 className="h-4 w-4 text-[#047857]" />
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+              <Target className="h-5 w-5" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
-                {completionPct}%
-              </span>
-              <span className="text-xs text-[#64748B]">
-                ({completedTasks}/{totalTasks} tasks)
-              </span>
+            <div className="min-w-0 flex-1">
+              <span className="block text-xs font-medium text-[#64748B]">Sprint Completion</span>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                  {completionPct}%
+                </span>
+                <span className="text-xs text-[#64748B]">
+                  ({completedTasks}/{totalTasks} tasks)
+                </span>
+              </div>
             </div>
           </div>
           <div className="mt-3">
@@ -206,16 +219,18 @@ export function WorkspaceOverviewTab({
         </StudioCard>
 
         <StudioCard className="flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#64748B]">Milestones Approved</span>
-              <Clock className="h-4 w-4 text-[#047857]" />
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <Layers className="h-5 w-5" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
-                {approvedMilestones}
-              </span>
-              <span className="text-xs text-[#64748B]">of {milestones.length} total</span>
+            <div className="min-w-0 flex-1">
+              <span className="block text-xs font-medium text-[#64748B]">Milestones Approved</span>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                  {approvedMilestones}
+                </span>
+                <span className="text-xs text-[#64748B]">of {milestones.length} total</span>
+              </div>
             </div>
           </div>
           <button
@@ -228,14 +243,18 @@ export function WorkspaceOverviewTab({
         </StudioCard>
 
         <StudioCard className="flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#64748B]">Weekly Logbook</span>
-              <BookOpen className="h-4 w-4 text-[#0284C7]" />
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+              <Calendar className="h-5 w-5" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">{logs.length}</span>
-              <span className="text-xs text-[#64748B]">weeks logged</span>
+            <div className="min-w-0 flex-1">
+              <span className="block text-xs font-medium text-[#64748B]">Weekly Logbook</span>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                  {logs.length}
+                </span>
+                <span className="text-xs text-[#64748B]">weeks logged</span>
+              </div>
             </div>
           </div>
           <button
@@ -248,16 +267,18 @@ export function WorkspaceOverviewTab({
         </StudioCard>
 
         <StudioCard className="flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#64748B]">Deliverables Vault</span>
-              <FileText className="h-4 w-4 text-[#D97706]" />
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+              <FolderArchive className="h-5 w-5" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
-                {uploadedArtifacts}
-              </span>
-              <span className="text-xs text-[#64748B]">of {artifacts.length || 4} slots</span>
+            <div className="min-w-0 flex-1">
+              <span className="block text-xs font-medium text-[#64748B]">Deliverables Vault</span>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+                  {uploadedArtifacts}
+                </span>
+                <span className="text-xs text-[#64748B]">of {artifacts.length || 4} slots</span>
+              </div>
             </div>
           </div>
           <button
@@ -277,56 +298,114 @@ export function WorkspaceOverviewTab({
           {/* Card 1: Project Brief & Scope */}
           <StudioCard className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#0F172A]">Project Brief & Scope</h3>
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-[#047857]" />
+                <h3 className="text-sm font-semibold text-[#0F172A]">Project Brief &amp; Scope</h3>
+              </div>
               <div className="flex flex-wrap gap-1.5">
-                {workspace.domainTag && <StudioBadge tone="indigo">{workspace.domainTag}</StudioBadge>}
+                {workspace.domainTag && <StudioBadge tone="emerald">{workspace.domainTag}</StudioBadge>}
                 {workspace.sdgCode && <StudioBadge tone="sky">{workspace.sdgCode}</StudioBadge>}
               </div>
             </div>
-            <p className="text-sm leading-relaxed text-[#334155]">
-              {workspace.abstract || "No abstract added yet."}
-            </p>
+
+            {(() => {
+              const raw = workspace.abstract?.trim() || "";
+              const psMatch = raw.match(/Problem Statement:\s*([\s\S]*?)(?=\n\s*Proposed Solution:|$)/i);
+              const solMatch = raw.match(/Proposed Solution:\s*([\s\S]*)/i);
+              if (psMatch || solMatch) {
+                return (
+                  <div className="space-y-2.5">
+                    {psMatch?.[1]?.trim() && (
+                      <div className="flex items-start gap-3 rounded-xl bg-slate-50/90 p-3.5 border border-slate-100">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100/80 text-[#047857]">
+                          <Target className="h-4 w-4" />
+                        </div>
+                        <p className="text-xs leading-relaxed text-[#334155]">
+                          <strong className="text-[#0F172A]">Problem Statement:</strong>{" "}
+                          {psMatch[1].trim()}
+                        </p>
+                      </div>
+                    )}
+                    {solMatch?.[1]?.trim() && (
+                      <div className="flex items-start gap-3 rounded-xl bg-slate-50/90 p-3.5 border border-slate-100">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100/80 text-[#047857]">
+                          <Lightbulb className="h-4 w-4" />
+                        </div>
+                        <p className="text-xs leading-relaxed text-[#334155]">
+                          <strong className="text-[#0F172A]">Proposed Solution:</strong>{" "}
+                          {solMatch[1].trim()}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <p className="text-sm leading-relaxed text-[#334155]">
+                  {raw || "No abstract added yet."}
+                </p>
+              );
+            })()}
+
             <div className="grid gap-3 border-t border-[#E2E8F0] pt-3.5 text-xs sm:grid-cols-3">
-              <div>
-                <span className="block text-[11px] text-[#64748B]">Faculty Guide</span>
-                <span className="font-semibold text-[#0F172A]">
-                  {workspace.guideName
-                    ? workspace.guideName
-                    : workspace.preferredGuideName
-                    ? `${workspace.preferredGuideName} (Requested)`
-                    : "Pending allocation"}
-                </span>
+              <div className="flex items-center gap-3">
+                <GraduationCap className="h-6 w-6 shrink-0 text-[#047857]" />
+                <div>
+                  <span className="block text-[11px] text-[#64748B]">Faculty Guide</span>
+                  <span className="font-semibold text-[#0F172A]">
+                    {workspace.guideName
+                      ? workspace.guideName
+                      : workspace.preferredGuideName
+                      ? `${workspace.preferredGuideName} (Requested)`
+                      : "Pending allocation"}
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="block text-[11px] text-[#64748B]">Coordinator</span>
-                <span className="font-semibold text-[#0F172A]">
-                  {workspace.coordinatorName || "—"}
-                </span>
+              <div className="flex items-center gap-3 sm:border-l sm:border-[#E2E8F0] sm:pl-4">
+                <UserCheck className="h-6 w-6 shrink-0 text-[#047857]" />
+                <div>
+                  <span className="block text-[11px] text-[#64748B]">Coordinator</span>
+                  <span className="font-semibold text-[#0F172A]">
+                    {workspace.coordinatorName || "—"}
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="block text-[11px] text-[#64748B]">Repository</span>
-                {workspace.repoUrl ? (
-                  <a
-                    href={workspace.repoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold text-[#047857] hover:underline"
-                  >
-                    Open Repository ↗
-                  </a>
-                ) : (
-                  <span className="text-[#64748B]">Not linked</span>
-                )}
+              <div className="flex items-center gap-3 sm:border-l sm:border-[#E2E8F0] sm:pl-4">
+                <svg
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  className="h-6 w-6 shrink-0 fill-[#0F172A]"
+                >
+                  <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                </svg>
+                <div>
+                  <span className="block text-[11px] text-[#64748B]">Repository</span>
+                  {workspace.repoUrl ? (
+                    <a
+                      href={workspace.repoUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[#047857] hover:underline"
+                    >
+                      Open Repository ↗
+                    </a>
+                  ) : (
+                    <span className="font-semibold text-[#0F172A]">Not linked</span>
+                  )}
+                </div>
               </div>
             </div>
           </StudioCard>
 
           {/* Card 2: Unified Milestones & Mentor Feedback */}
           <StudioCard className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0F172A]">
-                Milestones & Review Feedback
-              </h3>
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div className="flex items-center gap-2">
+                <Flag className="h-4 w-4 text-[#047857]" />
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  Milestones &amp; Review Feedback
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigateTab("milestones")}
@@ -354,9 +433,62 @@ export function WorkspaceOverviewTab({
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-[#64748B]">
-                No milestones scheduled yet. Add phase milestones in the Milestones tab.
-              </p>
+              <div className="flex flex-col items-center justify-center py-3 text-center">
+                <svg
+                  viewBox="0 0 96 80"
+                  aria-hidden="true"
+                  className="mb-2 h-11 w-14"
+                >
+                  <path
+                    d="M16 58c-4-9-2-20 5-25 4 8 4 17 0 25h-5zm58 0c4-9 2-20-5-25-4 8-4 17 0 25h5z"
+                    fill="#D1FAE5"
+                  />
+                  <rect
+                    x="27"
+                    y="12"
+                    width="38"
+                    height="50"
+                    rx="6"
+                    fill="#ECFDF5"
+                    stroke="#047857"
+                    strokeWidth="2.5"
+                  />
+                  <rect x="38" y="8" width="16" height="8" rx="3" fill="#047857" />
+                  <path
+                    d="M35 28l3 3 5-6m-8 16l3 3 5-6"
+                    fill="none"
+                    stroke="#047857"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M47 29h11M47 42h11"
+                    stroke="#6EE7B7"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M68 25l6-6a3 3 0 0 1 4 4l-14 14-5 1 1-5 8-8z"
+                    fill="#047857"
+                  />
+                </svg>
+                <p className="text-sm font-semibold text-[#0F172A]">
+                  No milestones scheduled yet.
+                </p>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {isTeamLead
+                    ? "Add phase milestones in the Milestones tab."
+                    : "Your Team Lead hasn't scheduled any milestones yet."}
+                </p>
+                {isTeamLead && (
+                  <div className="mt-2.5">
+                    <StudioButton size="sm" onClick={() => onNavigateTab("milestones")}>
+                      <Plus className="h-3.5 w-3.5" /> Add Milestone
+                    </StudioButton>
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="border-t border-[#E2E8F0] pt-3.5">

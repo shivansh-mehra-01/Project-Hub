@@ -198,6 +198,7 @@ public record StudentProfileDto
     public string? GitHubHandle { get; init; }
     public string? PhoneNumber { get; init; }
     public string? Bio { get; init; }
+    public string? AvatarUrl { get; init; }
     public int ProfileCompletionPercentage { get; init; }
 }
 
@@ -208,6 +209,7 @@ public record UpdateStudentProfileRequest
     public string? GitHubHandle { get; init; }
     public string? PhoneNumber { get; init; }
     public string? Bio { get; init; }
+    public string? AvatarUrl { get; init; }
 }
 
 public record StudentIdentitySummaryDto
@@ -609,6 +611,8 @@ public record TeamJoinRequestDto
     public Guid StudentUserId { get; init; }
     public string StudentName { get; init; } = string.Empty;
     public string StudentUsn { get; init; } = string.Empty;
+    public string? StudentEmail { get; init; }
+    public string? StudentGitHubHandle { get; init; }
     public List<string> StudentSkills { get; init; } = new();
     public string DesiredRole { get; init; } = string.Empty;
     public string? Message { get; init; }

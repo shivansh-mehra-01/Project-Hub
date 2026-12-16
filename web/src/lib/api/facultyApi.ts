@@ -122,4 +122,28 @@ export const facultyApi = {
 
   reopenClosedProject: (teamId: string, data: import("./types").ReopenProjectRequest) =>
     apiClient.post<import("./types").ProjectClosureResultDto>(`/api/closure/teams/${teamId}/reopen`, data),
+
+  getGuideRequests: () =>
+    apiClient.get<{
+      teamId: string;
+      teamCode: string;
+      title: string;
+      domainTag: string;
+      teamStatus: string;
+      guidePreferenceStatus: string;
+      remarks?: string | null;
+      submittedAtUtc?: string | null;
+      memberCount: number;
+      maxTeamSize: number;
+      leadName: string;
+      trackName?: string | null;
+    }[]>("/api/faculty/guide-requests"),
+
+  respondToGuideRequest: (teamId: string, data: { accept: boolean; remarks?: string }) =>
+    apiClient.post<{
+      success: boolean;
+      teamId: string;
+      guidePreferenceStatus: string;
+      remarks?: string | null;
+    }>(`/api/faculty/guide-requests/${teamId}/respond`, data),
 };

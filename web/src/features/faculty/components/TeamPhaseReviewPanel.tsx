@@ -77,6 +77,20 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
     }
   };
 
+  const handleUnlockSubmission = async (submissionId: string) => {
+    try {
+      setReviewingSubId(submissionId);
+      await dynamicEvalApi.unlockSubmission(submissionId, "Unlocked by Faculty Guide for re-upload.");
+      showToast("Deliverable unlocked. Students can now re-upload.", "success");
+      await loadPhases();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      showToast(msg || "Could not unlock submission.", "error");
+    } finally {
+      setReviewingSubId(null);
+    }
+  };
+
   const handleSubmitScores = async (phase: TeamPhaseStatusDto, lockScores: boolean) => {
     const entries: { criterionId: string; studentUserId?: string | null; score: number }[] = [];
     for (const crit of phase.criteria) {
@@ -240,6 +254,19 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                           Request Revision
                         </Button>
                       </div>
+                    </div>
+                  )}
+                  {sub && sub.status === "Approved" && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
+                      <span>Approved &amp; locked — students cannot replace this document.</span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        isLoading={reviewingSubId === sub.id}
+                        onClick={() => void handleUnlockSubmission(sub.id)}
+                      >
+                        Unlock for Re-upload
+                      </Button>
                     </div>
                   )}
                 </div>

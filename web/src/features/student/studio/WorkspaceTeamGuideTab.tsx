@@ -16,6 +16,7 @@ import {
   Trash2,
   Edit3,
   Crown,
+  Mail,
 } from "lucide-react";
 import { studentApi } from "@/lib/api/studentApi";
 import { showToast } from "@/lib/toast";
@@ -29,6 +30,15 @@ import {
   formatShortDate,
   statusToTone,
 } from "./StudioPrimitives";
+import { JoinRequestProfileModal } from "./JoinRequestProfileModal";
+import type { TeamJoinRequestDto } from "@/lib/api/types";
+
+function getInitials(name?: string | null): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => void }) {
   const queryClient = useQueryClient();
@@ -44,6 +54,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
   const [selectedGuideId, setSelectedGuideId] = useState("");
   const [guideRemarks, setGuideRemarks] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedApplicant, setSelectedApplicant] = useState<TeamJoinRequestDto | null>(null);
 
   const rosterQuery = useQuery({
     queryKey: ["student", "team-roster"],
@@ -258,25 +269,53 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
       <div className="space-y-6 lg:col-span-2">
         <StudioCard className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Team Roster ({roster?.currentMemberCount ?? 0}/{roster?.maxTeamSize ?? 4})
-                </h3>
-                {roster?.teamCode && <StudioBadge tone="indigo">{roster.teamCode}</StudioBadge>}
-                {roster?.isRosterLocked ? (
-                  <StudioBadge tone="emerald">
-                    <Lock className="h-3 w-3" /> Locked
-                  </StudioBadge>
-                ) : roster?.isPublished ? (
-                  <StudioBadge tone="sky">
-                    <Globe className="h-3 w-3" /> Published
-                  </StudioBadge>
-                ) : null}
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+                <Users className="h-5 w-5" />
               </div>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Min {roster?.minTeamSize ?? 1} • Max {roster?.maxTeamSize ?? 4} members
-              </p>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Team Roster ({roster?.currentMemberCount ?? 0}/{roster?.maxTeamSize ?? 4})
+                  </h3>
+                  {roster?.teamCode && <StudioBadge tone="indigo">{roster.teamCode}</StudioBadge>}
+                  {roster?.isRosterLocked ? (
+                    <StudioBadge tone="emerald" className="whitespace-nowrap">
+                      <Lock className="mr-1 inline h-3 w-3" />
+                      Locked
+                    </StudioBadge>
+                  ) : roster?.isPublished ? (
+                    <StudioBadge tone="sky" className="whitespace-nowrap">
+                      <Globe className="mr-1 inline h-3 w-3" />
+                      Published
+                    </StudioBadge>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Min {roster?.minTeamSize ?? 1} • Max {roster?.maxTeamSize ?? 4} members
+                  {roster &&
+                  roster.status === "Draft" &&
+                  roster.currentMemberCount < roster.minTeamSize
+                    ? ` • Need ${roster.minTeamSize - roster.currentMemberCount} more to submit`
+                    : ""}
+                </p>
+              {roster &&
+                ((roster.incomingJoinRequests?.filter((r) => r.status === "Pending").length ?? 0) > 0 ||
+                  (roster.pendingInvitations?.filter((i) => i.status === "Pending").length ?? 0) > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {(roster.incomingJoinRequests?.filter((r) => r.status === "Pending").length ?? 0) > 0 && (
+                      <StudioBadge tone="amber">
+                        {roster.incomingJoinRequests!.filter((r) => r.status === "Pending").length} Join Request(s)
+                      </StudioBadge>
+                    )}
+                    {(roster.pendingInvitations?.filter((i) => i.status === "Pending").length ?? 0) > 0 && (
+                      <StudioBadge tone="sky">
+                        {roster.pendingInvitations!.filter((i) => i.status === "Pending").length} Sent Invite(s)
+                      </StudioBadge>
+                    )}
+                  </div>
+                )}
+            </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -338,28 +377,43 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
 
           {roster &&
             roster.status === "Draft" &&
-            roster.currentMemberCount < roster.minTeamSize && (
-              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]">
-                <strong>Team Formation Incomplete:</strong> You need{" "}
-                <strong>{roster.minTeamSize - roster.currentMemberCount}</strong> more member(s)
-                to reach the minimum of <strong>{roster.minTeamSize}</strong> before you can submit
-                this team for approval. Invite peers or publish your team to Open Teams.
+            roster.currentMemberCount < roster.minTeamSize &&
+            !roster.isPublished && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
+                Invite peers directly or click <strong>Publish Team</strong> so classmates can send join requests.
               </div>
             )}
 
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 dark:divide-slate-800 dark:border-slate-800">
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-[#F8FAFC]/40 dark:divide-slate-800 dark:border-slate-800">
             {(roster?.members || []).map((m) => (
-              <div key={m.userId} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {m.fullName}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {m.enrollmentCode}
-                  </p>
+              <div
+                key={m.userId}
+                className="flex items-center justify-between gap-3 bg-white px-4 py-3 first:rounded-t-xl last:rounded-b-xl transition-colors hover:bg-slate-50/70"
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      m.isTeamLead
+                        ? "bg-emerald-100 text-[#047857] ring-1 ring-emerald-200"
+                        : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
+                    }`}
+                  >
+                    {getInitials(m.fullName)}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {m.fullName}
+                      </p>
+                      {m.isTeamLead && <Crown className="h-3.5 w-3.5 text-amber-500" />}
+                    </div>
+                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {m.enrollmentCode}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StudioBadge tone={m.isTeamLead ? "indigo" : "neutral"}>
+                  <StudioBadge tone={m.isTeamLead ? "emerald" : "neutral"} className="whitespace-nowrap">
                     {m.isTeamLead ? "Team Lead" : m.moduleResponsibility || "Member"}
                   </StudioBadge>
                   {roster?.isCallerLead && !m.isTeamLead && !roster.isRosterLocked && (
@@ -402,9 +456,13 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 p-3 dark:border-slate-800"
                 >
                   <div>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedApplicant(req)}
+                      className="text-left text-xs font-semibold text-slate-900 underline-offset-2 hover:text-[#047857] hover:underline dark:text-slate-100"
+                    >
                       {req.studentName} ({req.studentUsn})
-                    </p>
+                    </button>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       Role: {req.desiredRole} {req.message ? `• "${req.message}"` : ""}
                     </p>
@@ -478,43 +536,63 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
       {/* Right Column: Official Guide & Preference */}
       <div className="space-y-6">
         <StudioCard className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <GraduationCap className="h-4 w-4 text-emerald-600" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Faculty Guide
+                {guidePref?.isOfficialGuideAssigned ? "Faculty Guide" : "Preferred Guide (Optional)"}
               </h3>
             </div>
-            {guidePref?.guidePreferenceStatus && (
+            {guidePref?.guidePreferenceStatus && guidePref.guidePreferenceStatus !== "None" && (
               <StudioBadge tone={statusToTone(guidePref.guidePreferenceStatus)}>
-                {guidePref.guidePreferenceStatus}
+                {guidePref.guidePreferenceStatus === "Accepted"
+                  ? "Guide Accepted ✓"
+                  : guidePref.guidePreferenceStatus}
               </StudioBadge>
             )}
           </div>
 
           {guidePref?.isOfficialGuideAssigned ? (
-            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                Officially Allocated
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {guidePref.officiallyAllocatedGuideName}
-              </p>
-              {guidePref.officiallyAllocatedGuideEmail && (
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {guidePref.officiallyAllocatedGuideEmail}
-                </p>
-              )}
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#047857] text-xs font-bold text-white shadow-2xs">
+                  {getInitials(guidePref.officiallyAllocatedGuideName)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    Officially Allocated
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {guidePref.officiallyAllocatedGuideName}
+                  </p>
+                  {guidePref.officiallyAllocatedGuideEmail && (
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                      <span className="truncate">{guidePref.officiallyAllocatedGuideEmail}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
               {guidePref.guideAllocationRemarks && (
-                <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                <p className="mt-3 border-t border-emerald-200/60 pt-2.5 text-xs text-slate-600 dark:text-slate-300">
                   {guidePref.guideAllocationRemarks}
                 </p>
               )}
             </div>
           ) : guidePref?.preferredGuideName ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Preferred Guide Requested
+            <div
+              className={
+                guidePref.guidePreferenceStatus === "Accepted"
+                  ? "rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30"
+                  : "rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/50"
+              }
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {guidePref.guidePreferenceStatus === "Accepted"
+                  ? "Pre-Approved by Guide — Ready for HOD/Coordinator Confirmation"
+                  : guidePref.guidePreferenceStatus === "Rejected"
+                    ? "Request Declined by Guide"
+                    : "Waiting for Guide Acceptance"}
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {guidePref.preferredGuideName}
@@ -527,7 +605,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
             </div>
           ) : (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              No guide allocated yet. Submit a preferred faculty mentor if enabled for your team.
+              Optional: You can request a faculty guide early. If they accept, HOD/Coordinator can confirm your team directly without reassigning.
             </p>
           )}
 
@@ -548,22 +626,28 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
           )}
 
           {guidePref?.reassignmentHistory && guidePref.reassignmentHistory.length > 0 && (
-            <div className="space-y-2 border-t border-[#E2E8F0] pt-3">
+            <div className="space-y-3 border-t border-[#E2E8F0] pt-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                 Reassignment History
               </p>
-              {guidePref.reassignmentHistory.map((item) => (
-                <div key={item.id} className="rounded-lg bg-[#F8FAFC] p-2.5 text-[11px]">
-                  <p className="font-medium text-[#0F172A]">
-                    {item.previousGuideName ? `${item.previousGuideName} → ` : ""}
-                    {item.newGuideName}
-                  </p>
-                  <p className="text-[#64748B]">{item.reason}</p>
-                  <p className="text-[10px] text-[#94A3B8]">
-                    Approved by {item.approvedByName} • {formatShortDate(item.approvedAtUtc)}
-                  </p>
-                </div>
-              ))}
+              <div className="relative space-y-3 border-l-2 border-slate-200 pl-4">
+                {guidePref.reassignmentHistory.map((item) => (
+                  <div key={item.id} className="relative text-[11px]">
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-600 ring-1 ring-slate-200"
+                    />
+                    <p className="font-semibold text-[#0F172A]">
+                      {item.previousGuideName ? `${item.previousGuideName} → ` : ""}
+                      {item.newGuideName}
+                    </p>
+                    <p className="mt-0.5 text-[#64748B]">{item.reason}</p>
+                    <p className="mt-0.5 text-[10px] text-[#94A3B8]">
+                      Approved by {item.approvedByName} • {formatShortDate(item.approvedAtUtc)}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </StudioCard>
@@ -737,6 +821,16 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
           </div>
         </form>
       </StudioDrawer>
+
+      <JoinRequestProfileModal
+        request={selectedApplicant}
+        busy={busy}
+        onClose={() => setSelectedApplicant(null)}
+        onRespond={async (id, accept) => {
+          await handleJoinRequest(id, accept);
+          setSelectedApplicant(null);
+        }}
+      />
     </div>
   );
 }

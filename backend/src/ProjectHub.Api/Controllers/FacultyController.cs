@@ -780,4 +780,167 @@ public class FacultyController : ControllerBase
             reviewerNote = artifact.ReviewerNote
         });
     }
+
+    [HttpGet("guide-requests")]
+    public async Task<ActionResult<List<FacultyGuideRequestDto>>> GetGuideRequests()
+    {
+        if (_tenantContext.IsSuperAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "SuperAdmin cannot access departmental guide requests." });
+        }
+
+        var caller = await ResolveCurrentUserAsync();
+        if (caller == null || !_tenantContext.CollegeId.HasValue || !_tenantContext.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var collegeId = _tenantContext.CollegeId.Value;
+        var facultyId = _tenantContext.UserId.Value;
+
+        var requests = await _context.ProjectTeams
+            .AsNoTracking()
+            .Include(t => t.AcademicTrack)
+            .Include(t => t.Members.Where(m => m.IsActive && !m.IsDeleted))
+                .ThenInclude(m => m.User)
+            .Where(t => t.CollegeId == collegeId &&
+                        !t.IsDeleted &&
+                        !t.GuideUserId.HasValue &&
+                        t.PreferredGuideUserId == facultyId &&
+                        (t.GuidePreferenceStatus == GuidePreferenceStatus.Requested ||
+                         t.GuidePreferenceStatus == GuidePreferenceStatus.Accepted))
+            .OrderByDescending(t => t.GuidePreferenceSubmittedAtUtc ?? t.CreatedAtUtc)
+            .ToListAsync();
+
+        var result = requests.Select(t =>
+        {
+            var lead = t.Members.FirstOrDefault(m => m.IsTeamLead) ?? t.Members.FirstOrDefault();
+            return new FacultyGuideRequestDto(
+                t.Id,
+                t.TeamCode,
+                t.Title,
+                t.DomainTag,
+                t.Status.ToString(),
+                t.GuidePreferenceStatus.ToString(),
+                t.GuidePreferenceRemarks,
+                t.GuidePreferenceSubmittedAtUtc,
+                t.Members.Count,
+                t.AcademicTrack?.MaxTeamSize ?? 4,
+                lead?.User?.FullName ?? "Student Lead",
+                t.AcademicTrack?.Name
+            );
+        }).ToList();
+
+        return Ok(result);
+    }
+
+    [HttpPost("guide-requests/{teamId:guid}/respond")]
+    public async Task<IActionResult> RespondToGuideRequest(Guid teamId, [FromBody] RespondGuideRequestBody request)
+    {
+        if (_tenantContext.IsSuperAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "SuperAdmin cannot respond to academic guide requests." });
+        }
+
+        var caller = await ResolveCurrentUserAsync();
+        if (caller == null || !_tenantContext.CollegeId.HasValue || !_tenantContext.UserId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var collegeId = _tenantContext.CollegeId.Value;
+        var facultyId = _tenantContext.UserId.Value;
+
+        var team = await _context.ProjectTeams
+            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted);
+        if (team == null)
+        {
+            return NotFound(new { message = "Team not found." });
+        }
+
+        if (team.PreferredGuideUserId != facultyId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You are not the requested guide for this team." });
+        }
+
+        if (team.GuideUserId.HasValue)
+        {
+            return BadRequest(new { message = "A faculty guide has already been officially assigned to this team." });
+        }
+
+        if (team.GuidePreferenceStatus != GuidePreferenceStatus.Requested)
+        {
+            return BadRequest(new { message = $"Guide request is not in Requested state (current: {team.GuidePreferenceStatus})." });
+        }
+
+        if (request.Accept)
+        {
+            var activeMentoredCount = await _context.ProjectTeams
+                .CountAsync(t => t.CollegeId == collegeId &&
+                                 !t.IsDeleted &&
+                                 t.GuideUserId == facultyId &&
+                                 t.Status != ProjectStatus.Archived &&
+                                 t.Status != ProjectStatus.Completed);
+
+            if (caller.MaxMentorTeams > 0 && activeMentoredCount >= caller.MaxMentorTeams)
+            {
+                return BadRequest(new { message = $"You have reached your mentor capacity ({caller.MaxMentorTeams} active teams)." });
+            }
+
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Accepted;
+        }
+        else
+        {
+            team.GuidePreferenceStatus = GuidePreferenceStatus.Rejected;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Remarks))
+        {
+            team.GuidePreferenceRemarks = request.Remarks.Trim();
+        }
+
+        await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
+        {
+            ActorUserId = facultyId,
+            ActorEmail = caller.Email,
+            Action = request.Accept ? "FACULTY_GUIDE_REQUEST_ACCEPTED" : "FACULTY_GUIDE_REQUEST_REJECTED",
+            TargetTenantId = collegeId,
+            TargetEntity = "ProjectTeam",
+            MetadataJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                teamId = team.Id,
+                teamCode = team.TeamCode,
+                guidePreferenceStatus = team.GuidePreferenceStatus.ToString(),
+                remarks = team.GuidePreferenceRemarks
+            }),
+            OccurredAtUtc = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            teamId = team.Id,
+            guidePreferenceStatus = team.GuidePreferenceStatus.ToString(),
+            remarks = team.GuidePreferenceRemarks
+        });
+    }
 }
+
+public record FacultyGuideRequestDto(
+    Guid TeamId,
+    string TeamCode,
+    string Title,
+    string DomainTag,
+    string TeamStatus,
+    string GuidePreferenceStatus,
+    string? Remarks,
+    DateTime? SubmittedAtUtc,
+    int MemberCount,
+    int MaxTeamSize,
+    string LeadName,
+    string? TrackName
+);
+
+public record RespondGuideRequestBody(bool Accept, string? Remarks);

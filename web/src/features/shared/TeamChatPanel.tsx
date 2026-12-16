@@ -1,0 +1,644 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CheckCheck,
+  Download,
+  FileText,
+  GraduationCap,
+  Lock,
+  MessageSquare,
+  Paperclip,
+  Pin,
+  PinOff,
+  Plus,
+  Send,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { apiClient } from "@/lib/api/apiClient";
+import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
+import { showToast } from "@/lib/toast";
+
+export interface TeamChatMessage {
+  id: string;
+  teamId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRoleLabel: string;
+  isMine: boolean;
+  message: string;
+  sentAtUtc: string;
+  isPinned?: boolean;
+  pinnedAtUtc?: string | null;
+  hasAttachment?: boolean;
+  attachmentFileName?: string | null;
+  attachmentContentType?: string | null;
+  attachmentSizeBytes?: number | null;
+}
+
+const QUICK_EMOJIS = [
+  "👍", "👏", "🔥", "✅", "🚀",
+  "💡", "🎯", "📄", "💻", "🔧",
+  "⚠️", "❓", "🙏", "😊", "🎉",
+  "✨", "👀", "📌", "⏰", "💯",
+];
+
+const QUICK_STARTERS = [
+  "Hi! We've started working on our deliverables 🚀",
+  "Could you please review our latest update? 📄",
+  "Everything is on track for this week ✅",
+];
+
+const PLUS_ACTIONS = [
+  { label: "Request Guide Review", text: "Hi Sir/Ma'am, could you please review our latest upload? 📄" },
+  { label: "Share Weekly Update", text: "Weekly update: Completed current sprint tasks and pushed changes ✅" },
+  { label: "Flag a Blocker", text: "Need quick guidance on a blocker we hit today ⚠️" },
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatDayLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const isSameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (isSameDay) return "Today";
+  return d.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export function TeamChatPanel({
+  teamId,
+  teamCode,
+  guideName,
+}: {
+  teamId: string;
+  teamCode?: string;
+  guideName?: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
+
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const emojiBoxRef = useRef<HTMLDivElement | null>(null);
+  const plusBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const chatQuery = useQuery({
+    queryKey: ["team-chat", teamId],
+    queryFn: () => apiClient.get<TeamChatMessage[]>(`/api/teams/${teamId}/chat`),
+    enabled: Boolean(teamId && guideName),
+    refetchInterval: 8000,
+  });
+
+  useTeamFormationRealtime(
+    (evt) => {
+      if (evt.eventType === "TeamChatMessage" && evt.teamId === teamId) {
+        queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+      }
+    },
+    undefined,
+    Boolean(teamId && guideName)
+  );
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatQuery.data?.length]);
+
+  useEffect(() => {
+    if (!emojiOpen && !plusOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (emojiBoxRef.current && !emojiBoxRef.current.contains(e.target as Node)) {
+        setEmojiOpen(false);
+      }
+      if (plusBoxRef.current && !plusBoxRef.current.contains(e.target as Node)) {
+        setPlusOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setEmojiOpen(false);
+        setPlusOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [emojiOpen, plusOpen]);
+
+  const messages = chatQuery.data || [];
+  const pinnedMessages = useMemo(() => messages.filter((m) => m.isPinned), [messages]);
+
+  const groupedMessages = useMemo(() => {
+    const groups: { day: string; items: TeamChatMessage[] }[] = [];
+    for (const msg of messages) {
+      const day = formatDayLabel(msg.sentAtUtc);
+      const last = groups[groups.length - 1];
+      if (!last || last.day !== day) {
+        groups.push({ day, items: [msg] });
+      } else {
+        last.items.push(msg);
+      }
+    }
+    return groups;
+  }, [messages]);
+
+  const sendText = async (textToSend: string) => {
+    const text = textToSend.trim();
+    if ((!text && !selectedFile) || sending) return;
+
+    setSending(true);
+    try {
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append("file", selectedFile);
+        if (text) fd.append("message", text);
+        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat/upload`, fd);
+        setSelectedFile(null);
+      } else {
+        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat`, { message: text });
+      }
+      setDraft("");
+      setEmojiOpen(false);
+      setPlusOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+      inputRef.current?.focus();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not send message.", "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendText(draft);
+  };
+
+  const handleTogglePin = async (messageId: string) => {
+    try {
+      await apiClient.post(`/api/teams/${teamId}/chat/${messageId}/pin`, {});
+      await queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not pin message.", "error");
+    }
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    try {
+      await apiClient.delete(`/api/teams/${teamId}/chat/${messageId}`);
+      await queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete message.", "error");
+    }
+  };
+
+  const handleDownloadAttachment = async (msg: TeamChatMessage) => {
+    try {
+      const blob = await apiClient.getBlob(`/api/teams/${teamId}/chat/${msg.id}/attachment`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = msg.attachmentFileName || "attachment";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Download failed.", "error");
+    }
+  };
+
+  const handleInsertEmoji = (emoji: string) => {
+    setDraft((prev) => `${prev}${emoji}`);
+    inputRef.current?.focus();
+  };
+
+  if (!guideName) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-[#F1F5F9]/80 p-10 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-500 shadow-sm">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h3 className="mt-3 text-sm font-semibold text-[#0F172A]">
+          Private Team Chat Locked
+        </h3>
+        <p className="mt-1 text-xs text-[#64748B]">
+          Private chat unlocks once a Faculty Guide is assigned to this team.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
+      {/* Clean Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+            <MessageSquare className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-[#0F172A]">
+              Team &amp; Guide Chat
+            </h3>
+            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#64748B]">
+              <GraduationCap className="h-3.5 w-3.5 text-[#047857]" />
+              <span>
+                Guide: <strong className="text-[#0F172A]">{guideName}</strong>
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+          <Lock className="h-3 w-3 text-[#047857]" />
+          <span>Private</span>
+        </div>
+      </div>
+
+      {/* Pinned Messages Banner */}
+      {pinnedMessages.length > 0 && (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-200/80 bg-amber-50/80 px-5 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-amber-900">
+            <Pin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span className="shrink-0 font-semibold">Pinned:</span>
+            <span className="truncate text-amber-800">
+              {pinnedMessages[pinnedMessages.length - 1].message ||
+                pinnedMessages[pinnedMessages.length - 1].attachmentFileName}
+            </span>
+            {pinnedMessages.length > 1 && (
+              <span className="shrink-0 rounded-full bg-amber-200/70 px-1.5 py-0.2 text-[10px] font-semibold text-amber-900">
+                +{pinnedMessages.length - 1}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleTogglePin(pinnedMessages[pinnedMessages.length - 1].id)}
+            className="shrink-0 text-[11px] font-semibold text-amber-800 hover:underline"
+          >
+            Unpin
+          </button>
+        </div>
+      )}
+
+      {/* Messages Canvas */}
+      <div className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-[#F1F5F9] to-[#E2E8F0]/45 px-5 py-4">
+        {chatQuery.isLoading ? (
+          <div className="flex h-full items-center justify-center">
+            <p className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-slate-500 shadow-2xs">
+              Loading conversation...
+            </p>
+          </div>
+        ) : chatQuery.isError ? (
+          <div className="flex h-full items-center justify-center">
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+              Could not load team chat right now.
+            </p>
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[#047857] shadow-sm">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <p className="mt-3 text-sm font-semibold text-[#0F172A]">
+              Start your team&apos;s private conversation
+            </p>
+            <p className="mt-1 max-w-sm text-xs text-[#64748B]">
+              Discuss progress, share documents, or ask {guideName} for feedback — only your team and guide can see this.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {QUICK_STARTERS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => void sendText(starter)}
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-[#047857]"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          groupedMessages.map((group) => (
+            <div key={group.day} className="space-y-2.5">
+              <div className="sticky top-0 z-10 flex justify-center py-1">
+                <span className="rounded-full border border-slate-200/90 bg-white/95 px-3 py-0.5 text-[10px] font-semibold text-slate-500 shadow-2xs backdrop-blur-xs">
+                  {group.day}
+                </span>
+              </div>
+
+              {group.items.map((msg, index) => {
+                const prev = index > 0 ? group.items[index - 1] : null;
+                const isSameSenderAsPrev = Boolean(prev && prev.senderUserId === msg.senderUserId);
+                const isGuide = msg.senderRoleLabel === "Faculty Guide";
+                const timeStr = new Date(msg.sentAtUtc).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                });
+
+                const actionButtons = (
+                  <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      title={msg.isPinned ? "Unpin message" : "Pin message"}
+                      onClick={() => void handleTogglePin(msg.id)}
+                      className="rounded-lg bg-white/90 p-1 text-slate-500 shadow-2xs ring-1 ring-slate-200/80 hover:text-amber-600"
+                    >
+                      {msg.isPinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                    </button>
+                    {msg.isMine && (
+                      <button
+                        type="button"
+                        title="Delete message"
+                        onClick={() => void handleDeleteMessage(msg.id)}
+                        className="rounded-lg bg-white/90 p-1 text-slate-500 shadow-2xs ring-1 ring-slate-200/80 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+
+                const attachmentBlock = msg.hasAttachment && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadAttachment(msg)}
+                    className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] transition ${
+                      msg.isMine
+                        ? "bg-white/15 text-white hover:bg-white/25"
+                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate font-medium">
+                        {msg.attachmentFileName || "Attachment"}
+                      </span>
+                    </span>
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                );
+
+                if (msg.isMine) {
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`group flex items-center justify-end gap-2 ${isSameSenderAsPrev ? "mt-0.5" : "mt-2"}`}
+                    >
+                      {actionButtons}
+                      <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-[#047857] to-[#065F46] px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm">
+                        {msg.isPinned && (
+                          <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-amber-200">
+                            <Pin className="h-2.5 w-2.5" /> Pinned
+                          </div>
+                        )}
+                        {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                        {attachmentBlock}
+                        <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-emerald-100/85">
+                          <span>{timeStr}</span>
+                          <CheckCheck className="h-3 w-3 text-emerald-200" />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`group flex items-start gap-2.5 ${isSameSenderAsPrev ? "mt-0.5" : "mt-2"}`}
+                  >
+                    {isSameSenderAsPrev ? (
+                      <div className="w-7 shrink-0" />
+                    ) : (
+                      <div
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold shadow-2xs ${
+                          isGuide
+                            ? "bg-emerald-100 text-[#047857] ring-1 ring-emerald-300"
+                            : "bg-white text-slate-700 ring-1 ring-slate-200"
+                        }`}
+                      >
+                        {getInitials(msg.senderName)}
+                      </div>
+                    )}
+                    <div className="max-w-[75%]">
+                      {!isSameSenderAsPrev && (
+                        <div className="mb-1 flex items-center gap-1.5 text-[11px]">
+                          <span className="font-semibold text-[#0F172A]">{msg.senderName}</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.2 text-[10px] font-semibold ${
+                              isGuide
+                                ? "bg-emerald-100 text-[#047857]"
+                                : "bg-slate-200/80 text-slate-700"
+                            }`}
+                          >
+                            {msg.senderRoleLabel}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`rounded-2xl rounded-tl-sm px-4 py-2.5 text-xs leading-relaxed shadow-sm ${
+                            isGuide
+                              ? "border border-emerald-200 bg-emerald-50/95 text-[#0F172A]"
+                              : "border border-slate-200/90 bg-white text-[#0F172A]"
+                          }`}
+                        >
+                          {msg.isPinned && (
+                            <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-amber-600">
+                              <Pin className="h-2.5 w-2.5" /> Pinned
+                            </div>
+                          )}
+                          {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                          {attachmentBlock}
+                          <div className="mt-1 text-right text-[10px] text-slate-400">
+                            {timeStr}
+                          </div>
+                        </div>
+                        {actionButtons}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Selected Attachment Preview */}
+      {selectedFile && (
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-emerald-50/60 px-4 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-[#047857]">
+            <Paperclip className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate font-medium">{selectedFile.name}</span>
+            <span className="shrink-0 text-[11px] text-slate-500">
+              ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedFile(null)}
+            className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-slate-800"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Composer Bar matching mockup (+, Attach, Emoji, Pill Input, Send) */}
+      <form
+        onSubmit={handleSend}
+        className="relative flex items-center gap-2 border-t border-slate-200 bg-white px-4 py-3"
+      >
+        {/* + Quick Actions */}
+        <div ref={plusBoxRef} className="relative">
+          <button
+            type="button"
+            aria-label="Quick actions"
+            onClick={() => {
+              setPlusOpen((v) => !v);
+              setEmojiOpen(false);
+            }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-[#047857] transition hover:bg-emerald-100"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          {plusOpen && (
+            <div className="absolute bottom-12 left-0 z-30 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+              <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Quick Templates
+              </p>
+              {PLUS_ACTIONS.map((act) => (
+                <button
+                  key={act.label}
+                  type="button"
+                  onClick={() => {
+                    setDraft(act.text);
+                    setPlusOpen(false);
+                    inputRef.current?.focus();
+                  }}
+                  className="block w-full rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-emerald-50 hover:text-[#047857]"
+                >
+                  {act.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setPlusOpen(false);
+                  fileInputRef.current?.click();
+                }}
+                className="block w-full rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-emerald-50 hover:text-[#047857]"
+              >
+                Attach File / Image
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Attach File */}
+        <button
+          type="button"
+          aria-label="Attach file"
+          onClick={() => fileInputRef.current?.click()}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+        >
+          <Paperclip className="h-4 w-4" />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="sr-only"
+          accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.zip"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) setSelectedFile(f);
+            e.target.value = "";
+          }}
+        />
+
+        {/* Emoji Picker */}
+        <div ref={emojiBoxRef} className="relative">
+          <button
+            type="button"
+            aria-label="Insert emoji"
+            onClick={() => {
+              setEmojiOpen((v) => !v);
+              setPlusOpen(false);
+            }}
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+              emojiOpen
+                ? "bg-emerald-50 text-[#047857]"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            <Smile className="h-4 w-4" />
+          </button>
+
+          {emojiOpen && (
+            <div className="absolute bottom-12 left-0 z-30 w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
+              <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Quick Emojis
+              </p>
+              <div className="grid grid-cols-5 gap-1">
+                {QUICK_EMOJIS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => handleInsertEmoji(em)}
+                    className="flex h-9 w-full items-center justify-center rounded-lg text-base transition hover:bg-emerald-50"
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Pill Input */}
+        <input
+          ref={inputRef}
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={2000}
+          placeholder="Write a message to your team & guide..."
+          className="flex-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-xs text-[#0F172A] outline-none transition placeholder:text-slate-400 focus:border-[#047857] focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+        />
+
+        {/* Pill Send Button */}
+        <button
+          type="submit"
+          disabled={sending || (!draft.trim() && !selectedFile)}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#047857] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Send className="h-3.5 w-3.5" />
+          <span>Send</span>
+        </button>
+      </form>
+    </div>
+  );
+}

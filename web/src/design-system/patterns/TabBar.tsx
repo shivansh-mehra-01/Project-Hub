@@ -56,7 +56,7 @@ export function TabBar<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "flex items-center gap-1 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar",
+        "flex items-center gap-1 border-b border-[#E2E8F0] overflow-x-auto overflow-y-hidden no-scrollbar",
         className
       )}
     >
@@ -75,8 +75,8 @@ export function TabBar<T extends string = string>({
             className={cn(
               "inline-flex items-center gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40 rounded-t-md disabled:opacity-40 disabled:cursor-not-allowed",
               isActive
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-[#475569] hover:text-[#0F172A] hover:border-[#CBD5E1]"
+                ? "border-emerald-600 bg-emerald-50/70 text-emerald-700 font-semibold"
+                : "border-transparent text-[#475569] hover:bg-slate-50 hover:text-[#0F172A] hover:border-[#CBD5E1]"
             )}
           >
             {tab.icon}
