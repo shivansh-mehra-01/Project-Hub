@@ -172,9 +172,14 @@ public class SessionSecurityService : ISessionSecurityService
 
     private async Task<bool> CheckRedisRevokedAsync(string sid)
     {
+        if (_redis is not { IsConnected: true })
+        {
+            return false;
+        }
+
         try
         {
-            var db = _redis!.GetDatabase();
+            var db = _redis.GetDatabase();
             var revoked = await db.StringGetAsync($"revoked_sid:{sid}");
             return !revoked.IsNullOrEmpty;
         }

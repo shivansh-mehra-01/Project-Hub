@@ -26,7 +26,13 @@ public static class DependencyInjection
         if (!string.IsNullOrWhiteSpace(redisConn))
         {
             services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
-                StackExchange.Redis.ConnectionMultiplexer.Connect(redisConn));
+            {
+                var options = StackExchange.Redis.ConfigurationOptions.Parse(redisConn);
+                options.AbortOnConnectFail = false;
+                options.ConnectTimeout = 1000;
+                options.SyncTimeout = 1000;
+                return StackExchange.Redis.ConnectionMultiplexer.Connect(options);
+            });
         }
 
         var emailProvider = configuration["Email:Provider"];

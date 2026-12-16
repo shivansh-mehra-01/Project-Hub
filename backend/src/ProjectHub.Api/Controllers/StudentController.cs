@@ -2940,11 +2940,8 @@ public class StudentController : ControllerBase
         var (bio, socialLinks, avatarUrl) = ParseConsoleProfileData(user.ConsolePreferencesJson, user.GitHubHandle);
 
         int completion = 0;
-        if (!string.IsNullOrWhiteSpace(user.FullName) &&
-            !string.IsNullOrWhiteSpace(user.EnrollmentOrEmployeeCode) &&
-            enrollment != null &&
-            enrollment.AcademicStatus == AcademicStatus.Active) completion += 20;
-        if (!string.IsNullOrWhiteSpace(avatarUrl)) completion += 20;
+        if (!string.IsNullOrWhiteSpace(user.FullName) && !string.IsNullOrWhiteSpace(user.EnrollmentOrEmployeeCode)) completion += 20;
+        if (enrollment != null && enrollment.AcademicStatus == AcademicStatus.Active) completion += 20;
         if (skillsList.Count > 0) completion += 20;
         if (!string.IsNullOrWhiteSpace(bio)) completion += 20;
         if (!string.IsNullOrWhiteSpace(user.PhoneNumber) ||

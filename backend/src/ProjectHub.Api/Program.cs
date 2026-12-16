@@ -431,7 +431,7 @@ app.Use(async (context, next) =>
     if (context.Request.Path.StartsWithSegments("/api"))
     {
         var db = context.RequestServices.GetService<ProjectHub.Infrastructure.Persistence.ProjectHubDbContext>();
-        if (db != null && db.Database.IsRelational())
+        if (db != null && db.Database.IsNpgsql())
         {
             await db.Database.OpenConnectionAsync(context.RequestAborted);
             try
@@ -586,7 +586,7 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<ProjectHubDbContext>();
     try
     {
-        if (db.Database.IsRelational())
+        if (db.Database.IsNpgsql())
         {
             await db.Database.MigrateAsync();
         }
