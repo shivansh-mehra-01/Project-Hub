@@ -11,7 +11,6 @@ import {
 } from "@/lib/api/types";
 import { getUserProfile, authApi } from "@/lib/api";
 import { showToast } from "@/lib/toast";
-import { FacultyStatCard } from "../components/FacultyStatCard";
 import { ActionQueueTable } from "../components/ActionQueueTable";
 import { WeeklyLogInspectionDrawer } from "../components/WeeklyLogInspectionDrawer";
 import { ProposalReviewDrawer } from "../components/ProposalReviewDrawer";
@@ -268,9 +267,7 @@ export const FacultyDashboardView: React.FC = () => {
 
       {/* Middle 2-Column Section: Priority Action Queue + Mentorship Activity */}
       {(() => {
-        const proposalItems = (actionQueue?.items ?? []).filter(
-          (item) => item.type === "ProposalEndorsement"
-        );
+        const queueItems = actionQueue?.items ?? [];
         return (
           <div className="grid items-stretch gap-6 lg:grid-cols-12">
             {/* Left 7 Cols: Priority Action Queue */}
@@ -281,18 +278,18 @@ export const FacultyDashboardView: React.FC = () => {
                   <div>
                     <h2 className="text-sm font-bold text-[#0F172A]">Priority Action Queue</h2>
                     <p className="text-xs text-[#64748B]">
-                      Review and take action on items that need your attention.
+                      Review and take action on proposals and weekly logs that need your attention.
                     </p>
                   </div>
                 </div>
-                {proposalItems.length > 0 && (
+                {queueItems.length > 0 && (
                   <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
-                    {proposalItems.length} Pending
+                    {queueItems.length} Pending
                   </span>
                 )}
               </div>
 
-              {proposalItems.length === 0 && !isLoading ? (
+              {queueItems.length === 0 && !isLoading ? (
                 <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden px-6 py-10 text-center">
                   <div
                     aria-hidden
@@ -311,7 +308,7 @@ export const FacultyDashboardView: React.FC = () => {
               ) : (
                 <div className="flex-1">
                   <ActionQueueTable
-                    items={proposalItems}
+                    items={queueItems}
                     isLoading={isLoading}
                     onInspectLog={(item) => setInspectingLog(item)}
                     onInspectProposal={(item) => setInspectingProposal(item)}

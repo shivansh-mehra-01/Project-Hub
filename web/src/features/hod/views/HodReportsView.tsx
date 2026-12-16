@@ -150,7 +150,17 @@ export const HodReportsView: React.FC = () => {
               </Button>
             )}
             {results && !results.resultsPublished && (
-              <Button variant="primary" size="sm" onClick={() => setConfirmPublishOpen(true)}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={(results.pendingTeamsCount ?? 0) > 0 || results.rows.length === 0}
+                title={
+                  (results.pendingTeamsCount ?? 0) > 0
+                    ? `${results.pendingTeamsCount} team(s) still have pending/unlocked evaluations`
+                    : undefined
+                }
+                onClick={() => setConfirmPublishOpen(true)}
+              >
                 <Send className="w-3.5 h-3.5 mr-1.5" />
                 Publish Results
               </Button>
@@ -166,6 +176,13 @@ export const HodReportsView: React.FC = () => {
       />
 
       <PageErrorState error={error} onRetry={() => void loadResults(selectedTrackId)} />
+
+      {results && !results.resultsPublished && (results.pendingTeamsCount ?? 0) > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          <strong>Publish locked:</strong> {results.pendingTeamsCount} active team(s) still have
+          pending or unlocked phase marks. Lock all team evaluations before publishing results.
+        </div>
+      )}
 
       {/* Controls */}
       <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -236,13 +253,21 @@ export const HodReportsView: React.FC = () => {
                       </td>
                     ))}
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      {r.totalScore} / {r.maxTotalScore}
+                      {r.isEvaluationComplete === false && r.totalScore === 0
+                        ? "—"
+                        : `${r.totalScore} / ${r.maxTotalScore}`}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-bold">{r.grade}</td>
+                    <td className="py-2.5 px-3 text-center font-bold">
+                      {r.isEvaluationComplete === false ? "—" : r.grade}
+                    </td>
                     <td className="py-2.5 px-4 text-center">
-                      <Badge variant={r.isPassed ? "success" : "danger"} size="sm">
-                        {r.isPassed ? "PASS" : "FAIL"}
-                      </Badge>
+                      {r.isEvaluationComplete === false ? (
+                        <Badge variant="neutral" size="sm">Pending</Badge>
+                      ) : (
+                        <Badge variant={r.isPassed ? "success" : "danger"} size="sm">
+                          {r.isPassed ? "PASS" : "FAIL"}
+                        </Badge>
+                      )}
                     </td>
                   </tr>
                 ))}

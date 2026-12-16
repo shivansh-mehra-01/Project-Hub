@@ -219,9 +219,28 @@ export function StudioSkeleton({ className = "h-24 w-full" }: { className?: stri
   return <div className={`animate-pulse rounded-xl bg-[#E2E8F0]/70 ${className}`} />;
 }
 
+export function formatStatusLabel(status?: string | null): string {
+  switch (status) {
+    case "ActiveBuild":
+      return "In Progress";
+    case "PendingGuide":
+      return "With Guide";
+    case "PendingCoordinator":
+      return "With Coordinator";
+    case "PendingHOD":
+      return "With HOD";
+    case "ReadyForViva":
+      return "Ready for Viva";
+    case "RevisionRequested":
+      return "Changes Needed";
+    default:
+      return status || "Unknown";
+  }
+}
+
 export function formatShortDate(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1900) return "—";
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }

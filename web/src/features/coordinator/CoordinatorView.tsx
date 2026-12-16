@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -48,15 +49,18 @@ interface DepartmentFacultyItem {
 
 export const CoordinatorView: React.FC = () => {
   useDashboardHeader({ title: "Coordinator" });
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [profile, setProfile] = useState<UserProfileDto | null>(() => getUserProfile());
-  const [activeSubTab, setActiveSubTab] = useState<"teams" | "ideas" | "progress" | "panels" | "reports">(() => {
-    if (typeof window !== "undefined") {
-      const tab = new URLSearchParams(window.location.search).get("tab");
-      if (tab === "ideas" || tab === "progress" || tab === "panels" || tab === "reports") return tab;
-    }
-    return "teams";
-  });
+  const paramTab = searchParams?.get("tab");
+  const activeSubTab: "teams" | "ideas" | "progress" | "panels" | "reports" =
+    paramTab === "ideas" || paramTab === "progress" || paramTab === "panels" || paramTab === "reports"
+      ? paramTab
+      : "teams";
+  const setActiveSubTab = (tab: "teams" | "ideas" | "progress" | "panels" | "reports") => {
+    router.replace(`/coordinator?tab=${tab}`, { scroll: false });
+  };
 
   const [progressTrackId, setProgressTrackId] = useState("");
   const [batchProgress, setBatchProgress] = useState<BatchTeamProgressDto[]>([]);
@@ -528,6 +532,7 @@ export const CoordinatorView: React.FC = () => {
     { id: "ideas", label: `Project Ideas (${pendingIdeasCount > 0 ? `${pendingIdeasCount} pending` : projectIdeas.length})` },
     { id: "progress", label: "Batch Progress & Plan" },
     { id: "panels", label: `Viva Panels (${panels.length})` },
+    { id: "reports", label: "Exports & Marksheets" },
   ];
 
   const availableTracks = useMemo(() => {
@@ -564,23 +569,6 @@ export const CoordinatorView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex border-b border-slate-200 gap-4 text-xs font-semibold overflow-x-auto select-none">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveSubTab(tab.id)}
-            className={`pb-2.5 transition-colors cursor-pointer whitespace-nowrap ${
-              activeSubTab === tab.id
-                ? "border-b-2 border-brand-primary text-brand-primary"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* Tab 1: Teams & Approvals */}
       {activeSubTab === "teams" && (
         <div className="space-y-4">
@@ -1038,24 +1026,22 @@ export const CoordinatorView: React.FC = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Track Evaluation Plan</h2>
+                  <h2 className="text-base font-bold text-slate-900">Evaluation Plan</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Configure evaluation phases, criteria, marks, and evaluator roles for the selected track.
+                    Configure assessment phases, criteria and evaluator roles.
                   </p>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setIsPlanModalOpen(false)}>
                   ← Back to Batch Progress
                 </Button>
               </div>
-              <Card className="p-5 border-slate-200 bg-white">
-                <EvaluationPlanEditor
-                  trackId={effectiveProgressTrackId}
-                  onSaved={() => {
-                    setIsPlanModalOpen(false);
-                    loadAll();
-                  }}
-                />
-              </Card>
+              <EvaluationPlanEditor
+                trackId={effectiveProgressTrackId}
+                onSaved={() => {
+                  setIsPlanModalOpen(false);
+                  loadAll();
+                }}
+              />
             </div>
           ) : (
             <>

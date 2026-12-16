@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useContext } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Bell,
   Calendar,
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CollabexLogo } from "@/components/brand/CollabexLogo";
-import { getAuthToken, hodApi } from "@/lib/api";
+import { getAuthToken, hodApi, facultyApi } from "@/lib/api";
 import { formatRoleLabel } from "../components/CommandPalette";
 import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import { RoleType } from "@/mocks/store-types";
@@ -108,15 +108,17 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <AppShellContext.Provider value={true}>
       <DashboardHeaderContext.Provider value={{ header: headerConfig, setHeader: setHeaderConfig }}>
-        <AppShellInner
-          pageTitle={headerConfig?.title ?? pageTitle}
-          breadcrumb={headerConfig?.breadcrumb ?? breadcrumb}
-          headerCenterSlot={headerConfig?.centerSlot || headerCenterSlot}
-          sidebarSlot={headerConfig?.sidebarSlot || sidebarSlot}
-          activeTab={activeTab}
-        >
-          {children}
-        </AppShellInner>
+        <React.Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+          <AppShellInner
+            pageTitle={headerConfig?.title ?? pageTitle}
+            breadcrumb={headerConfig?.breadcrumb ?? breadcrumb}
+            headerCenterSlot={headerConfig?.centerSlot || headerCenterSlot}
+            sidebarSlot={headerConfig?.sidebarSlot || sidebarSlot}
+            activeTab={activeTab}
+          >
+            {children}
+          </AppShellInner>
+        </React.Suspense>
       </DashboardHeaderContext.Provider>
     </AppShellContext.Provider>
   );
@@ -132,6 +134,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
 }) => {
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentPersona, isAuthenticated, isLoaded, college, cycle, academicSessions, tenants, pilotRequests, teams, logout } =
     useProjectHubStore();
 
@@ -148,9 +151,12 @@ const AppShellInner: React.FC<AppShellProps> = ({
   })();
 
   const isHodUser = currentPersona.role === "HOD";
+  const isCoordinatorUser =
+    currentPersona.role === "Faculty" && Boolean(currentPersona.isProjectCoordinator);
   const displayPersonaName = currentPersona?.name || "User";
 
   const [realHodPendingCount, setRealHodPendingCount] = useState<number | null>(null);
+  const [realFacultyPendingCount, setRealFacultyPendingCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (effectiveRole === "HOD" && getAuthToken()) {
@@ -166,6 +172,15 @@ const AppShellInner: React.FC<AppShellProps> = ({
           }
         })
         .catch(() => { });
+    } else if (effectiveRole === "Faculty" && getAuthToken()) {
+      facultyApi
+        .getActionQueue()
+        .then((queue) => {
+          if (queue) {
+            setRealFacultyPendingCount(queue.items?.length ?? 0);
+          }
+        })
+        .catch(() => { });
     }
   }, [effectiveRole, pathname]);
 
@@ -174,6 +189,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
   const [showNotifications, setShowNotifications] = useState(false);
   const [showCampusMenu, setShowCampusMenu] = useState(false);
   const [showHodWorkspaceMenu, setShowHodWorkspaceMenu] = useState(false);
+  const [showCoordinatorWorkspaceMenu, setShowCoordinatorWorkspaceMenu] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState("Gandhi Nagar (Main)");
@@ -183,6 +199,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowHodWorkspaceMenu(false);
+        setShowCoordinatorWorkspaceMenu(false);
         if (isMobileDrawerOpen) setIsMobileDrawerOpen(false);
       }
     };
@@ -217,21 +234,21 @@ const AppShellInner: React.FC<AppShellProps> = ({
           title: "Weekly Logbook Accepted",
           time: "10 mins ago",
           desc: "Guide Prof. S. K. Verma approved Week 5 Logbook with remarks for Team 2026-CS-MIN-01.",
-          path: "/student?subtab=logs",
+          path: "/student?tab=logs",
         },
         {
           id: "n-s2",
           title: "Sprint Task Due",
           time: "2 hours ago",
           desc: "Task 'ESP32 firmware OTA integration' is due tomorrow for Team 2026-CS-MIN-01.",
-          path: "/student?subtab=tasks",
+          path: "/student?tab=tasks",
         },
         {
           id: "n-s3",
           title: "Mid-Term Defense Scheduled",
           time: "Yesterday",
           desc: "Team 2026-CS-MIN-01 evaluation panel confirmed for May 04 at 10:30 AM (Room Lab-3).",
-          path: "/student?subtab=evaluations",
+          path: "/student?tab=submission",
         },
       ];
     }
@@ -260,7 +277,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
           title: "Proposal Ready for Sign-Off",
           time: "1 hour ago",
           desc: "Team 2026-CS-MIN-03 guide allotment approved by Coordinator.",
-          path: "/hod/approvals?subtab=allotments",
+          path: "/hod/approvals?queue=proposals",
         },
         {
           id: "n-h2",
@@ -322,11 +339,12 @@ const AppShellInner: React.FC<AppShellProps> = ({
 
   // Live badge counts dictionary passed to centralized navigation engine
   const pendingFacultyCount =
+    realFacultyPendingCount ??
     teams.reduce((acc, t) => {
       const unreviewedLogs = t.weeklyLogs.filter((l) => l.guideStatus === "Pending").length;
       const isProposalPending = t.state === "PendingGuide" ? 1 : 0;
       return acc + unreviewedLogs + isProposalPending;
-    }, 0) || 2;
+    }, 0);
 
   const liveBadgeCounts: Record<string, number> = {
     tenants: tenants.length,
@@ -338,12 +356,15 @@ const AppShellInner: React.FC<AppShellProps> = ({
   // Centralized Navigation Engine: pure selectors determine strictly authorized items
   const hodWorkspaceMode: "hod" | "faculty" =
     isHodUser && pathname?.startsWith("/faculty") ? "faculty" : "hod";
+  const coordinatorWorkspaceMode: "coordinator" | "faculty" =
+    isCoordinatorUser && pathname?.startsWith("/coordinator") ? "coordinator" : "faculty";
 
   const navItems = getSidebarNav(
     isHodUser ? "HOD" : effectiveRole,
     liveBadgeCounts,
     currentPersona.isProjectCoordinator,
-    hodWorkspaceMode
+    hodWorkspaceMode,
+    coordinatorWorkspaceMode
   );
 
   const breadcrumbsInfo = getBreadcrumbs(pathname, effectiveRole);
@@ -378,6 +399,12 @@ const AppShellInner: React.FC<AppShellProps> = ({
 
   const isNavItemActive = (item: SidebarNavItem): boolean => {
     const isProfileItem = item.label === "Profile" || item.label === "My Profile";
+    if (item.href.includes("?tab=")) {
+      const [basePath, qs] = item.href.split("?");
+      const targetTab = new URLSearchParams(qs).get("tab");
+      const currentTab = searchParams?.get("tab") || "teams";
+      return pathname === basePath && currentTab === targetTab;
+    }
     if (currentActiveTab === item.label || pathname === item.href) {
       return true;
     }
@@ -651,7 +678,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
                   ? college?.code || "SISTEC"
                   : effectiveRole === "Student" || effectiveRole === "TeamLead"
                     ? [college?.code, currentPersona?.departmentCode].filter(Boolean).join(" • ") || "Student"
-                    : `${college?.code || "SISTEC"} • CSE`}
+                    : [college?.code || "SISTEC", currentPersona?.departmentCode].filter(Boolean).join(" • ")}
               </span>
             ))}
         </div>
@@ -714,6 +741,70 @@ const AppShellInner: React.FC<AppShellProps> = ({
                     <div className="text-[10px] text-slate-400 truncate">Mentored teams &amp; proposal reviews</div>
                   </div>
                   {hodWorkspaceMode === "faculty" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Coordinator Workspace Switcher Dropdown (Faculty Guide <-> Project Coordinator) */}
+        {isCoordinatorUser && !isSidebarCollapsed && (
+          <div className="px-3 pt-2.5 pb-1 relative">
+            <button
+              type="button"
+              onClick={() => setShowCoordinatorWorkspaceMenu((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-left transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-medium text-slate-400 leading-none mb-1">
+                  Workspace
+                </div>
+                <div className="text-xs font-semibold text-white truncate">
+                  {coordinatorWorkspaceMode === "coordinator" ? "Project Coordinator" : "Faculty Guide"}
+                </div>
+              </div>
+              <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            {showCoordinatorWorkspaceMenu && (
+              <div className="absolute left-3 right-3 top-full mt-1 z-50 rounded-lg bg-[#1F2937] border border-white/[0.12] shadow-xl p-1 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCoordinatorWorkspaceMenu(false);
+                    router.push("/faculty");
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                    coordinatorWorkspaceMode === "faculty"
+                      ? "bg-brand-primary/20 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">Faculty Guide</div>
+                    <div className="text-[10px] text-slate-400 truncate">Mentored teams &amp; viva evaluations</div>
+                  </div>
+                  {coordinatorWorkspaceMode === "faculty" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCoordinatorWorkspaceMenu(false);
+                    router.push("/coordinator?tab=teams");
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer",
+                    coordinatorWorkspaceMode === "coordinator"
+                      ? "bg-brand-primary/20 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">Project Coordinator</div>
+                    <div className="text-[10px] text-slate-400 truncate">Batch allotments, plans &amp; panels</div>
+                  </div>
+                  {coordinatorWorkspaceMode === "coordinator" && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                 </button>
               </div>
             )}
@@ -910,7 +1001,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
               <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 border border-white/10 text-slate-200">
                 <Calendar className="w-3 h-3 text-emerald-400 shrink-0" strokeWidth={1.75} />
                 <span className="font-mono text-[11px] tabular-nums text-slate-200">
-                  {cycle.academicYear || "2025–2026"} • Minor Sem {cycle.semester || "6"}
+                  {cycle.academicYear || "Active Session"}
                 </span>
               </div>
             )}

@@ -210,7 +210,7 @@ public class SupervisionController : ControllerBase
                 Status = t.Status,
                 DueDateUtc = t.DueDateUtc,
                 CreatedAtUtc = t.CreatedAtUtc,
-                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
+                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value.Year >= 1900 && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
             })
             .ToList();
 
@@ -234,7 +234,7 @@ public class SupervisionController : ControllerBase
                 ReviewedByUserId = m.ReviewedByUserId,
                 ReviewedByName = m.ReviewedByUser?.FullName,
                 ReviewFeedback = m.ReviewFeedback,
-                IsOverdue = m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
+                IsOverdue = m.TargetDateUtc.Year >= 1900 && m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
                 ReviewHistories = m.ReviewHistories
                     .Where(h => !h.IsDeleted)
                     .OrderByDescending(h => h.ReviewedAtUtc)
@@ -442,7 +442,7 @@ public class SupervisionController : ControllerBase
             ReviewedByUserId = milestone.ReviewedByUserId,
             ReviewedByName = reviewer?.FullName,
             ReviewFeedback = milestone.ReviewFeedback,
-            IsOverdue = milestone.TargetDateUtc < DateTime.UtcNow && milestone.Status != MilestoneStatus.Approved,
+            IsOverdue = milestone.TargetDateUtc.Year >= 1900 && milestone.TargetDateUtc < DateTime.UtcNow && milestone.Status != MilestoneStatus.Approved,
             ReviewHistories = historyDtos
         };
 

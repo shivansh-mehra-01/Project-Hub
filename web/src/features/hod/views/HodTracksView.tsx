@@ -327,9 +327,9 @@ export const HodTracksView: React.FC = () => {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">{evalPlanTrack.name} — Evaluation Plan</h2>
+            <h2 className="text-base font-bold text-slate-900">Evaluation Plan</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Define evaluation phases, criteria, marks, and evaluator roles for this project track.
+              Configure assessment phases, criteria and evaluator roles ({evalPlanTrack.name}).
             </p>
           </div>
           <Button
@@ -343,18 +343,14 @@ export const HodTracksView: React.FC = () => {
           </Button>
         </div>
 
-        <Card className="border-slate-200/90 bg-white">
-          <CardContent className="p-5 sm:p-6">
-            <EvaluationPlanEditor
-              trackId={evalPlanTrack.id}
-              trackName={evalPlanTrack.name}
-              onSaved={() => {
-                setEvalPlanTrack(null);
-                showToast("Evaluation plan saved.");
-              }}
-            />
-          </CardContent>
-        </Card>
+        <EvaluationPlanEditor
+          trackId={evalPlanTrack.id}
+          trackName={evalPlanTrack.name}
+          onSaved={() => {
+            setEvalPlanTrack(null);
+            showToast("Evaluation plan saved.");
+          }}
+        />
       </div>
     );
   }

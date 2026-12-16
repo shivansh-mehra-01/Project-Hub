@@ -282,16 +282,17 @@ export function WorkspaceTasksTab({
       columnHelper.display({
         id: "actions",
         header: "",
-        cell: (info) => (
-          <button
-            type="button"
-            onClick={() => openEdit(info.row.original)}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            aria-label="Edit task"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-          </button>
-        ),
+        cell: (info) =>
+          isTeamLead ? (
+            <button
+              type="button"
+              onClick={() => openEdit(info.row.original)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              aria-label="Edit task"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+            </button>
+          ) : null,
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -453,13 +454,19 @@ export function WorkspaceTasksTab({
                             aria-hidden="true"
                             className={`absolute inset-y-0 left-0 w-[3px] ${meta.barClass}`}
                           />
-                          <button
-                            type="button"
-                            onClick={() => openEdit(t)}
-                            className="block w-full text-left text-[13px] font-semibold leading-snug text-slate-900 hover:text-emerald-700"
-                          >
-                            {t.title}
-                          </button>
+                          {isTeamLead ? (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(t)}
+                              className="block w-full text-left text-[13px] font-semibold leading-snug text-slate-900 hover:text-emerald-700"
+                            >
+                              {t.title}
+                            </button>
+                          ) : (
+                            <p className="block w-full text-left text-[13px] font-semibold leading-snug text-slate-900">
+                              {t.title}
+                            </p>
+                          )}
 
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500">
                             <span className="inline-flex items-center gap-1 rounded-md bg-slate-100/80 px-2 py-0.5 text-[10px] font-medium text-slate-700">

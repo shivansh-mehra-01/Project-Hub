@@ -18,6 +18,7 @@ public class EvaluationPhaseDto
     public bool RequiresDeliverable { get; set; }
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public DateTime? DueDateUtc { get; set; }
     public decimal MaxMarks { get; set; }
     public List<EvaluationCriterionDto> Criteria { get; set; } = new();
 }
@@ -72,6 +73,7 @@ public class TeamPhaseStatusDto
     public bool RequiresDeliverable { get; set; }
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public DateTime? DueDateUtc { get; set; }
     public decimal MaxMarks { get; set; }
     public List<EvaluationCriterionDto> Criteria { get; set; } = new();
     public TeamPhaseSubmissionDto? Submission { get; set; }
@@ -129,6 +131,7 @@ public class StudentPhaseResultRowDto
     public decimal MaxTotalScore { get; set; }
     public string Grade { get; set; } = "N/A";
     public bool IsPassed { get; set; }
+    public bool IsEvaluationComplete { get; set; }
 }
 
 public class DynamicTrackResultsDto
@@ -137,6 +140,7 @@ public class DynamicTrackResultsDto
     public string TrackName { get; set; } = string.Empty;
     public bool ResultsPublished { get; set; }
     public DateTime? ResultsPublishedAtUtc { get; set; }
+    public int PendingTeamsCount { get; set; }
     public List<EvaluationPhaseDto> Phases { get; set; } = new();
     public List<StudentPhaseResultRowDto> Rows { get; set; } = new();
 }

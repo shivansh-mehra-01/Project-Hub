@@ -3490,6 +3490,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<DateTime?>("DueDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("EvaluatorType")
                         .HasColumnType("integer");
 

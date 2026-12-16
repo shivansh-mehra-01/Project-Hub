@@ -39,12 +39,53 @@ export const getSidebarNav = (
   role: RoleType,
   liveBadgeCounts: Record<string, number> = {},
   isProjectCoordinator = false,
-  hodWorkspaceMode: "hod" | "faculty" = "hod"
+  hodWorkspaceMode: "hod" | "faculty" = "hod",
+  coordinatorWorkspaceMode: "coordinator" | "faculty" = "faculty"
 ): SidebarNavItem[] => {
+  if (role === "Faculty" && isProjectCoordinator && coordinatorWorkspaceMode === "coordinator") {
+    return [
+      {
+        label: "Teams & Approvals",
+        href: "/coordinator?tab=teams",
+        icon: getRouteIcon("Users"),
+        iconName: "Users",
+        section: "MENU",
+      },
+      {
+        label: "Project Ideas",
+        href: "/coordinator?tab=ideas",
+        icon: getRouteIcon("BookOpen"),
+        iconName: "BookOpen",
+        section: "MENU",
+      },
+      {
+        label: "Batch Progress & Plan",
+        href: "/coordinator?tab=progress",
+        icon: getRouteIcon("BarChart3"),
+        iconName: "BarChart3",
+        section: "MENU",
+      },
+      {
+        label: "Viva Panels",
+        href: "/coordinator?tab=panels",
+        icon: getRouteIcon("GraduationCap"),
+        iconName: "GraduationCap",
+        section: "MENU",
+      },
+      {
+        label: "Exports & Marksheets",
+        href: "/coordinator?tab=reports",
+        icon: getRouteIcon("FileText"),
+        iconName: "FileText",
+        section: "MENU",
+      },
+    ];
+  }
+
   const eligibleRoutes = ROUTE_REGISTRY.filter((route) => {
     if (!route.isSidebarItem) return false;
     if (route.coordinatorOnly) {
-      return role === "Faculty" && isProjectCoordinator;
+      return false;
     }
     if (role === "HOD") {
       if (hodWorkspaceMode === "faculty") {
@@ -205,7 +246,7 @@ export const getCommandPaletteItems = (
         subtitle: "Log weekly accomplishments, blockers, and engineering hours",
         category: "Actions",
         iconName: "FileCheck2",
-        path: "/student?subtab=logs",
+        path: "/student?tab=logs",
       },
       {
         id: "act-upload-vault",
@@ -213,7 +254,7 @@ export const getCommandPaletteItems = (
         subtitle: "Submit synopsis, review deck, or final dissertation PDF",
         category: "Actions",
         iconName: "FolderGit2",
-        path: "/student?subtab=vault",
+        path: "/student?tab=logs",
       }
     );
   } else if (role === "Faculty") {

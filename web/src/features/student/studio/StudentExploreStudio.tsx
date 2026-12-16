@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -155,6 +155,16 @@ export function StudentExploreStudio() {
 
   const dashboard = dashboardQuery.data;
   const tracks = tracksQuery.data || [];
+  const isAllocated =
+    Boolean(dashboard?.activeProject) ||
+    dashboard?.allocationState === "Allocated" ||
+    dashboard?.allocationState === "PendingGuide";
+
+  useEffect(() => {
+    if (isAllocated && tab === "create") {
+      setTab("teams");
+    }
+  }, [isAllocated, tab]);
 
   const handleSendJoinRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,7 +376,9 @@ export function StudentExploreStudio() {
           tabs={[
             { id: "teams", label: "Open Teams", icon: <Users className="h-3.5 w-3.5" /> },
             { id: "ideas", label: "Project Bank", icon: <Lightbulb className="h-3.5 w-3.5" /> },
-            { id: "create", label: "Start a Team", icon: <PlusCircle className="h-3.5 w-3.5" /> },
+            ...(!isAllocated
+              ? [{ id: "create", label: "Start a Team", icon: <PlusCircle className="h-3.5 w-3.5" /> }]
+              : []),
           ]}
         />
 
@@ -414,6 +426,7 @@ export function StudentExploreStudio() {
                   setIdeaProblem("");
                   setIdeaSolution("");
                   setIdeaDomain("");
+                  setIdeaTrackId(tracks[0]?.id || "");
                   setSimilarityResult(null);
                   setIdeaDrawerOpen(true);
                 }}
@@ -427,60 +440,19 @@ export function StudentExploreStudio() {
         {/* TAB 1: Open Teams */}
         {tab === "teams" && (
           <div className="space-y-6">
-            {rosterQuery.data?.isCallerLead &&
-              (rosterQuery.data.incomingJoinRequests || []).filter((r) => r.status === "Pending").length > 0 && (
-                <StudioCard className="space-y-3 border-emerald-200/80 bg-emerald-50/40">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-[#047857]">
-                      Incoming Join Requests for Your Team ({rosterQuery.data.teamCode})
-                    </h2>
-                    <StudioBadge tone="emerald">
-                      {(rosterQuery.data.incomingJoinRequests || []).filter((r) => r.status === "Pending").length} Pending
-                    </StudioBadge>
-                  </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {(rosterQuery.data.incomingJoinRequests || [])
-                      .filter((r) => r.status === "Pending")
-                      .map((req) => (
-                        <div
-                          key={req.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs"
-                        >
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedApplicant(req)}
-                              className="text-left text-xs font-semibold text-slate-900 underline-offset-2 hover:text-[#047857] hover:underline"
-                            >
-                              {req.studentName} ({req.studentUsn})
-                            </button>
-                            <p className="text-[11px] text-slate-500">
-                              Role: {req.desiredRole}
-                              {req.message ? ` • "${req.message}"` : ""}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <StudioButton
-                              size="sm"
-                              loading={busy}
-                              onClick={() => handleRespondIncomingRequest(req.id, true)}
-                            >
-                              <Check className="h-3.5 w-3.5" /> Accept
-                            </StudioButton>
-                            <StudioButton
-                              size="sm"
-                              variant="secondary"
-                              loading={busy}
-                              onClick={() => handleRespondIncomingRequest(req.id, false)}
-                            >
-                              <X className="h-3.5 w-3.5" /> Decline
-                            </StudioButton>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </StudioCard>
-              )}
+            {isAllocated && (
+              <StudioCard className="flex flex-wrap items-center justify-between gap-3 border-emerald-200/80 bg-emerald-50/40">
+                <div className="text-xs text-slate-700">
+                  <strong className="text-[#047857]">
+                    You are already part of {dashboard?.activeProject?.teamCode || "a team"}.
+                  </strong>{" "}
+                  Manage your roster, join requests, and guide preferences from your Workspace.
+                </div>
+                <StudioButton size="sm" onClick={() => router.push("/student?tab=team")}>
+                  Manage in Workspace <ExternalLink className="h-3.5 w-3.5" />
+                </StudioButton>
+              </StudioCard>
+            )}
 
             {(myRequestsQuery.data || []).filter((r) => r.status === "Pending").length > 0 && (
               <StudioCard className="space-y-2.5">
@@ -643,6 +615,8 @@ export function StudentExploreStudio() {
                         >
                           Manage in Workspace <ExternalLink className="h-3.5 w-3.5" />
                         </StudioButton>
+                      ) : isAllocated ? (
+                        <StudioBadge tone="neutral">Already in a Team</StudioBadge>
                       ) : t.myJoinRequestStatus === "Pending" ? (
                         <StudioBadge tone="amber">Requested</StudioBadge>
                       ) : (

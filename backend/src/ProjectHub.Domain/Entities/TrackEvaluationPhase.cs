@@ -18,6 +18,7 @@ public class TrackEvaluationPhase : BaseEntity, ITenantEntity
     public bool RequiresDeliverable { get; set; } = false;
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public DateTime? DueDateUtc { get; set; }
 
     public AcademicTrack? AcademicTrack { get; set; }
     public ICollection<TrackEvaluationCriterion> Criteria { get; set; } = new List<TrackEvaluationCriterion>();

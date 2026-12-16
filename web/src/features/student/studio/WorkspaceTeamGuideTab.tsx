@@ -347,7 +347,10 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                       <Globe className="h-3.5 w-3.5" /> Publish Team
                     </StudioButton>
                   )}
-                  {roster.status === "Draft" && (
+                  {(roster.status === "Draft" ||
+                    roster.status === "Returned" ||
+                    roster.status === "RevisionRequested" ||
+                    roster.status === "Rejected") && (
                     <StudioButton
                       size="sm"
                       loading={busy}
@@ -362,11 +365,20 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                       }
                       onClick={handleSubmitForApproval}
                     >
-                      <ShieldCheck className="h-3.5 w-3.5" /> Submit for Approval
+                      <ShieldCheck className="h-3.5 w-3.5" />{" "}
+                      {roster.status === "Draft" ? "Submit for Approval" : "Resubmit for Approval"}
                     </StudioButton>
                   )}
                 </>
               )}
+              {roster?.isCallerLead &&
+                !roster?.isRosterLocked &&
+                roster.status === "Draft" &&
+                (roster.members?.length ?? 0) <= 1 && (
+                  <StudioButton size="sm" variant="danger" loading={busy} onClick={handleLeaveTeam}>
+                    <LogOut className="h-3.5 w-3.5" /> Disband Draft Team
+                  </StudioButton>
+                )}
               {!roster?.isCallerLead && !roster?.isRosterLocked && (
                 <StudioButton size="sm" variant="danger" loading={busy} onClick={handleLeaveTeam}>
                   <LogOut className="h-3.5 w-3.5" /> Leave Team

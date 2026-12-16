@@ -1,10 +1,5 @@
-import { FacultyWeeklyLogsView } from "@/features/faculty/views/FacultyWeeklyLogsView";
-
-export const metadata = {
-  title: "Weekly Progress Logs | Colabex",
-  description: "Verify and sign Friday student engineering diary logs.",
-};
+import { redirect } from "next/navigation";
 
 export default function FacultyWeeklyLogsPage() {
-  return <FacultyWeeklyLogsView />;
+  redirect("/faculty");
 }

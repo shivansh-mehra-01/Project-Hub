@@ -413,6 +413,11 @@ public class CoordinatorController : ControllerBase
             return BadRequest(new { message = $"Only proposals in PendingCoordinator status can be verified by the Coordinator. Current status is {team.Status}." });
         }
 
+        if (!team.GuideUserId.HasValue)
+        {
+            return BadRequest(new { message = "Please assign a Faculty Guide before forwarding this proposal to HOD." });
+        }
+
         var prevStatus = team.Status;
         team.Status = ProjectStatus.PendingHOD;
 
@@ -1312,10 +1317,6 @@ public class CoordinatorController : ControllerBase
             return BadRequest(new { message = $"Cannot approve team: it has {activeMemberCount} member(s), but the track requires at least {minSize} members." });
         }
 
-        var prevStatus = team.Status;
-        team.Status = ProjectStatus.ActiveBuild;
-        team.IsRosterLocked = true;
-
         var autoAssignedGuide = false;
         if (!team.GuideUserId.HasValue &&
             team.PreferredGuideUserId.HasValue &&
@@ -1328,6 +1329,15 @@ public class CoordinatorController : ControllerBase
             team.GuideAllocationRemarks = "Auto-assigned from guide pre-approval on team confirmation.";
             autoAssignedGuide = true;
         }
+
+        if (!team.GuideUserId.HasValue)
+        {
+            return BadRequest(new { message = "Please assign a Faculty Guide before approving this team." });
+        }
+
+        var prevStatus = team.Status;
+        team.Status = ProjectStatus.ActiveBuild;
+        team.IsRosterLocked = true;
 
         await _context.PlatformAuditLogs.AddAsync(new PlatformAuditLog
         {

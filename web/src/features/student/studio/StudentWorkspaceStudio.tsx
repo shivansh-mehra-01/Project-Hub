@@ -21,6 +21,7 @@ import {
   Clock,
 } from "lucide-react";
 import { studentApi } from "@/lib/api/studentApi";
+import { dynamicEvalApi } from "@/lib/api/dynamicEvalApi";
 import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 import { showToast } from "@/lib/toast";
 import { StudioShell } from "./StudioShell";
@@ -33,25 +34,25 @@ import {
   StudioErrorBanner,
   StudioSkeleton,
   statusToTone,
+  formatStatusLabel,
 } from "./StudioPrimitives";
 import { WorkspaceOverviewTab } from "./WorkspaceOverviewTab";
 import { WorkspaceTasksTab } from "./WorkspaceTasksTab";
-import { WorkspaceMilestonesTab } from "./WorkspaceMilestonesTab";
+import { WorkspaceReviewsTab } from "./WorkspaceReviewsTab";
 import { WorkspaceLogsArtifactsTab } from "./WorkspaceLogsArtifactsTab";
 import { WorkspaceTeamGuideTab } from "./WorkspaceTeamGuideTab";
-import { WorkspaceSubmissionVivaTab } from "./WorkspaceSubmissionVivaTab";
 import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
 
-type WorkspaceTab = "overview" | "tasks" | "milestones" | "logs" | "team" | "chat" | "submission";
+type WorkspaceTab = "overview" | "reviews" | "logs" | "tasks" | "team" | "chat";
+type RawTabParam = WorkspaceTab | "milestones" | "board" | "vault" | "submission";
 
 const TABS: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "reviews", label: "Reviews", icon: Flag },
+  { id: "logs", label: "Weekly Log", icon: BookOpen },
   { id: "tasks", label: "Tasks", icon: CheckSquare },
-  { id: "milestones", label: "Milestones", icon: Flag },
-  { id: "logs", label: "Logs & Vault", icon: FolderArchive },
   { id: "chat", label: "Team Chat", icon: MessageSquare },
   { id: "team", label: "Team & Guide", icon: Users },
-  { id: "submission", label: "Report & Viva", icon: Award },
 ];
 
 export function StudentWorkspaceStudio() {
@@ -60,7 +61,7 @@ export function StudentWorkspaceStudio() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const paramTab = searchParams?.get("tab") as WorkspaceTab | null;
+  const paramTab = searchParams?.get("tab") as RawTabParam | null;
 
   const [realtimeLive, setRealtimeLive] = useState(false);
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
@@ -106,6 +107,12 @@ export function StudentWorkspaceStudio() {
     queryFn: () => studentApi.getReceivedInvitations(),
   });
 
+  const phasesQuery = useQuery({
+    queryKey: ["student", "dynamic-phases"],
+    queryFn: () => dynamicEvalApi.getStudentPhases(),
+    enabled: isAllocated,
+  });
+
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["student"] });
   };
@@ -143,15 +150,29 @@ export function StudentWorkspaceStudio() {
     : TABS.filter((t) => t.id === "team" || t.id === "overview");
 
   const defaultTab: WorkspaceTab = isExecutionUnlocked ? "overview" : "team";
+  const normalizedParamTab: WorkspaceTab | null =
+    paramTab === "milestones" || paramTab === "vault" || paramTab === "submission"
+      ? "reviews"
+      : paramTab === "board"
+        ? "tasks"
+        : paramTab;
   const activeTab: WorkspaceTab =
-    paramTab && visibleTabs.some((t) => t.id === paramTab) ? paramTab : defaultTab;
+    normalizedParamTab && visibleTabs.some((t) => t.id === normalizedParamTab)
+      ? normalizedParamTab
+      : defaultTab;
 
-  const setActiveTab = (tab: WorkspaceTab) => {
+  const setActiveTab = (tab: RawTabParam) => {
     const params = new URLSearchParams(searchParams?.toString() || "");
-    if (tab === defaultTab) {
+    const targetTab: WorkspaceTab =
+      tab === "milestones" || tab === "vault" || tab === "submission"
+        ? "reviews"
+        : tab === "board"
+          ? "tasks"
+          : tab;
+    if (targetTab === defaultTab) {
       params.delete("tab");
     } else {
-      params.set("tab", tab);
+      params.set("tab", targetTab);
     }
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname || "/student", { scroll: false });
@@ -325,7 +346,9 @@ export function StudentWorkspaceStudio() {
             badge={
               <div className="flex items-center gap-2">
                 <StudioBadge tone="neutral">{workspace.teamCode}</StudioBadge>
-                <StudioBadge tone={statusToTone(workspace.status)}>{workspace.status}</StudioBadge>
+                <StudioBadge tone={statusToTone(workspace.status)}>
+                  {formatStatusLabel(workspace.status)}
+                </StudioBadge>
               </div>
             }
             actions={
@@ -415,8 +438,10 @@ export function StudentWorkspaceStudio() {
               workspace={workspace}
               progress={progressQuery.data}
               milestones={milestonesQuery.data || workspace.milestones || []}
+              deliverablePhases={(phasesQuery.data || []).filter((p) => p.requiresDeliverable)}
               invitations={invitations}
               isTeamLead={isTeamLead}
+              isExecutionUnlocked={isExecutionUnlocked}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onQuickLog={() => {
                 setActiveTab("logs");
@@ -429,27 +454,10 @@ export function StudentWorkspaceStudio() {
             />
           )}
 
-          {!isExecutionUnlocked && activeTab !== "overview" && activeTab !== "team" ? (
-            <StudioCard className="py-12 text-center">
-              <div className="mx-auto max-w-md space-y-3">
-                <StudioBadge tone="amber">Locked Until Team Approval</StudioBadge>
-                <h2 className="text-base font-semibold text-[#0F172A]">
-                  Execution Ecosystem is Locked
-                </h2>
-                <p className="text-xs text-[#475569]">
-                  Tasks, Milestones, Weekly Logs, and Final Report become available once your team
-                  meets the minimum member requirement and completes the approval pipeline (
-                  <code>ActiveBuild</code>).
-                </p>
-                <div className="pt-2">
-                  <StudioButton size="sm" onClick={() => setActiveTab("team")}>
-                    Go to Team & Guide
-                  </StudioButton>
-                </div>
-              </div>
-            </StudioCard>
-          ) : (
+          {isExecutionUnlocked && (
             <>
+              {activeTab === "reviews" && <WorkspaceReviewsTab />}
+
               {activeTab === "tasks" && (
                 <WorkspaceTasksTab
                   tasks={workspace.tasks || []}
@@ -458,15 +466,6 @@ export function StudentWorkspaceStudio() {
                   onRefresh={refreshAll}
                   externalCreateOpen={quickTaskOpen}
                   onExternalCreateClose={() => setQuickTaskOpen(false)}
-                />
-              )}
-
-              {activeTab === "milestones" && (
-                <WorkspaceMilestonesTab
-                  milestones={milestonesQuery.data || workspace.milestones || []}
-                  taskCompletionPct={progressQuery.data?.completionPercentage ?? 0}
-                  isTeamLead={isTeamLead}
-                  onRefresh={refreshAll}
                 />
               )}
 
@@ -489,8 +488,6 @@ export function StudentWorkspaceStudio() {
                   guideName={workspace.guideName}
                 />
               )}
-
-              {activeTab === "submission" && <WorkspaceSubmissionVivaTab />}
             </>
           )}
         </div>

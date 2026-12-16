@@ -320,22 +320,10 @@ export function StudentPortfolioStudio() {
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(rec.verificationHash);
-                          showToast("Verification hash copied.", "success");
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-600 transition hover:bg-slate-200"
-                        title="Click to copy verification hash"
-                      >
-                        <Copy className="h-3 w-3" />
-                        {rec.verificationHash.slice(0, 14)}…
-                      </button>
+                      <span className="text-[11px] text-slate-400">
+                        Verified {formatShortDate(rec.verifiedAtUtc)}
+                      </span>
                       <div className="flex items-center gap-3">
-                        <span className="text-[11px] text-slate-400">
-                          {formatShortDate(rec.verifiedAtUtc)}
-                        </span>
                         {rec.verifiedRepositoryUrl && (
                           <a
                             href={rec.verifiedRepositoryUrl}

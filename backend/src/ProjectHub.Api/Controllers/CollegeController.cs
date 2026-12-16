@@ -2241,7 +2241,11 @@ public class CollegeController : ControllerBase
             Role = request.Role,
             Designation = request.Designation,
             DelegatedResponsibility = request.DelegatedResponsibility,
-            EnrollmentOrEmployeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode) ? $"STAFF-{Guid.NewGuid().ToString("N")[..6].ToUpper()}" : request.EmployeeCode.Trim(),
+            EnrollmentOrEmployeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode)
+                ? (request.Role == UserRole.Student
+                    ? $"STU-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
+                    : $"STAFF-{Guid.NewGuid().ToString("N")[..6].ToUpper()}")
+                : request.EmployeeCode.Trim(),
             PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
             PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,

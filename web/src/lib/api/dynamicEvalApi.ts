@@ -20,6 +20,7 @@ export interface EvaluationPhaseDto {
   requiresDeliverable: boolean;
   deliverableLabel?: string | null;
   allowedFileTypes: string;
+  dueDateUtc?: string | null;
   maxMarks: number;
   criteria: EvaluationCriterionDto[];
 }
@@ -65,6 +66,7 @@ export interface TeamPhaseStatusDto {
   requiresDeliverable: boolean;
   deliverableLabel?: string | null;
   allowedFileTypes: string;
+  dueDateUtc?: string | null;
   maxMarks: number;
   criteria: EvaluationCriterionDto[];
   submission?: TeamPhaseSubmissionDto | null;
@@ -100,6 +102,7 @@ export interface StudentPhaseResultRowDto {
   maxTotalScore: number;
   grade: string;
   isPassed: boolean;
+  isEvaluationComplete?: boolean;
 }
 
 export interface DynamicTrackResultsDto {
@@ -107,6 +110,7 @@ export interface DynamicTrackResultsDto {
   trackName: string;
   resultsPublished: boolean;
   resultsPublishedAtUtc?: string | null;
+  pendingTeamsCount?: number;
   phases: EvaluationPhaseDto[];
   rows: StudentPhaseResultRowDto[];
 }
@@ -160,7 +164,7 @@ export const dynamicEvalApi = {
     ),
 
   downloadSubmissionUrl: (submissionId: string) =>
-    `/api/dynamic-eval/submissions/${submissionId}/download`,
+    `/api/proxy/api/dynamic-eval/submissions/${submissionId}/download`,
 
   getBatchProgress: (trackId: string) =>
     apiClient.get<BatchTeamProgressDto[]>(`/api/dynamic-eval/tracks/${trackId}/batch-progress`),

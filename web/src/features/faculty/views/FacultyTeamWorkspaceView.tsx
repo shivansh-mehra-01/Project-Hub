@@ -453,7 +453,17 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
               {team.teamCode}
             </Badge>
             <Badge variant={team.status === "ActiveBuild" ? "success" : team.status === "AtRisk" ? "danger" : "warning"} dot>
-              {team.status}
+              {team.status === "ActiveBuild"
+                ? "In Progress"
+                : team.status === "PendingGuide"
+                  ? "With Guide"
+                  : team.status === "PendingCoordinator"
+                    ? "With Coordinator"
+                    : team.status === "PendingHOD"
+                      ? "With HOD"
+                      : team.status === "ReadyForViva"
+                        ? "Ready for Viva"
+                        : team.status}
             </Badge>
             {team.domainTag && (
               <span className="text-xs text-[#64748B] font-medium bg-slate-100 px-2.5 py-0.5 rounded-full">
@@ -483,15 +493,107 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
         onChange={setActiveTab}
         tabs={[
           { id: "overview", label: "Overview & Team" },
+          { id: "phases", label: "Reviews & Grading" },
           { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
-          { id: "phases", label: "Phase Reviews & Grading" },
           { id: "chat", label: "Team Chat" },
-          { id: "proposal", label: "Proposal Review" },
         ]}
       />
 
       {activeTab === "phases" && team && (
-        <TeamPhaseReviewPanel teamId={team.teamId} members={team.members || []} />
+        <div className="space-y-6">
+          <TeamPhaseReviewPanel teamId={team.teamId} members={team.members || []} />
+
+          {team.status !== "Draft" && team.status !== "PendingGuide" && (
+            <div className="pt-2 border-t border-slate-200">
+              <Card>
+                <CardHeader className="p-4 pb-3 border-b border-[#E2E8F0]">
+                  <CardTitle className="text-sm font-bold text-[#0F172A]">
+                    Project Closure &amp; Archival Readiness
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-4 space-y-3 text-xs">
+                  {!closureReadiness ? (
+                    <p className="text-slate-500">Closure readiness details are loading or unavailable.</p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+                          <div className="text-slate-500">Final Report</div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {closureReadiness.finalReportAccepted ? "Accepted" : "Pending Acceptance"}
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+                          <div className="text-slate-500">Evaluation Published</div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {closureReadiness.evaluationPublished
+                              ? `Published (${closureReadiness.evaluationOutcome || "Recorded"})`
+                              : "Pending Publication"}
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+                          <div className="text-slate-500">Individual Scores</div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {closureReadiness.scoredMembersCount} / {closureReadiness.totalMembersCount} Finalized
+                          </div>
+                        </div>
+                      </div>
+
+                      {closureReadiness.blockingReasons.length > 0 && !closureReadiness.isClosed && (
+                        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                          <strong>Blocking Conditions:</strong> {closureReadiness.blockingReasons.join(" • ")}
+                        </div>
+                      )}
+
+                      {closureReadiness.isClosed && closureReadiness.existingClosure && (
+                        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
+                          <div className="font-bold">
+                            Closed on {new Date(closureReadiness.existingClosure.closedAtUtc).toLocaleDateString()} by {closureReadiness.existingClosure.closedByName}
+                          </div>
+                          <div className="font-mono text-[11px]">
+                            Certificate Hash: {closureReadiness.existingClosure.closureCertificateHash}
+                          </div>
+                          <div>
+                            Academic Records Generated: {closureReadiness.existingClosure.academicRecordsGenerated}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-2">
+                        {!closureReadiness.isClosed ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!closureReadiness.canClose}
+                            leftIcon={<Lock className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              setClosureText("");
+                              setClosureAction("close");
+                            }}
+                          >
+                            Formally Close Project
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            leftIcon={<Unlock className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              setClosureText("");
+                              setClosureAction("reopen");
+                            }}
+                          >
+                            Reopen Closed Project
+                          </Button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </div>
       )}
 
       {activeTab === "chat" && team && (
@@ -505,6 +607,46 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
       {/* Tab 1: Overview */}
       {activeTab === "overview" && team && (
         <div className="space-y-4">
+          {team.status === "PendingGuide" && (
+            <Card className="border-amber-200 bg-amber-50/50">
+              <CardHeader className="p-4 pb-2">
+                <CardTitle className="text-sm font-bold text-[#0F172A]">
+                  Proposal Awaiting Your Endorsement
+                </CardTitle>
+                <p className="text-xs text-[#64748B]">
+                  Review the project abstract and team roster below, then endorse, return for revision, or reject.
+                </p>
+              </CardHeader>
+              <CardContent className="p-4 pt-2 flex flex-wrap items-center gap-2.5">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setDecisionModal({ isOpen: true, type: "endorse" })}
+                  leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                >
+                  Endorse Proposal
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="border-amber-300 text-amber-800 hover:bg-amber-50"
+                  onClick={() => setDecisionModal({ isOpen: true, type: "return" })}
+                  leftIcon={<RotateCcw className="w-4 h-4" />}
+                >
+                  Return for Revision
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setDecisionModal({ isOpen: true, type: "reject" })}
+                  leftIcon={<XCircle className="w-4 h-4" />}
+                >
+                  Reject Proposal
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader className="p-4 pb-2">
               <CardTitle className="text-sm font-bold text-[#0F172A]">
@@ -562,6 +704,41 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="text-sm font-bold text-[#0F172A]">
+                Team Member Roster ({team.members?.length ?? 0})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 pt-2">
+              {team.members && team.members.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {team.members.map((m) => (
+                    <div
+                      key={m.userId}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#0F172A] truncate">{m.fullName}</p>
+                        <p className="text-[11px] text-[#64748B] truncate">
+                          {m.enrollmentNumber}
+                          {m.moduleResponsibility ? ` • ${m.moduleResponsibility}` : ""}
+                        </p>
+                      </div>
+                      {m.isTeamLead && (
+                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                          Team Lead
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[#64748B]">No team members listed yet.</p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
 

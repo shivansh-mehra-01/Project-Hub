@@ -26,6 +26,7 @@ import type {
   StudentWorkspaceDto,
   TeamInvitationDto,
 } from "@/lib/api/types";
+import type { TeamPhaseStatusDto } from "@/lib/api/dynamicEvalApi";
 import {
   StudioBadge,
   StudioButton,
@@ -39,17 +40,21 @@ export function WorkspaceOverviewTab({
   workspace,
   progress,
   milestones,
+  deliverablePhases = [],
   invitations,
   isTeamLead = false,
+  isExecutionUnlocked = true,
   onNavigateTab,
   onQuickLog,
 }: {
   workspace: StudentWorkspaceDto;
   progress?: ProjectProgressDto;
   milestones: ProjectMilestoneDto[];
+  deliverablePhases?: TeamPhaseStatusDto[];
   invitations: TeamInvitationDto[];
   isTeamLead?: boolean;
-  onNavigateTab: (tab: "tasks" | "milestones" | "logs" | "team" | "submission") => void;
+  isExecutionUnlocked?: boolean;
+  onNavigateTab: (tab: "tasks" | "reviews" | "milestones" | "logs" | "team" | "submission") => void;
   onQuickLog: () => void;
   onQuickTask: () => void;
 }) {
@@ -88,7 +93,11 @@ export function WorkspaceOverviewTab({
     milestones.find((m) => m.status === "Pending" || m.status === "RevisionRequested") ||
     milestones[0];
 
-  const uploadedArtifacts = artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
+  const uploadedArtifacts =
+    deliverablePhases.length > 0
+      ? deliverablePhases.filter((p) => Boolean(p.submission)).length
+      : artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
+  const totalDeliverableSlots = deliverablePhases.length > 0 ? deliverablePhases.length : artifacts.length || 4;
   const pendingInvites = invitations.filter((i) => i.status === "Pending");
   const latestLog =
     logs.length > 0 ? [...logs].sort((a, b) => b.weekNumber - a.weekNumber)[0] : null;
@@ -102,13 +111,13 @@ export function WorkspaceOverviewTab({
         note: m.reviewFeedback!,
         status: m.status,
       })),
-    ...artifacts
-      .filter((a) => Boolean(a.reviewerNote))
-      .map((a) => ({
-        id: `a-${a.slotType}`,
-        source: `Deliverable: ${a.slotType}`,
-        note: a.reviewerNote!,
-        status: a.status,
+    ...deliverablePhases
+      .filter((p) => Boolean(p.submission?.reviewerRemarks))
+      .map((p) => ({
+        id: `p-${p.phaseId}`,
+        source: `Deliverable: ${p.deliverableLabel || p.name}`,
+        note: p.submission!.reviewerRemarks!,
+        status: p.submission!.status,
       })),
   ].slice(0, 3);
 
@@ -194,15 +203,34 @@ export function WorkspaceOverviewTab({
         </div>
       )}
 
-      {/* Band 2: 4 Uniform KPI Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Band 2: Pre-Execution Status OR 4 Execution KPIs */}
+      {!isExecutionUnlocked ? (
+        <StudioCard className="flex flex-wrap items-center justify-between gap-4 border-emerald-200/80 bg-emerald-50/40">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <StudioBadge tone="amber">{workspace.status}</StudioBadge>
+              <span className="text-xs font-semibold text-[#0F172A]">
+                Team &amp; Proposal Approval in Progress
+              </span>
+            </div>
+            <p className="text-xs text-[#475569]">
+              Tasks, Milestones, Weekly Logs, and Deliverables unlock automatically once your team
+              completes Guide, Coordinator, and HOD sign-off.
+            </p>
+          </div>
+          <StudioButton size="sm" onClick={() => onNavigateTab("team")}>
+            Manage Team &amp; Guide <ArrowRight className="h-3.5 w-3.5" />
+          </StudioButton>
+        </StudioCard>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-3">
         <StudioCard className="flex flex-col justify-between">
           <div className="flex items-start gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
               <Target className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-[#64748B]">Sprint Completion</span>
+              <span className="block text-xs font-medium text-[#64748B]">Sprint Tasks (Optional)</span>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
                   {completionPct}%
@@ -216,30 +244,6 @@ export function WorkspaceOverviewTab({
           <div className="mt-3">
             <StudioProgressBar value={completionPct} />
           </div>
-        </StudioCard>
-
-        <StudioCard className="flex flex-col justify-between">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-[#64748B]">Milestones Approved</span>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
-                  {approvedMilestones}
-                </span>
-                <span className="text-xs text-[#64748B]">of {milestones.length} total</span>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab("milestones")}
-            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
-          >
-            Open timeline <ArrowRight className="h-3 w-3" />
-          </button>
         </StudioCard>
 
         <StudioCard className="flex flex-col justify-between">
@@ -272,24 +276,25 @@ export function WorkspaceOverviewTab({
               <FolderArchive className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-[#64748B]">Deliverables Vault</span>
+              <span className="block text-xs font-medium text-[#64748B]">Reviews &amp; Documents</span>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
                   {uploadedArtifacts}
                 </span>
-                <span className="text-xs text-[#64748B]">of {artifacts.length || 4} slots</span>
+                <span className="text-xs text-[#64748B]">of {totalDeliverableSlots} checkpoints</span>
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab("logs")}
+            onClick={() => onNavigateTab("reviews")}
             className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
           >
-            Manage files <ArrowRight className="h-3 w-3" />
+            Open reviews <ArrowRight className="h-3 w-3" />
           </button>
         </StudioCard>
       </div>
+      )}
 
       {/* Band 3: Organized 2-Column Grid (2 Balanced Cards Left, 2 Balanced Cards Right) */}
       <div className="grid gap-5 lg:grid-cols-3">

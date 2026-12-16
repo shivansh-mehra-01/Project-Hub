@@ -137,7 +137,7 @@ public class StudentController : ControllerBase
                 Status = t.Status,
                 DueDateUtc = t.DueDateUtc,
                 CreatedAtUtc = t.CreatedAtUtc,
-                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
+                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value.Year >= 1900 && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
             })
             .ToList();
 
@@ -198,7 +198,7 @@ public class StudentController : ControllerBase
                 ReviewedByUserId = m.ReviewedByUserId,
                 ReviewedByName = m.ReviewedByUser?.FullName,
                 ReviewFeedback = m.ReviewFeedback,
-                IsOverdue = m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
+                IsOverdue = m.TargetDateUtc.Year >= 1900 && m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
                 ReviewHistories = m.ReviewHistories
                     .Where(h => !h.IsDeleted)
                     .OrderByDescending(h => h.ReviewedAtUtc)
@@ -277,7 +277,7 @@ public class StudentController : ControllerBase
                 Status = t.Status,
                 DueDateUtc = t.DueDateUtc,
                 CreatedAtUtc = t.CreatedAtUtc,
-                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
+                IsOverdue = t.DueDateUtc.HasValue && t.DueDateUtc.Value.Year >= 1900 && t.DueDateUtc.Value < DateTime.UtcNow && t.Status != SprintTaskStatus.Done
             })
             .ToListAsync();
 
@@ -402,7 +402,7 @@ public class StudentController : ControllerBase
             Status = task.Status,
             DueDateUtc = task.DueDateUtc,
             CreatedAtUtc = task.CreatedAtUtc,
-            IsOverdue = task.DueDateUtc.HasValue && task.DueDateUtc.Value < DateTime.UtcNow && task.Status != SprintTaskStatus.Done
+            IsOverdue = task.DueDateUtc.HasValue && task.DueDateUtc.Value.Year >= 1900 && task.DueDateUtc.Value < DateTime.UtcNow && task.Status != SprintTaskStatus.Done
         });
     }
 
@@ -604,7 +604,7 @@ public class StudentController : ControllerBase
                 ReviewedByUserId = m.ReviewedByUserId,
                 ReviewedByName = m.ReviewedByUser != null ? m.ReviewedByUser.FullName : null,
                 ReviewFeedback = m.ReviewFeedback,
-                IsOverdue = m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
+                IsOverdue = m.TargetDateUtc.Year >= 1900 && m.TargetDateUtc < DateTime.UtcNow && m.Status != MilestoneStatus.Approved,
                 ReviewHistories = m.ReviewHistories
                     .Where(h => !h.IsDeleted)
                     .OrderByDescending(h => h.ReviewedAtUtc)
@@ -689,7 +689,7 @@ public class StudentController : ControllerBase
             TargetDateUtc = milestone.TargetDateUtc,
             Status = milestone.Status,
             RequiredTaskCompletionPercentage = milestone.RequiredTaskCompletionPercentage,
-            IsOverdue = milestone.TargetDateUtc < DateTime.UtcNow && milestone.Status != MilestoneStatus.Approved,
+            IsOverdue = milestone.TargetDateUtc.Year >= 1900 && milestone.TargetDateUtc < DateTime.UtcNow && milestone.Status != MilestoneStatus.Approved,
             ReviewHistories = new()
         };
 

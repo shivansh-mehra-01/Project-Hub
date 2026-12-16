@@ -89,6 +89,12 @@ public class DynamicEvaluationController : ControllerBase
             }
         }
 
+        var totalPlanMarks = request.Phases.Sum(p => p.Criteria.Sum(c => c.MaxMarks));
+        if (totalPlanMarks != 100m)
+        {
+            return BadRequest(new { message = $"Total criteria marks across all phases must equal 100 (currently {totalPlanMarks})." });
+        }
+
         var existingPhaseIds = await _context.TrackEvaluationPhases
             .Where(p => p.CollegeId == collegeId && p.AcademicTrackId == trackId && !p.IsDeleted)
             .Select(p => p.Id)
@@ -130,6 +136,7 @@ public class DynamicEvaluationController : ControllerBase
                     ? (string.IsNullOrWhiteSpace(pIn.DeliverableLabel) ? $"{pIn.Name.Trim()} File" : pIn.DeliverableLabel.Trim())
                     : null,
                 AllowedFileTypes = string.IsNullOrWhiteSpace(pIn.AllowedFileTypes) ? "pdf,ppt,pptx" : pIn.AllowedFileTypes.Trim().ToLowerInvariant(),
+                DueDateUtc = pIn.DueDateUtc,
             };
 
             for (int j = 0; j < pIn.Criteria.Count; j++)
@@ -421,6 +428,16 @@ public class DynamicEvaluationController : ControllerBase
         if (existingScores.Any(s => s.IsLocked))
             return Conflict(new { message = "Scores for this phase are already locked." });
 
+        if (request.LockScores && phase.RequiresDeliverable)
+        {
+            var hasSubmission = await _context.TeamPhaseSubmissions
+                .AnyAsync(s => s.CollegeId == collegeId && s.ProjectTeamId == teamId && s.PhaseId == phaseId && !s.IsDeleted, ct);
+            if (!hasSubmission && string.IsNullOrWhiteSpace(request.Remarks))
+            {
+                return BadRequest(new { message = "Deliverable must be uploaded before locking marks for this phase (or provide an exception remark)." });
+            }
+        }
+
         var criteriaById = phase.Criteria.Where(c => !c.IsDeleted).ToDictionary(c => c.Id);
         foreach (var entry in request.Scores)
         {
@@ -546,7 +563,11 @@ public class DynamicEvaluationController : ControllerBase
             .Include(t => t.Members.Where(m => m.IsActive && !m.IsDeleted))
                 .ThenInclude(m => m.User)
             .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted &&
-                        t.Status != ProjectStatus.Draft)
+                        (t.Status == ProjectStatus.ActiveBuild ||
+                         t.Status == ProjectStatus.AtRisk ||
+                         t.Status == ProjectStatus.ReadyForViva ||
+                         t.Status == ProjectStatus.Completed ||
+                         t.Status == ProjectStatus.Archived))
             .OrderBy(t => t.TeamCode)
             .ToListAsync(ct);
 
@@ -557,10 +578,15 @@ public class DynamicEvaluationController : ControllerBase
 
         var maxTotal = plan.TotalMarks;
         var rows = new List<StudentPhaseResultRowDto>();
+        int pendingTeamsCount = 0;
 
         foreach (var team in teams)
         {
             var teamScores = allScores.Where(s => s.ProjectTeamId == team.Id).ToList();
+            var isTeamEvaluationComplete = phases.Count > 0 && phases.All(ph =>
+                teamScores.Any(s => s.PhaseId == ph.Id && s.IsLocked));
+            if (!isTeamEvaluationComplete) pendingTeamsCount++;
+
             foreach (var member in team.Members)
             {
                 if (member.User == null) continue;
@@ -594,8 +620,9 @@ public class DynamicEvaluationController : ControllerBase
                     PhaseScores = phaseTotals,
                     TotalScore = grandTotal,
                     MaxTotalScore = maxTotal,
-                    Grade = ComputeLetterGrade(pct),
-                    IsPassed = pct >= 40m,
+                    Grade = isTeamEvaluationComplete ? ComputeLetterGrade(pct) : "Pending",
+                    IsPassed = isTeamEvaluationComplete && pct >= 40m,
+                    IsEvaluationComplete = isTeamEvaluationComplete,
                 });
             }
         }
@@ -606,6 +633,7 @@ public class DynamicEvaluationController : ControllerBase
             TrackName = track.Name,
             ResultsPublished = track.ResultsPublished,
             ResultsPublishedAtUtc = track.ResultsPublishedAtUtc,
+            PendingTeamsCount = pendingTeamsCount,
             Phases = plan.Phases,
             Rows = rows,
         });
@@ -619,6 +647,32 @@ public class DynamicEvaluationController : ControllerBase
         var track = await _context.AcademicTracks
             .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
         if (track == null) return NotFound(new { message = "Track not found." });
+
+        var phases = await EnsureDefaultPhasesAsync(collegeId, trackId, ct);
+        var activeTeams = await _context.ProjectTeams
+            .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted &&
+                        (t.Status == ProjectStatus.ActiveBuild ||
+                         t.Status == ProjectStatus.AtRisk ||
+                         t.Status == ProjectStatus.ReadyForViva ||
+                         t.Status == ProjectStatus.Completed ||
+                         t.Status == ProjectStatus.Archived))
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        if (activeTeams.Count == 0)
+            return BadRequest(new { message = "Cannot publish results: no active project teams found in this track." });
+
+        var lockedScores = await _context.TeamPhaseScores
+            .Where(s => s.CollegeId == collegeId && activeTeams.Contains(s.ProjectTeamId) && s.IsLocked && !s.IsDeleted)
+            .Select(s => new { s.ProjectTeamId, s.PhaseId })
+            .Distinct()
+            .ToListAsync(ct);
+
+        var incompleteCount = activeTeams.Count(tid =>
+            phases.Any(ph => !lockedScores.Any(ls => ls.ProjectTeamId == tid && ls.PhaseId == ph.Id)));
+
+        if (incompleteCount > 0)
+            return BadRequest(new { message = $"Cannot publish results: {incompleteCount} team(s) still have pending or unlocked phase evaluations." });
 
         track.ResultsPublished = true;
         track.ResultsPublishedAtUtc = DateTime.UtcNow;
@@ -646,15 +700,17 @@ public class DynamicEvaluationController : ControllerBase
             CollegeId = collegeId,
             AcademicTrackId = trackId,
             OrderIndex = 1,
-            Name = "Evaluation 1 — Synopsis & Design",
+            Name = "Project Proposal & Planning",
             EvaluatorType = PhaseEvaluatorType.FacultyGuide,
             RequiresDeliverable = true,
-            DeliverableLabel = "Synopsis PDF",
+            DeliverableLabel = "Project Proposal",
             AllowedFileTypes = "pdf",
             Criteria = new List<TrackEvaluationCriterion>
             {
-                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Problem Clarity & Scope", MaxMarks = 10, ScoringType = CriterionScoringType.Team },
-                new() { CollegeId = collegeId, OrderIndex = 2, Title = "System Architecture & Design", MaxMarks = 10, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Problem definition and relevance", MaxMarks = 3, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Proposed solution and feasibility", MaxMarks = 3, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 3, Title = "Understanding of problem and objectives", MaxMarks = 2, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 4, Title = "Individual responsibilities and planned contribution", MaxMarks = 2, ScoringType = CriterionScoringType.Individual },
             },
         };
 
@@ -663,15 +719,19 @@ public class DynamicEvaluationController : ControllerBase
             CollegeId = collegeId,
             AcademicTrackId = trackId,
             OrderIndex = 2,
-            Name = "Evaluation 2 — Mid-Term Review",
-            EvaluatorType = PhaseEvaluatorType.FacultyGuide,
+            Name = "Design & Mid-Semester Review",
+            EvaluatorType = PhaseEvaluatorType.VivaPanel,
             RequiresDeliverable = true,
-            DeliverableLabel = "Mid-Term PPT",
-            AllowedFileTypes = "pdf,ppt,pptx",
+            DeliverableLabel = "Design and Progress Report",
+            AllowedFileTypes = "pdf",
             Criteria = new List<TrackEvaluationCriterion>
             {
-                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Prototype & Progress", MaxMarks = 15, ScoringType = CriterionScoringType.Team },
-                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Mid-Term Presentation", MaxMarks = 15, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 1, Title = "System architecture and design quality", MaxMarks = 6, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Requirements analysis and design decisions", MaxMarks = 4, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 3, Title = "Technical progress and initial implementation", MaxMarks = 4, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 4, Title = "Individual understanding of architecture and design", MaxMarks = 5, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 5, Title = "Individual contribution demonstrated so far", MaxMarks = 3, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 6, Title = "Response to technical questions", MaxMarks = 3, ScoringType = CriterionScoringType.Individual },
             },
         };
 
@@ -680,20 +740,43 @@ public class DynamicEvaluationController : ControllerBase
             CollegeId = collegeId,
             AcademicTrackId = trackId,
             OrderIndex = 3,
-            Name = "Evaluation 3 — Final Viva & Report",
-            EvaluatorType = PhaseEvaluatorType.VivaPanel,
+            Name = "Implementation & Testing Review",
+            EvaluatorType = PhaseEvaluatorType.FacultyGuide,
             RequiresDeliverable = true,
-            DeliverableLabel = "Final Project Report PDF",
+            DeliverableLabel = "Implementation and Testing Report",
             AllowedFileTypes = "pdf",
             Criteria = new List<TrackEvaluationCriterion>
             {
-                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Working Implementation", MaxMarks = 25, ScoringType = CriterionScoringType.Team },
-                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Final Report & Documentation", MaxMarks = 10, ScoringType = CriterionScoringType.Team },
-                new() { CollegeId = collegeId, OrderIndex = 3, Title = "Individual Viva Q&A", MaxMarks = 15, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Implementation completeness and integration", MaxMarks = 8, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Testing and functional correctness", MaxMarks = 5, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 3, Title = "Code/design quality and maintainability", MaxMarks = 2, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 4, Title = "Individual module implementation", MaxMarks = 6, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 5, Title = "Individual debugging and problem-solving ability", MaxMarks = 4, ScoringType = CriterionScoringType.Individual },
             },
         };
 
-        var seeded = new List<TrackEvaluationPhase> { p1, p2, p3 };
+        var p4 = new TrackEvaluationPhase
+        {
+            CollegeId = collegeId,
+            AcademicTrackId = trackId,
+            OrderIndex = 4,
+            Name = "Final Demonstration & Viva",
+            EvaluatorType = PhaseEvaluatorType.VivaPanel,
+            RequiresDeliverable = true,
+            DeliverableLabel = "Final Project Report",
+            AllowedFileTypes = "pdf",
+            Criteria = new List<TrackEvaluationCriterion>
+            {
+                new() { CollegeId = collegeId, OrderIndex = 1, Title = "Final functionality and completeness", MaxMarks = 8, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 2, Title = "Demonstration and working solution", MaxMarks = 4, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 3, Title = "Documentation quality", MaxMarks = 3, ScoringType = CriterionScoringType.Team },
+                new() { CollegeId = collegeId, OrderIndex = 4, Title = "Individual technical viva", MaxMarks = 12, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 5, Title = "Individual understanding of implemented modules", MaxMarks = 8, ScoringType = CriterionScoringType.Individual },
+                new() { CollegeId = collegeId, OrderIndex = 6, Title = "Individual ability to explain limitations and future improvements", MaxMarks = 5, ScoringType = CriterionScoringType.Individual },
+            },
+        };
+
+        var seeded = new List<TrackEvaluationPhase> { p1, p2, p3, p4 };
         await _context.TrackEvaluationPhases.AddRangeAsync(seeded, ct);
         await _context.SaveChangesAsync(ct);
         return seeded;
@@ -721,6 +804,7 @@ public class DynamicEvaluationController : ControllerBase
                 RequiresDeliverable = p.RequiresDeliverable,
                 DeliverableLabel = p.DeliverableLabel,
                 AllowedFileTypes = p.AllowedFileTypes,
+                DueDateUtc = p.DueDateUtc,
                 MaxMarks = criteria.Sum(c => c.MaxMarks),
                 Criteria = criteria,
             };
@@ -792,6 +876,7 @@ public class DynamicEvaluationController : ControllerBase
                 RequiresDeliverable = p.RequiresDeliverable,
                 DeliverableLabel = p.DeliverableLabel,
                 AllowedFileTypes = p.AllowedFileTypes,
+                DueDateUtc = p.DueDateUtc,
                 MaxMarks = criteria.Sum(c => c.MaxMarks),
                 Criteria = criteria,
                 Submission = sub == null ? null : new TeamPhaseSubmissionDto

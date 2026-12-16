@@ -353,6 +353,12 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                     className="h-8 text-xs"
                   />
 
+                  {phase.requiresDeliverable && !phase.submission && !(remarksMap[phase.phaseId] || "").trim() && (
+                    <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                      Deliverable has not been uploaded yet. Upload is required before locking marks (or enter an exception remark above).
+                    </p>
+                  )}
+
                   <div className="flex items-center justify-end gap-2">
                     <Button
                       variant="secondary"
@@ -366,6 +372,11 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                     <Button
                       variant="primary"
                       size="sm"
+                      disabled={
+                        phase.requiresDeliverable &&
+                        !phase.submission &&
+                        !(remarksMap[phase.phaseId] || "").trim()
+                      }
                       isLoading={submittingPhaseId === phase.phaseId}
                       onClick={() => void handleSubmitScores(phase, true)}
                     >

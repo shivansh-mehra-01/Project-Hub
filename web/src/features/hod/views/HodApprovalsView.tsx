@@ -97,8 +97,8 @@ export const HodApprovalsView: React.FC = () => {
   }, [exceptions]);
 
   const totalPendingDecisions = useMemo(() => {
-    return proposals.length + pendingExceptions.length;
-  }, [proposals.length, pendingExceptions.length]);
+    return proposals.length + pendingExceptions.length + gradeUnlocks.length;
+  }, [proposals.length, pendingExceptions.length, gradeUnlocks.length]);
 
   // Single Proposal Sign-Off
   const handleApproveProposal = async (teamId: string) => {
@@ -204,7 +204,7 @@ export const HodApprovalsView: React.FC = () => {
                 : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
             }`}
           >
-            <span>Governance Exceptions</span>
+            <span>Change Requests</span>
             <span
               className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
                 pendingExceptions.length > 0
@@ -213,6 +213,28 @@ export const HodApprovalsView: React.FC = () => {
               }`}
             >
               {pendingExceptions.length}
+            </span>
+          </button>
+
+          {/* Queue 3: Grade Unlocks */}
+          <button
+            type="button"
+            onClick={() => handleQueueChange("unlocks")}
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+              activeQueue === "unlocks"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+            }`}
+          >
+            <span>Grade Unlocks</span>
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
+                gradeUnlocks.length > 0
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-slate-200 text-slate-600"
+              }`}
+            >
+              {gradeUnlocks.length}
             </span>
           </button>
         </div>
