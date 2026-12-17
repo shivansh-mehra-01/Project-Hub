@@ -104,6 +104,7 @@ export function TeamChatPanel({
     queryKey: ["team-chat", teamId],
     queryFn: () => apiClient.get<TeamChatMessage[]>(`/api/teams/${teamId}/chat`),
     enabled: Boolean(teamId && guideName),
+    retry: 1,
     refetchInterval: 8000,
   });
 

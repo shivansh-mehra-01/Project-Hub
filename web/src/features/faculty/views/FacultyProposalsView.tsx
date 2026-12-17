@@ -57,12 +57,20 @@ export const FacultyProposalsView: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [teams, reqs] = await Promise.all([
+      const [teamsRes, reqsRes] = await Promise.allSettled([
         facultyApi.getMentoredTeams(),
         facultyApi.getGuideRequests(),
       ]);
-      setProposals(teams);
-      setGuideRequests(reqs);
+      if (teamsRes.status === "fulfilled") {
+        setProposals(teamsRes.value);
+      } else {
+        throw teamsRes.reason;
+      }
+      if (reqsRes.status === "fulfilled") {
+        setGuideRequests(reqsRes.value);
+      } else {
+        setGuideRequests([]);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load project proposals.";
       setError(msg);
