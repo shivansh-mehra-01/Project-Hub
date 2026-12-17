@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Search,
@@ -22,6 +23,8 @@ import {
   FacultyWorkloadDto,
 } from "@/lib/api";
 import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
+import { ProjectBankManager } from "@/features/shared/ProjectBankManager";
+import { VivaPanelsManager } from "@/features/shared/VivaPanelsManager";
 import { HodTablePagination } from "../components/HodTablePagination";
 import { HodProjectWindowsGrid } from "../components/HodProjectWindowsGrid";
 import {
@@ -39,12 +42,8 @@ type SortDirection = "asc" | "desc";
 export const HodProjectsView: React.FC = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
 
-  // Data states
-  const [projects, setProjects] = useState<HodProjectDto[]>([]);
-  const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
-  const [faculty, setFaculty] = useState<FacultyWorkloadDto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Filter states
@@ -78,7 +77,6 @@ export const HodProjectsView: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Sync initial query parameters from URL
   useEffect(() => {
     const newParam = searchParams.get("new");
     const trackParam = searchParams.get("trackId");
@@ -114,7 +112,6 @@ export const HodProjectsView: React.FC = () => {
     }
   }, [searchParams]);
 
-  // Debounce search input (250ms)
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
@@ -123,28 +120,30 @@ export const HodProjectsView: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
+  const projectsPageQuery = useQuery({
+    queryKey: ["hod", "projects-page"],
+    queryFn: async () => {
       const [projRes, tracksRes, facRes] = await Promise.allSettled([
         hodApi.getProjects(),
         hodApi.getTracks(),
         hodApi.getFaculty(),
       ]);
+      return {
+        projects: projRes.status === "fulfilled" && projRes.value ? projRes.value : [],
+        tracks: tracksRes.status === "fulfilled" && tracksRes.value ? tracksRes.value : [],
+        faculty: facRes.status === "fulfilled" && facRes.value ? facRes.value : [],
+      };
+    },
+  });
 
-      if (projRes.status === "fulfilled" && projRes.value) setProjects(projRes.value);
-      if (tracksRes.status === "fulfilled" && tracksRes.value) setTracks(tracksRes.value);
-      if (facRes.status === "fulfilled" && facRes.value) setFaculty(facRes.value);
-    } catch (err) {
-      console.warn("Failed to load projects data:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const projects = projectsPageQuery.data?.projects ?? [];
+  const tracks = projectsPageQuery.data?.tracks ?? [];
+  const faculty = projectsPageQuery.data?.faculty ?? [];
+  const loading = projectsPageQuery.isLoading;
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const loadData = () => {
+    void queryClient.invalidateQueries({ queryKey: ["hod", "projects-page"] });
+  };
 
   // Reset pagination when any filter changes
   const handleFilterChange = (setter: (val: any) => void, value: any) => {
@@ -408,6 +407,10 @@ export const HodProjectsView: React.FC = () => {
                 loadData();
               }}
             />
+          ) : selectedWindow && windowInnerTab === "ideas" ? (
+            <ProjectBankManager trackId={selectedWindow.id} defaultAuthorLabel="HOD" />
+          ) : selectedWindow && windowInnerTab === "panels" ? (
+            <VivaPanelsManager trackId={selectedWindow.id} />
           ) : selectedWindow && windowInnerTab === "rules" ? (
             /* Inner Tab: Rules & Deadlines */
             <Card className="border-slate-200/80 bg-white">
@@ -416,7 +419,7 @@ export const HodProjectsView: React.FC = () => {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">Window Rules &amp; Schedule</h3>
                     <p className="text-xs text-slate-500">
-                      Team formation constraints, coordinator assignment, and evaluation weightages.
+                      Team formation constraints, coordinator assignment, and registration deadlines.
                     </p>
                   </div>
                   <Button
@@ -449,14 +452,15 @@ export const HodProjectsView: React.FC = () => {
                       <div>
                         <span className="text-slate-500 block">Team Size</span>
                         <span className="font-semibold text-slate-900">
-                          {selectedWindow.minTeamSize} – {selectedWindow.maxTeamSize} members
+                          {selectedWindow.minTeamSize === selectedWindow.maxTeamSize
+                            ? `Exactly ${selectedWindow.minTeamSize} members`
+                            : `${selectedWindow.minTeamSize} – ${selectedWindow.maxTeamSize} members`}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">Cross-Branch / Interdisc.</span>
+                        <span className="text-slate-500 block">Team Eligibility</span>
                         <span className="font-semibold text-slate-900">
-                          {selectedWindow.allowCrossBranchTeams ? "Cross-Branch" : "Same Branch"} •{" "}
-                          {selectedWindow.allowInterdisciplinaryTeams ? "Interdisciplinary" : "Single Disc."}
+                          {selectedWindow.allowCrossBranchTeams ? "Cross-Branch Allowed" : "Same Branch Only"}
                         </span>
                       </div>
                     </div>
@@ -464,7 +468,7 @@ export const HodProjectsView: React.FC = () => {
 
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Deadlines &amp; Evaluation Weights
+                      Deadlines &amp; Evaluation
                     </h4>
                     <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 border border-slate-100">
                       <div>
@@ -488,15 +492,18 @@ export const HodProjectsView: React.FC = () => {
                         <span className="font-semibold text-slate-900">
                           {selectedWindow.finalSubmissionDeadlineUtc
                             ? new Date(selectedWindow.finalSubmissionDeadlineUtc).toLocaleDateString("en-IN")
-                            : "Not set"}
+                            : "Managed per Stage"}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">Weight Split (G / M / V)</span>
-                        <span className="font-semibold text-slate-900">
-                          {selectedWindow.guideWeightPct}% / {selectedWindow.midTermWeightPct}% /{" "}
-                          {selectedWindow.finalVivaWeightPct}%
-                        </span>
+                        <span className="text-slate-500 block">Evaluation Plan</span>
+                        <button
+                          type="button"
+                          onClick={() => setWindowInnerTab("evaluation")}
+                          className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          Stages &amp; Evaluation →
+                        </button>
                       </div>
                     </div>
                   </div>

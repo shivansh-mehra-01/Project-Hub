@@ -31,7 +31,7 @@ export const ProposalDecisionModal: React.FC<ProposalDecisionModalProps> = ({
   const isReject = decisionType === "reject";
 
   const getTitle = () => {
-    if (isEndorse) return `Endorse Project Proposal (${teamCode})`;
+    if (isEndorse) return `Approve Project Proposal (${teamCode})`;
     if (isReturn) return `Return Proposal for Revision (${teamCode})`;
     return `Reject Project Proposal (${teamCode})`;
   };
@@ -65,8 +65,8 @@ export const ProposalDecisionModal: React.FC<ProposalDecisionModalProps> = ({
       <div className="space-y-4">
         {isEndorse ? (
           <p className="text-xs text-[#475569] leading-relaxed">
-            Are you sure you want to endorse this proposal? The team will advance to{" "}
-            <strong className="text-[#0F172A]">Pending Coordinator</strong> status for departmental scheduling and review.
+            Are you sure you want to approve this proposal? The team will move to{" "}
+            <strong className="text-[#0F172A]">Pending Coordinator</strong> status for department review and scheduling.
           </p>
         ) : (
           <div>
@@ -74,8 +74,8 @@ export const ProposalDecisionModal: React.FC<ProposalDecisionModalProps> = ({
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <span>
                 {isReturn
-                  ? "Returning resets the team to Draft status and unlocks the roster for revisions. Your guide assignment will be preserved."
-                  : "Rejecting resets the team to Draft status and revokes your guide assignment so students can formulate a new scope."}
+                  ? "Returning resets the team to Draft status so they can edit their proposal. Your guide assignment will be kept."
+                  : "Rejecting resets the team to Draft status and removes your guide assignment so students can choose a new topic."}
               </span>
             </div>
             <label className="text-xs font-semibold text-[#0F172A] block mb-1">
@@ -113,7 +113,7 @@ export const ProposalDecisionModal: React.FC<ProposalDecisionModalProps> = ({
             onClick={handleAction}
             isLoading={isSubmitting}
           >
-            {isEndorse ? "Confirm Endorsement" : isReturn ? "Return to Team" : "Confirm Rejection"}
+            {isEndorse ? "Confirm Approval" : isReturn ? "Return to Team" : "Confirm Rejection"}
           </Button>
         </div>
       </div>

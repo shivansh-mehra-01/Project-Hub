@@ -15,6 +15,8 @@ import {
   Calendar,
   Link2,
   Upload,
+  Edit3,
+  CheckCircle2,
 } from "lucide-react";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
@@ -187,6 +189,8 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   onSaved,
 }) => {
   const [phases, setPhases] = useState<EvaluationPhaseDto[]>([]);
+  const [savedPhases, setSavedPhases] = useState<EvaluationPhaseDto[]>([]);
+  const [isEditing, setIsEditing] = useState(false);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -203,6 +207,8 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
         if (!active) return;
         const loaded = (plan.phases ?? []).map(normalizePhase);
         setPhases(loaded);
+        setSavedPhases(loaded.map(normalizePhase));
+        setIsEditing(loaded.length === 0);
         setExpandedIdx(loaded.length > 0 ? 0 : null);
       })
       .catch((err: unknown) => {
@@ -512,9 +518,16 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
           criteria: p.isGraded === false ? [] : p.criteria,
         };
       });
+      const isUpdating = savedPhases.length > 0;
       const saved = await dynamicEvalApi.saveTrackPlan(trackId, payload);
-      setPhases((saved.phases ?? []).map(normalizePhase));
-      showToast("Stages & evaluation plan saved.", "success");
+      const normalized = (saved.phases ?? []).map(normalizePhase);
+      setPhases(normalized);
+      setSavedPhases(normalized.map(normalizePhase));
+      setIsEditing(false);
+      showToast(
+        isUpdating ? "Stages & evaluation plan updated." : "Stages & evaluation plan saved.",
+        "success"
+      );
       onSaved?.(saved);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -610,6 +623,127 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
     );
   }
 
+  if (phases.length > 0 && !isEditing) {
+    return (
+      <div className="space-y-4">
+        {/* Saved Plan Summary Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="success" size="sm">
+              <CheckCircle2 className="w-3 h-3 mr-1" />
+              Plan Saved
+            </Badge>
+            <Badge variant="neutral" size="sm">
+              {phases.length} {phases.length === 1 ? "Stage" : "Stages"}
+            </Badge>
+            <Badge variant="success" size="sm">
+              Total: {totalMarks} Marks
+            </Badge>
+            {totalMarks > 0 && (
+              <span className="text-xs text-slate-600 hidden sm:inline">
+                Team: <strong className="text-slate-800">{teamMarks}</strong> • Individual:{" "}
+                <strong className="text-slate-800">{individualMarks}</strong>
+              </span>
+            )}
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setIsEditing(true);
+            }}
+          >
+            <Edit3 className="w-3.5 h-3.5 mr-1" />
+            Edit Plan
+          </Button>
+        </div>
+
+        {/* Read-Only Saved Stages */}
+        <div className="space-y-3">
+          {phases.map((phase, pIdx) => {
+            const isGraded = phase.isGraded !== false;
+            const phaseSum = isGraded
+              ? phase.criteria.reduce((s, c) => s + (Number(c.maxMarks) || 0), 0)
+              : 0;
+            const deliverables = phase.deliverables ?? [];
+            return (
+              <div
+                key={phase.id || `saved-stage-${pIdx}`}
+                className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center shrink-0">
+                      {pIdx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900">
+                        {phase.name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
+                        <span>
+                          {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}
+                        </span>
+                        <span>•</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {formatDateRange(phase.startDateUtc, phase.dueDateUtc)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant={isGraded ? "success" : "neutral"} size="sm">
+                    {isGraded ? `${phaseSum} Marks` : "Un-graded"}
+                  </Badge>
+                </div>
+
+                {deliverables.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pl-10">
+                    <span className="text-[11px] font-medium text-slate-500">Deliverables:</span>
+                    {deliverables.map((d, dIdx) => (
+                      <span
+                        key={d.id || dIdx}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700"
+                      >
+                        {d.kind === "Link" ? (
+                          <Link2 className="w-3 h-3 text-slate-400" />
+                        ) : (
+                          <Upload className="w-3 h-3 text-slate-400" />
+                        )}
+                        {d.title}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {isGraded && phase.criteria.length > 0 && (
+                  <div className="pl-10 space-y-1">
+                    {phase.criteria.map((c, cIdx) => (
+                      <div
+                        key={c.id || cIdx}
+                        className="flex items-center justify-between text-xs text-slate-600 rounded-lg bg-slate-50/70 px-3 py-1.5"
+                      >
+                        <span>
+                          {c.title}{" "}
+                          <span className="text-[10px] text-slate-400">
+                            ({c.scoringType === "Individual" ? "Individual" : "Team"})
+                          </span>
+                        </span>
+                        <span className="font-semibold text-slate-800">{c.maxMarks} Marks</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Top Summary & Save Bar */}
@@ -629,10 +763,28 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
           )}
         </div>
 
-        <Button variant="primary" size="sm" onClick={handleSave} isLoading={saving}>
-          <Save className="w-3.5 h-3.5 mr-1" />
-          Save Plan
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={saving}
+            onClick={() => {
+              setError(null);
+              if (savedPhases.length > 0) {
+                setPhases(savedPhases.map(normalizePhase));
+                setIsEditing(false);
+              } else {
+                setPhases([]);
+              }
+            }}
+          >
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" onClick={handleSave} isLoading={saving}>
+            <Save className="w-3.5 h-3.5 mr-1" />
+            {savedPhases.length > 0 ? "Update Plan" : "Save Plan"}
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -742,9 +894,10 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
                     <div className="md:col-span-4">
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Stage Title
+                        Stage Title <span className="text-rose-500">*</span>
                       </label>
                       <Input
+                        required
                         value={phase.name}
                         onChange={(e) => updatePhase(pIdx, { name: e.target.value })}
                         placeholder="e.g. Architecture & Design Review"

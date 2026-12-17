@@ -4255,7 +4255,7 @@ public class StudentController : ControllerBase
                 ProjectTeamId = team.Id,
                 UserId = studentId,
                 IsTeamLead = false,
-                ModuleResponsibility = "Core Module Contributor",
+                ModuleResponsibility = "Team Member",
                 IsActive = true,
                 JoinedAtUtc = DateTime.UtcNow
             };

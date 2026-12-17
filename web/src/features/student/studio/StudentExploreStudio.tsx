@@ -77,7 +77,8 @@ export function StudentExploreStudio() {
   // Join Request Drawer
   const [joinTargetTeamId, setJoinTargetTeamId] = useState<string | null>(null);
   const [joinTargetTitle, setJoinTargetTitle] = useState("");
-  const [desiredRole, setDesiredRole] = useState("Full-Stack Developer");
+  const [desiredRole, setDesiredRole] = useState("");
+  const [joinSkills, setJoinSkills] = useState("");
   const [joinMessage, setJoinMessage] = useState("");
   const [selectedApplicant, setSelectedApplicant] = useState<TeamJoinRequestDto | null>(null);
   const [selectedIdea, setSelectedIdea] = useState<ProjectIdeaItemDto | null>(null);
@@ -172,11 +173,20 @@ export function StudentExploreStudio() {
     setBusy(true);
     try {
       await studentApi.sendJoinRequest(joinTargetTeamId, {
-        desiredRole: desiredRole.trim() || "Developer",
+        desiredRole: desiredRole.trim() || "Team Member",
         message: joinMessage.trim() || undefined,
       });
+      const parsedSkills = joinSkills
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parsedSkills.length > 0) {
+        studentApi.updateProfile({ skills: parsedSkills }).catch(() => {});
+      }
       showToast("Join request sent!", "success");
       setJoinTargetTeamId(null);
+      setDesiredRole("");
+      setJoinSkills("");
       setJoinMessage("");
       queryClient.invalidateQueries({ queryKey: ["student", "explore-teams"] });
       queryClient.invalidateQueries({ queryKey: ["student", "my-join-requests"] });
@@ -290,15 +300,13 @@ export function StudentExploreStudio() {
     [bankIdeas, selectedBankIdeaId]
   );
 
-  React.useEffect(() => {
-    if (!selectedBankIdeaId && bankIdeas.length > 0 && selectedBankIdeaId !== "__custom__") {
-      setSelectedBankIdeaId(bankIdeas[0].id);
-    }
-  }, [bankIdeas, selectedBankIdeaId]);
-
   const submitExploreCreateTeam = async (publishNow: boolean) => {
     if (teamName.trim().length < 2) {
       showToast("Team Name is required.", "warning");
+      return;
+    }
+    if (!selectedBankIdeaId) {
+      showToast("Please select a project from the bank or enter custom project details.", "warning");
       return;
     }
     if (creatorRole.trim().length < 2) {
@@ -455,34 +463,71 @@ export function StudentExploreStudio() {
             )}
 
             {(myRequestsQuery.data || []).filter((r) => r.status === "Pending").length > 0 && (
-              <StudioCard className="space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Your Outgoing Join Requests
-                </h2>
-                <div className="grid gap-2 sm:grid-cols-2">
+              <StudioCard className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Your Outgoing Join Requests
+                  </h2>
+                  <StudioBadge tone="amber">
+                    {(myRequestsQuery.data || []).filter((r) => r.status === "Pending").length} Pending
+                  </StudioBadge>
+                </div>
+                <div className="space-y-2.5">
                   {(myRequestsQuery.data || [])
                     .filter((r) => r.status === "Pending")
-                    .map((req) => (
-                      <div
-                        key={req.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 px-3 py-2 dark:border-slate-800"
-                      >
-                        <div>
-                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {req.projectTitle} ({req.teamCode})
-                          </p>
-                          <p className="text-[11px] text-slate-500">Role: {req.desiredRole}</p>
-                        </div>
-                        <StudioButton
-                          size="sm"
-                          variant="ghost"
-                          loading={busy}
-                          onClick={() => handleCancelJoinRequest(req.id)}
+                    .map((req) => {
+                      const matchedTeam = (teamsQuery.data || []).find(
+                        (t) => t.teamId === req.projectTeamId || t.teamCode === req.teamCode
+                      );
+                      const teamLead = matchedTeam?.members?.find((m) => m.isTeamLead);
+                      return (
+                        <div
+                          key={req.id}
+                          className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800"
                         >
-                          Cancel
-                        </StudioButton>
-                      </div>
-                    ))}
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {matchedTeam?.teamName || req.projectTitle}
+                              </p>
+                              <StudioBadge tone="emerald">{req.teamCode}</StudioBadge>
+                              <StudioBadge tone="amber">{req.status}</StudioBadge>
+                            </div>
+                            {matchedTeam?.teamName && (
+                              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                                Project: {req.projectTitle}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                              <span>
+                                Requested Role: <strong className="text-slate-700">{req.desiredRole}</strong>
+                              </span>
+                              {teamLead && (
+                                <span>
+                                  Team Lead: <strong className="text-slate-700">{teamLead.fullName}</strong>
+                                </span>
+                              )}
+                              {matchedTeam?.academicTrackName && (
+                                <span>{matchedTeam.academicTrackName}</span>
+                              )}
+                            </div>
+                            {req.message && (
+                              <p className="text-[11px] italic text-slate-500">
+                                &ldquo;{req.message}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                          <StudioButton
+                            size="sm"
+                            variant="ghost"
+                            loading={busy}
+                            onClick={() => handleCancelJoinRequest(req.id)}
+                          >
+                            Cancel Request
+                          </StudioButton>
+                        </div>
+                      );
+                    })}
                 </div>
               </StudioCard>
             )}
@@ -505,7 +550,7 @@ export function StudentExploreStudio() {
                 }
               />
             ) : (
-              <div className="grid gap-5 rounded-2xl border border-slate-200/80 bg-[#F1F5F9] p-4 md:grid-cols-2">
+              <div className="space-y-3">
                 {(teamsQuery.data || []).map((t) => {
                   const isMyTeam = Boolean(
                     dashboard?.activeProject?.teamId === t.teamId ||
@@ -514,124 +559,135 @@ export function StudentExploreStudio() {
                   const pendingForMyTeam = isMyTeam
                     ? (rosterQuery.data?.incomingJoinRequests || []).filter((r) => r.status === "Pending").length
                     : 0;
+                  const teamLead = t.members?.find((m) => m.isTeamLead);
                   const rawAbs = t.abstract?.trim() || "";
                   const psMatch = rawAbs.match(/Problem Statement:\s*([\s\S]*?)(?=\n\s*Proposed Solution:|$)/i);
                   const solMatch = rawAbs.match(/Proposed Solution:\s*([\s\S]*)/i);
 
                   return (
-                  <div
-                    key={t.teamId}
-                    className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
-                  >
-                    <div className="space-y-3.5">
-                      {/* Header: Icon + Badges + Title + Slots */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+                    <div
+                      key={t.teamId}
+                      className="flex flex-col gap-4 rounded-xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs transition-all duration-150 hover:border-emerald-300 hover:shadow-sm lg:flex-row lg:items-center lg:justify-between lg:gap-6"
+                    >
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        {/* Header: Icon + Team Name + Code + Project Title */}
+                        <div className="flex items-start gap-3.5">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
                             <Cpu className="h-5 w-5" />
                           </div>
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm font-bold text-[#0F172A]">
+                                {t.teamName || t.title}
+                              </h3>
                               <StudioBadge tone="emerald">{t.teamCode}</StudioBadge>
                               {isMyTeam && <StudioBadge tone="emerald">Your Team</StudioBadge>}
                               {pendingForMyTeam > 0 && (
                                 <StudioBadge tone="amber">{pendingForMyTeam} Request(s)</StudioBadge>
                               )}
                             </div>
-                            <h3 className="mt-1.5 text-sm font-bold leading-snug text-[#0F172A]">
-                              {t.title}
-                            </h3>
+                            {t.teamName && (
+                              <p className="mt-0.5 text-xs font-medium text-slate-700">
+                                {t.title}
+                              </p>
+                            )}
                           </div>
                         </div>
 
-                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-[#047857]">
-                          <Users className="h-3.5 w-3.5" />
-                          {t.availableSlots} slot{t.availableSlots === 1 ? "" : "s"} left
-                        </span>
+                        {/* Structured Problem Statement & Proposed Solution */}
+                        {psMatch || solMatch ? (
+                          <div className="space-y-1.5 pl-[54px]">
+                            {psMatch?.[1]?.trim() && (
+                              <div className="flex items-start gap-2 text-xs leading-relaxed text-[#475569]">
+                                <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                                <p className="line-clamp-2">
+                                  <strong className="text-[#047857]">Problem Statement:</strong>{" "}
+                                  {psMatch[1].trim()}
+                                </p>
+                              </div>
+                            )}
+                            {solMatch?.[1]?.trim() && (
+                              <div className="flex items-start gap-2 text-xs leading-relaxed text-[#475569]">
+                                <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                                <p className="line-clamp-2">
+                                  <strong className="text-[#047857]">Proposed Solution:</strong>{" "}
+                                  {solMatch[1].trim()}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        ) : rawAbs ? (
+                          <p className="line-clamp-2 pl-[54px] text-xs leading-relaxed text-[#475569]">
+                            {rawAbs}
+                          </p>
+                        ) : null}
+
+                        {/* Domain & Required Skills / Roles */}
+                        {(t.domainTag || (t.requiredSkills && t.requiredSkills.length > 0)) && (
+                          <div className="flex flex-wrap items-center gap-1.5 pl-[54px]">
+                            {t.domainTag && <StudioBadge tone="sky">{t.domainTag}</StudioBadge>}
+                            {(t.requiredSkills || []).map((sk) => (
+                              <span
+                                key={sk}
+                                className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700"
+                              >
+                                <Code2 className="h-3 w-3 text-slate-500" />
+                                {sk}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
-                      {/* Structured Problem Statement & Proposed Solution */}
-                      {psMatch || solMatch ? (
-                        <div className="space-y-2">
-                          {psMatch?.[1]?.trim() && (
-                            <div className="flex items-start gap-2 text-xs leading-relaxed text-[#475569]">
-                              <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#047857]" />
-                              <p className="line-clamp-2">
-                                <strong className="text-[#047857]">Problem Statement:</strong>{" "}
-                                {psMatch[1].trim()}
-                              </p>
-                            </div>
-                          )}
-                          {solMatch?.[1]?.trim() && (
-                            <div className="flex items-start gap-2 text-xs leading-relaxed text-[#475569]">
-                              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#047857]" />
-                              <p className="line-clamp-2">
-                                <strong className="text-[#047857]">Proposed Solution:</strong>{" "}
-                                {solMatch[1].trim()}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="line-clamp-3 text-xs leading-relaxed text-[#475569]">
-                          {rawAbs}
-                        </p>
-                      )}
-
-                      {/* Skills / Domain */}
-                      {(t.domainTag || (t.requiredSkills && t.requiredSkills.length > 0)) && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {t.domainTag && <StudioBadge tone="sky">{t.domainTag}</StudioBadge>}
-                          {(t.requiredSkills || []).slice(0, 4).map((sk) => (
-                            <span
-                              key={sk}
-                              className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                            >
-                              <Code2 className="h-3 w-3 text-slate-500" />
-                              {sk}
+                      {/* Right Side: Slots, Lead, Track, Members & Action */}
+                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
+                        <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-end lg:gap-1">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
+                            <Users className="h-3.5 w-3.5" />
+                            {t.availableSlots} slot{t.availableSlots === 1 ? "" : "s"} left
+                          </span>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#64748B]">
+                            {teamLead && (
+                              <span className="inline-flex items-center gap-1">
+                                <User className="h-3.5 w-3.5 text-slate-400" />
+                                Lead: {teamLead.fullName}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <GraduationCap className="h-3.5 w-3.5 text-slate-400" />
+                              {t.academicTrackName}
                             </span>
-                          ))}
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3.5 w-3.5 text-slate-400" />
+                              {t.currentMemberCount} / {t.maxTeamSize} Members
+                            </span>
+                          </div>
                         </div>
-                      )}
-                    </div>
 
-                    {/* Footer */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
-                      <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-[#64748B]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <GraduationCap className="h-3.5 w-3.5 text-slate-400" />
-                          {t.academicTrackName}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <Users className="h-3.5 w-3.5 text-slate-400" />
-                          {t.currentMemberCount} / {t.maxTeamSize} Members
-                        </span>
+                        {isMyTeam ? (
+                          <StudioButton
+                            size="sm"
+                            onClick={() => router.push("/student")}
+                          >
+                            Manage in Workspace <ExternalLink className="h-3.5 w-3.5" />
+                          </StudioButton>
+                        ) : isAllocated ? (
+                          <StudioBadge tone="neutral">Already in a Team</StudioBadge>
+                        ) : t.myJoinRequestStatus === "Pending" ? (
+                          <StudioBadge tone="amber">Requested</StudioBadge>
+                        ) : (
+                          <StudioButton
+                            size="sm"
+                            onClick={() => {
+                              setJoinTargetTeamId(t.teamId);
+                              setJoinTargetTitle(t.teamName ? `${t.teamName} — ${t.title}` : t.title);
+                            }}
+                          >
+                            <Send className="h-3.5 w-3.5" /> Request to Join
+                          </StudioButton>
+                        )}
                       </div>
-
-                      {isMyTeam ? (
-                        <StudioButton
-                          size="sm"
-                          onClick={() => router.push("/student")}
-                        >
-                          Manage in Workspace <ExternalLink className="h-3.5 w-3.5" />
-                        </StudioButton>
-                      ) : isAllocated ? (
-                        <StudioBadge tone="neutral">Already in a Team</StudioBadge>
-                      ) : t.myJoinRequestStatus === "Pending" ? (
-                        <StudioBadge tone="amber">Requested</StudioBadge>
-                      ) : (
-                        <StudioButton
-                          size="sm"
-                          onClick={() => {
-                            setJoinTargetTeamId(t.teamId);
-                            setJoinTargetTitle(t.title);
-                          }}
-                        >
-                          <Send className="h-3.5 w-3.5" /> Request to Join
-                        </StudioButton>
-                      )}
                     </div>
-                  </div>
                   );
                 })}
               </div>
@@ -716,7 +772,7 @@ export function StudentExploreStudio() {
                       description="Propose your own project idea for coordinator approval."
                     />
                   ) : (
-                    <div className="grid gap-4 rounded-2xl border border-slate-200/80 bg-[#F1F5F9] p-4 md:grid-cols-2 lg:grid-cols-3">
+                    <div className="space-y-2.5">
                       {(ideasQuery.data?.existingIdeas || [])
                         .filter((idea) => {
                           if (!search.trim()) return true;
@@ -735,36 +791,33 @@ export function StudentExploreStudio() {
                           return (
                             <div
                               key={idea.id}
-                              className="flex flex-col justify-between space-y-3.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                              className="flex flex-col gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs transition-all duration-150 hover:border-emerald-300 hover:shadow-sm sm:flex-row sm:items-center sm:justify-between sm:gap-5"
                             >
-                              <div className="space-y-3">
-                                <div className="flex items-start justify-between gap-2.5">
-                                  <div className="flex min-w-0 items-start gap-3">
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
-                                      <DomainIcon className="h-5 w-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">
-                                        {idea.domainTag || "Research"}
-                                      </span>
-                                      <h3 className="mt-1 line-clamp-2 text-sm font-bold leading-snug text-[#0F172A]">
-                                        {idea.title}
-                                      </h3>
-                                    </div>
-                                  </div>
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/70 px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">
-                                    ✓ {idea.status}
-                                  </span>
+                              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+                                  <DomainIcon className="h-5 w-5" />
                                 </div>
-
-                                <p className="line-clamp-2 text-xs leading-relaxed text-[#475569]">
-                                  <strong className="text-[#0F172A]">Problem Statement:</strong>{" "}
-                                  {excerpt}
-                                </p>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h3 className="text-sm font-semibold text-[#0F172A]">
+                                      {idea.title}
+                                    </h3>
+                                    <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">
+                                      {idea.domainTag || "Research"}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
+                                      ✓ {idea.status}
+                                    </span>
+                                  </div>
+                                  <p className="line-clamp-2 text-xs leading-relaxed text-[#475569]">
+                                    <strong className="font-medium text-[#0F172A]">Problem:</strong>{" "}
+                                    {excerpt}
+                                  </p>
+                                </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#64748B]">
+                              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5 sm:border-t-0 sm:pt-0">
+                                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#64748B] sm:flex-col sm:items-end sm:gap-0.5">
                                   <span className="inline-flex items-center gap-1">
                                     <GraduationCap className="h-3.5 w-3.5 text-slate-400" />
                                     {idea.trackName}
@@ -777,9 +830,9 @@ export function StudentExploreStudio() {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedIdea(idea)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-[#0F172A] transition-colors hover:border-[#047857] hover:bg-[#047857] hover:text-white"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#047857] hover:bg-[#047857] hover:text-white cursor-pointer"
                                 >
-                                  View Details <ArrowRight className="h-3 w-3" />
+                                  View Details <ArrowRight className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             </div>
@@ -835,7 +888,18 @@ export function StudentExploreStudio() {
               </StudioBadge>
             </div>
 
-            <form onSubmit={handleCreateTeam} className="grid gap-7 lg:grid-cols-12">
+            <form
+              onSubmit={handleCreateTeam}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+                ) {
+                  e.preventDefault();
+                }
+              }}
+              className="grid gap-7 lg:grid-cols-12"
+            >
               {/* Left 7 Columns: Step 1 & Step 2 */}
               <div className="space-y-6 lg:col-span-7">
                 {/* Step 1: Project & Team Identity */}
@@ -889,10 +953,12 @@ export function StudentExploreStudio() {
                     Select Project <span className="text-rose-500">*</span>
                   </label>
                   <select
-                    value={selectedBankIdeaId || "__custom__"}
+                    required
+                    value={selectedBankIdeaId}
                     onChange={(e) => setSelectedBankIdeaId(e.target.value)}
                     className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
                   >
+                    <option value="">Select a project...</option>
                     {bankIdeas.length > 0 && (
                       <optgroup label="Department Project Bank & Approved Ideas">
                         {bankIdeas.map((idea) => (
@@ -920,7 +986,7 @@ export function StudentExploreStudio() {
                       {selectedBankIdea.problemStatement || selectedBankIdea.abstract}
                     </p>
                   </div>
-                ) : (
+                ) : selectedBankIdeaId === "__custom__" ? (
                   <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
@@ -963,7 +1029,7 @@ export function StudentExploreStudio() {
                       />
                     </div>
                   </div>
-                )}
+                ) : null}
                 </div>
 
                 {/* Step 2: Your Role & Skills */}
@@ -1211,7 +1277,7 @@ export function StudentExploreStudio() {
                       Your Role &amp; Skills
                     </span>
                     <p className="mt-0.5 font-medium text-slate-800">
-                      {creatorRole.trim() || "Team Lead"}
+                      {creatorRole.trim() || "Not set"}
                     </p>
                     {yourSkills.some((s) => s.trim()) && (
                       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1321,9 +1387,9 @@ export function StudentExploreStudio() {
                         {targetTeam.requiredSkills && targetTeam.requiredSkills.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <span className="text-[11px] font-medium text-slate-500">
-                              Needed skills:
+                              Needed skills / roles:
                             </span>
-                            {targetTeam.requiredSkills.slice(0, 5).map((sk) => (
+                            {targetTeam.requiredSkills.map((sk) => (
                               <span
                                 key={sk}
                                 className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
@@ -1342,37 +1408,56 @@ export function StudentExploreStudio() {
                     <label className="block text-[13px] font-semibold text-slate-800">
                       Desired Role <span className="text-rose-500">*</span>
                     </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        "Full-Stack Developer",
-                        "Backend Developer",
-                        "Frontend / UI",
-                        "ML / Data",
-                        "QA & Docs",
-                      ].map((roleOption) => {
-                        const active = desiredRole.trim().toLowerCase() === roleOption.toLowerCase();
-                        return (
-                          <button
-                            key={roleOption}
-                            type="button"
-                            onClick={() => setDesiredRole(roleOption)}
-                            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                              active
-                                ? "border-[#047857] bg-emerald-50 text-[#047857]"
-                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
-                            }`}
-                          >
-                            {roleOption}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {(() => {
+                      const targetTeam = (teamsQuery.data || []).find(
+                        (t) => t.teamId === joinTargetTeamId
+                      );
+                      const leaderRoles = targetTeam?.requiredSkills || [];
+                      if (leaderRoles.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap gap-1.5">
+                          {leaderRoles.map((roleOption) => {
+                            const active =
+                              desiredRole.trim().toLowerCase() === roleOption.toLowerCase();
+                            return (
+                              <button
+                                key={roleOption}
+                                type="button"
+                                onClick={() => setDesiredRole(roleOption)}
+                                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                                  active
+                                    ? "border-[#047857] bg-emerald-50 text-[#047857]"
+                                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                                }`}
+                              >
+                                {roleOption}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                     <input
                       type="text"
                       required
                       value={desiredRole}
                       onChange={(e) => setDesiredRole(e.target.value)}
-                      placeholder="e.g., Full-Stack Developer"
+                      placeholder="Select a role above or enter your role"
+                      className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
+                    />
+                  </div>
+
+                  {/* Your Skills */}
+                  <div>
+                    <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
+                      Your Skills{" "}
+                      <span className="font-normal text-slate-400">(Comma-separated)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={joinSkills}
+                      onChange={(e) => setJoinSkills(e.target.value)}
+                      placeholder="e.g., React, Python, UI/UX"
                       className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
                     />
                   </div>

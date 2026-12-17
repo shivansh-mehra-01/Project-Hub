@@ -345,32 +345,6 @@ public class PlatformController : ControllerBase
 
         await _context.CollegeTenants.AddAsync(tenant);
 
-        var isRgpv = !string.IsNullOrWhiteSpace(affiliatingUniversity) &&
-                     affiliatingUniversity.Contains("RGPV", StringComparison.OrdinalIgnoreCase);
-        var schemeCode = isRgpv ? "RGPV-AICTE-FLEX" : "AUTONOMOUS-CBCS";
-
-        var courseProgram = new CourseProgram
-        {
-            CollegeId = tenant.Id,
-            Name = "Bachelor of Technology",
-            Code = "BTECH",
-            Level = AcademicProgramLevel.UG,
-            TotalSemesters = 8,
-            IsActive = true
-        };
-        await _context.CoursePrograms.AddAsync(courseProgram);
-
-        var curriculumScheme = new CurriculumScheme
-        {
-            CollegeId = tenant.Id,
-            CourseProgramId = courseProgram.Id,
-            SchemeCode = schemeCode,
-            SchemeVersion = DateTime.UtcNow.Year.ToString(),
-            EffectiveAdmissionYear = DateTime.UtcNow.Year,
-            IsActive = true
-        };
-        await _context.CurriculumSchemes.AddAsync(curriculumScheme);
-
         var currentYear = DateTime.UtcNow.Year;
         var academicSession = new AcademicSession
         {

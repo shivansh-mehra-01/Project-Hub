@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Send, Search } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Clock, Download, Send, Search, Users } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { PageHeader } from "@/design-system/patterns/PageHeader";
 import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageStates";
@@ -10,74 +11,94 @@ import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { Card, CardContent } from "@/design-system/components/Card";
 import { Input } from "@/design-system/components/Input";
-import { hodApi, CollegeTrackDto } from "@/lib/api";
+import { hodApi, CollegeTrackDto, HodProjectDto } from "@/lib/api";
 import { dynamicEvalApi, DynamicTrackResultsDto } from "@/lib/api/dynamicEvalApi";
 import { showToast } from "@/lib/toast";
 
 export const HodReportsView: React.FC = () => {
   useDashboardHeader({ title: "Results & Reports" });
+  const queryClient = useQueryClient();
 
-  const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
   const [selectedTrackId, setSelectedTrackId] = useState<string>("");
-  const [results, setResults] = useState<DynamicTrackResultsDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "EVALUATED" | "PENDING">("ALL");
   const [publishing, setPublishing] = useState(false);
   const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    hodApi
-      .getTracks()
-      .then((list) => {
-        if (!active) return;
-        const arr = list || [];
-        setTracks(arr);
-        if (arr.length > 0) setSelectedTrackId(arr[0].id);
-        else setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setError((err as Error)?.message || "Failed to load tracks.");
-          setLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const tracksQuery = useQuery({
+    queryKey: ["hod", "tracks"],
+    queryFn: () => hodApi.getTracks(),
+  });
 
-  const loadResults = useCallback(async (trackId: string) => {
-    if (!trackId) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await dynamicEvalApi.getTrackResults(trackId);
-      setResults(data);
-    } catch (err: unknown) {
-      setError((err as Error)?.message || "Failed to load track results.");
-    } finally {
-      setLoading(false);
+  const tracks = tracksQuery.data ?? [];
+
+  useEffect(() => {
+    if (!selectedTrackId && tracks.length > 0) {
+      setSelectedTrackId(tracks[0].id);
     }
-  }, []);
+  }, [tracks, selectedTrackId]);
 
-  useEffect(() => {
-    if (selectedTrackId) void loadResults(selectedTrackId);
-  }, [selectedTrackId, loadResults]);
+  const resultsQuery = useQuery({
+    queryKey: ["hod", "track-results", selectedTrackId],
+    queryFn: async () => {
+      const [data, projectsList] = await Promise.all([
+        dynamicEvalApi.getTrackResults(selectedTrackId),
+        hodApi.getProjects({ trackId: selectedTrackId }).catch(() => [] as HodProjectDto[]),
+      ]);
+      return { results: data, trackTeams: projectsList || [] };
+    },
+    enabled: Boolean(selectedTrackId),
+  });
+
+  const results = resultsQuery.data?.results ?? null;
+  const trackTeams = resultsQuery.data?.trackTeams ?? [];
+  const loading = tracksQuery.isLoading || (Boolean(selectedTrackId) && resultsQuery.isLoading);
+  const rawError = tracksQuery.error || resultsQuery.error;
+  const error = rawError
+    ? rawError instanceof Error
+      ? rawError.message
+      : "Failed to load department results."
+    : null;
+
+  const loadResults = async (trackId: string) => {
+    await queryClient.invalidateQueries({ queryKey: ["hod", "track-results", trackId] });
+  };
+
+  const teamNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of trackTeams) {
+      if (p.teamName?.trim()) {
+        map.set(p.id, p.teamName.trim());
+      }
+    }
+    return map;
+  }, [trackTeams]);
+
+  const summary = useMemo(() => {
+    const rows = results?.rows || [];
+    const evaluated = rows.filter((r) => r.isEvaluationComplete !== false).length;
+    const pending = rows.length - evaluated;
+    const passed = rows.filter((r) => r.isEvaluationComplete !== false && r.isPassed).length;
+    return { total: rows.length, evaluated, pending, passed };
+  }, [results]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const rows = results?.rows || [];
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
+    return rows.filter((r) => {
+      if (statusFilter === "EVALUATED" && r.isEvaluationComplete === false) return false;
+      if (statusFilter === "PENDING" && r.isEvaluationComplete !== false) return false;
+      if (!q) return true;
+      const tName = (teamNameById.get(r.teamId) || "").toLowerCase();
+      return (
         r.studentName.toLowerCase().includes(q) ||
         r.enrollmentCode.toLowerCase().includes(q) ||
         r.teamCode.toLowerCase().includes(q) ||
+        tName.includes(q) ||
         r.projectTitle.toLowerCase().includes(q)
-    );
-  }, [results, searchQuery]);
+      );
+    });
+  }, [results, searchQuery, statusFilter, teamNameById]);
 
   const handlePublish = async () => {
     if (!selectedTrackId) return;
@@ -97,6 +118,7 @@ export const HodReportsView: React.FC = () => {
   const handleExportCsv = () => {
     if (!results) return;
     const headers = [
+      "Team Name",
       "Team Code",
       "Project Title",
       "Enrollment",
@@ -111,15 +133,20 @@ export const HodReportsView: React.FC = () => {
       headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(","),
       ...filteredRows.map((r) =>
         [
+          teamNameById.get(r.teamId) || "",
           r.teamCode,
           r.projectTitle,
           r.enrollmentCode,
           r.studentName,
-          ...results.phases.map((p) => String(r.phaseScores[p.id || ""] ?? 0)),
-          String(r.totalScore),
+          ...results.phases.map((p) =>
+            r.isEvaluationComplete === false && !(p.id && r.phaseScores[p.id])
+              ? ""
+              : String(r.phaseScores[p.id || ""] ?? 0)
+          ),
+          r.isEvaluationComplete === false ? "" : String(r.totalScore),
           String(r.maxTotalScore),
-          r.grade,
-          r.isPassed ? "PASS" : "FAIL",
+          r.isEvaluationComplete === false ? "" : r.grade,
+          r.isEvaluationComplete === false ? "PENDING" : r.isPassed ? "PASS" : "FAIL",
         ]
           .map((v) => `"${String(v).replace(/"/g, '""')}"`)
           .join(",")
@@ -134,6 +161,34 @@ export const HodReportsView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportTeamsCsv = () => {
+    if (trackTeams.length === 0) return;
+    const headers = ["Team Name", "Team Code", "Project Title", "Domain", "Guide", "Members", "Status"];
+    const lines = [
+      headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(","),
+      ...trackTeams.map((t) =>
+        [
+          t.teamName || "",
+          t.teamCode,
+          t.title,
+          t.domainTag || "",
+          t.guideName || "Unassigned",
+          String(t.memberCount),
+          t.status,
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(",")
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Department_Teams_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading && !results) return <PageLoadingState message="Loading department results..." />;
 
   return (
@@ -143,10 +198,16 @@ export const HodReportsView: React.FC = () => {
         description="Dynamic phase-wise tabulation, result publication, and CSV export."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {trackTeams.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={handleExportTeamsCsv}>
+                <Download className="w-3.5 h-3.5 mr-1.5" />
+                Export Teams CSV
+              </Button>
+            )}
             {results && (
               <Button variant="secondary" size="sm" onClick={handleExportCsv}>
                 <Download className="w-3.5 h-3.5 mr-1.5" />
-                Export CSV
+                Export Marksheet CSV
               </Button>
             )}
             {results && !results.resultsPublished && (
@@ -184,25 +245,97 @@ export const HodReportsView: React.FC = () => {
         </div>
       )}
 
-      {/* Controls */}
-      <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-semibold text-slate-700">Project Track:</span>
-          {tracks.length > 0 ? (
-            <select
-              value={selectedTrackId}
-              onChange={(e) => setSelectedTrackId(e.target.value)}
-              className="h-8 text-xs border border-slate-200 rounded-md px-2.5 bg-white"
-            >
-              {tracks.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          ) : (
-            <span className="text-xs text-slate-500">No tracks found</span>
-          )}
+      {/* Summary Strip */}
+      {results && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <Card className="p-4 flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Total Students</div>
+              <div className="text-lg font-bold text-slate-900 tabular-nums">{summary.total}</div>
+            </div>
+          </Card>
+          <Card className="p-4 flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Evaluated</div>
+              <div className="text-lg font-bold text-emerald-700 tabular-nums">{summary.evaluated}</div>
+            </div>
+          </Card>
+          <Card className="p-4 flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Pending Locks</div>
+              <div className="text-lg font-bold text-amber-700 tabular-nums">{summary.pending}</div>
+            </div>
+          </Card>
+          <Card className="p-4 flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <Send className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Result Status</div>
+              <div className="text-sm font-bold text-slate-900 mt-0.5">
+                {results.resultsPublished
+                  ? "Published"
+                  : (results.pendingTeamsCount ?? 0) > 0
+                  ? `${results.pendingTeamsCount} Team(s) Pending`
+                  : "Ready to Publish"}
+              </div>
+            </div>
+          </Card>
         </div>
-        <div className="relative w-full sm:w-64">
+      )}
+
+      {/* Controls */}
+      <Card className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-700">Project Track:</span>
+            {tracks.length > 0 ? (
+              <select
+                value={selectedTrackId}
+                onChange={(e) => setSelectedTrackId(e.target.value)}
+                className="h-8 text-xs border border-slate-200 rounded-md px-2.5 bg-white"
+              >
+                {tracks.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-xs text-slate-500">No tracks found</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 text-xs">
+            {(
+              [
+                { id: "ALL", label: `All (${summary.total})` },
+                { id: "EVALUATED", label: `Evaluated (${summary.evaluated})` },
+                { id: "PENDING", label: `Pending (${summary.pending})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  statusFilter === opt.id
+                    ? "bg-emerald-700 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="relative w-full lg:w-64">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={searchQuery}
@@ -244,14 +377,23 @@ export const HodReportsView: React.FC = () => {
                       <div className="text-[11px] font-mono text-slate-500">{r.enrollmentCode}</div>
                     </td>
                     <td className="py-2.5 px-4">
-                      <div className="font-medium text-slate-800">{r.teamCode}</div>
-                      <div className="text-[11px] text-slate-500 line-clamp-1">{r.projectTitle}</div>
+                      <div className="font-semibold text-slate-900">
+                        {teamNameById.get(r.teamId) || r.teamCode}
+                      </div>
+                      <div className="text-[11px] text-slate-500 line-clamp-1">
+                        {teamNameById.get(r.teamId) ? `${r.teamCode} · ` : ""}
+                        {r.projectTitle}
+                      </div>
                     </td>
-                    {results.phases.map((p) => (
-                      <td key={p.id || p.name} className="py-2.5 px-3 text-right font-mono text-slate-700">
-                        {r.phaseScores[p.id || ""] ?? 0}
-                      </td>
-                    ))}
+                    {results.phases.map((p) => {
+                      const rawScore = r.phaseScores[p.id || ""];
+                      const showDash = r.isEvaluationComplete === false && !rawScore;
+                      return (
+                        <td key={p.id || p.name} className="py-2.5 px-3 text-right font-mono text-slate-700">
+                          {showDash ? "—" : rawScore ?? 0}
+                        </td>
+                      );
+                    })}
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
                       {r.isEvaluationComplete === false && r.totalScore === 0
                         ? "—"

@@ -50,12 +50,25 @@ public class SaveTrackEvaluationPlanRequest
     public List<EvaluationPhaseDto> Phases { get; set; } = new();
 }
 
+public class SubmittedLinkItemDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+}
+
+public class SubmitPhaseLinksRequest
+{
+    public List<SubmittedLinkItemDto> Links { get; set; } = new();
+}
+
 public class TeamPhaseSubmissionDto
 {
     public Guid Id { get; set; }
     public Guid PhaseId { get; set; }
     public string FileName { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
+    public List<SubmittedLinkItemDto> Links { get; set; } = new();
     public string Status { get; set; } = "Pending";
     public string? ReviewerRemarks { get; set; }
     public string SubmittedByName { get; set; } = string.Empty;

@@ -54,6 +54,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
   const [selectedGuideId, setSelectedGuideId] = useState("");
   const [guideRemarks, setGuideRemarks] = useState("");
   const [busy, setBusy] = useState(false);
+  const [invitingPeerId, setInvitingPeerId] = useState<string | null>(null);
   const [selectedApplicant, setSelectedApplicant] = useState<TeamJoinRequestDto | null>(null);
 
   const rosterQuery = useQuery({
@@ -132,7 +133,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
   };
 
   const handleInvitePeer = async (inviteeStudentId: string) => {
-    setBusy(true);
+    setInvitingPeerId(inviteeStudentId);
     try {
       await studentApi.sendTeamInvitation({
         inviteeStudentId,
@@ -140,11 +141,12 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
       });
       showToast("Invitation sent.", "success");
       setInviteMessage("");
+      queryClient.invalidateQueries({ queryKey: ["student", "eligible-peers"] });
       invalidateTeam();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not send invitation.", "error");
     } finally {
-      setBusy(false);
+      setInvitingPeerId(null);
     }
   };
 
@@ -396,6 +398,18 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
               </div>
             )}
 
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
+            {roster?.isCallerLead ? (
+              <span>
+                <strong className="text-slate-800">Team Lead Permissions:</strong> You can edit project details, invite/remove members, approve join requests, request a guide, submit for approval, and create/assign sprint tasks.
+              </span>
+            ) : (
+              <span>
+                <strong className="text-slate-800">Member Permissions:</strong> You can submit deliverables &amp; weekly logs, update your task status, and collaborate in Team Chat. Roster, guide preference, and task creation are managed by your Team Lead.
+              </span>
+            )}
+          </div>
+
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-[#F8FAFC]/40 dark:divide-slate-800 dark:border-slate-800">
             {(roster?.members || []).map((m) => (
               <div
@@ -412,21 +426,40 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                   >
                     {getInitials(m.fullName)}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {m.fullName}
                       </p>
                       {m.isTeamLead && <Crown className="h-3.5 w-3.5 text-amber-500" />}
+                      {m.isTeamLead && (
+                        <StudioBadge tone="emerald" className="whitespace-nowrap">
+                          Team Lead
+                        </StudioBadge>
+                      )}
                     </div>
                     <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                       {m.enrollmentCode}
                     </p>
+                    {m.skills && m.skills.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {m.skills.map((sk) => (
+                          <span
+                            key={sk}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
+                          >
+                            {sk}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StudioBadge tone={m.isTeamLead ? "emerald" : "neutral"} className="whitespace-nowrap">
-                    {m.isTeamLead ? "Team Lead" : m.moduleResponsibility || "Member"}
+                  <StudioBadge tone="neutral" className="whitespace-nowrap">
+                    {!m.moduleResponsibility || m.moduleResponsibility === "Core Module Contributor"
+                      ? "Team Member"
+                      : m.moduleResponsibility}
                   </StudioBadge>
                   {roster?.isCallerLead && !m.isTeamLead && !roster.isRosterLocked && (
                     <>
@@ -773,7 +806,8 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                   </div>
                   <StudioButton
                     size="sm"
-                    loading={busy}
+                    loading={invitingPeerId === peer.studentId}
+                    disabled={invitingPeerId !== null}
                     onClick={() => handleInvitePeer(peer.studentId)}
                   >
                     <Users className="h-3.5 w-3.5" /> Invite

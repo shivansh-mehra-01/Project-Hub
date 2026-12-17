@@ -270,9 +270,9 @@ public class DynamicEvaluationController : ControllerBase
         if (allowed.Length > 0 && !allowed.Contains(ext))
             return BadRequest(new { message = $"Allowed file types for this phase: {phase.AllowedFileTypes.ToUpperInvariant()}." });
 
-        if (!phase.IsGraded)
+        if (!phase.RequiresDeliverable)
         {
-            return BadRequest(new { message = $"Stage '{phase.Name}' is un-graded (deliverable approval only)." });
+            return BadRequest(new { message = $"Stage '{phase.Name}' does not require deliverables." });
         }
 
         if (phase.StartDateUtc.HasValue && DateTime.UtcNow < phase.StartDateUtc.Value)
@@ -348,6 +348,122 @@ public class DynamicEvaluationController : ControllerBase
             PhaseId = existing.PhaseId,
             FileName = existing.FileName,
             FileSizeBytes = existing.FileSizeBytes,
+            Links = ParseLinks(existing),
+            Status = existing.Status.ToString(),
+            ReviewerRemarks = existing.ReviewerRemarks,
+            SubmittedByName = submitterName,
+            SubmittedAtUtc = existing.SubmittedAtUtc,
+        });
+    }
+
+    [HttpPost("student/phases/{phaseId:guid}/submit-links")]
+    [Authorize(Policy = ProjectHubPolicies.StudentOrLead)]
+    public async Task<ActionResult<TeamPhaseSubmissionDto>> SubmitPhaseLinks(
+        Guid phaseId,
+        [FromBody] SubmitPhaseLinksRequest request,
+        CancellationToken ct)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var studentId = _tenantContext.UserId!.Value;
+
+        var cleanLinks = (request?.Links ?? new List<SubmittedLinkItemDto>())
+            .Where(l => !string.IsNullOrWhiteSpace(l.Url))
+            .Select(l => new SubmittedLinkItemDto
+            {
+                Id = l.Id?.Trim() ?? string.Empty,
+                Title = l.Title?.Trim() ?? "Link",
+                Url = l.Url.Trim(),
+            })
+            .ToList();
+
+        if (cleanLinks.Count == 0)
+            return BadRequest(new { message = "Please provide at least one valid URL." });
+
+        foreach (var l in cleanLinks)
+        {
+            if (!Uri.TryCreate(l.Url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return BadRequest(new { message = $"Invalid URL for '{l.Title}'. Must start with http:// or https://." });
+            }
+        }
+
+        var team = await _context.TeamMembers
+            .Include(m => m.ProjectTeam)
+            .Where(m => m.UserId == studentId && m.IsActive && !m.IsDeleted &&
+                        m.ProjectTeam != null && !m.ProjectTeam.IsDeleted &&
+                        m.ProjectTeam.Status != ProjectStatus.Archived)
+            .Select(m => m.ProjectTeam!)
+            .FirstOrDefaultAsync(ct);
+
+        if (team == null)
+            return BadRequest(new { message = "You must belong to an active project team." });
+
+        var phase = await _context.TrackEvaluationPhases
+            .FirstOrDefaultAsync(p => p.Id == phaseId && p.CollegeId == collegeId && p.AcademicTrackId == team.AcademicTrackId && !p.IsDeleted, ct);
+        if (phase == null)
+            return NotFound(new { message = "Evaluation phase not found for your track." });
+
+        if (!phase.RequiresDeliverable)
+            return BadRequest(new { message = $"Stage '{phase.Name}' does not require deliverables." });
+
+        if (phase.StartDateUtc.HasValue && DateTime.UtcNow < phase.StartDateUtc.Value)
+            return BadRequest(new { message = $"Deliverable submission for '{phase.Name}' has not opened yet (opens {phase.StartDateUtc.Value:dd MMM yyyy})." });
+
+        if (phase.DueDateUtc.HasValue && DateTime.UtcNow > phase.DueDateUtc.Value)
+            return BadRequest(new { message = $"Deliverable deadline for '{phase.Name}' has passed ({phase.DueDateUtc.Value:dd MMM yyyy})." });
+
+        var existing = await _context.TeamPhaseSubmissions
+            .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.ProjectTeamId == team.Id && s.PhaseId == phase.Id && !s.IsDeleted, ct);
+
+        if (existing != null && existing.Status == PhaseSubmissionStatus.Approved)
+            return BadRequest(new { message = "This deliverable has already been approved by your Faculty Guide and is locked." });
+
+        var serializedLinks = System.Text.Json.JsonSerializer.Serialize(cleanLinks);
+
+        if (existing != null)
+        {
+            existing.LinksJson = serializedLinks;
+            existing.Status = PhaseSubmissionStatus.Submitted;
+            existing.ReviewerRemarks = null;
+            existing.SubmittedByUserId = studentId;
+            existing.SubmittedAtUtc = DateTime.UtcNow;
+        }
+        else
+        {
+            existing = new TeamPhaseSubmission
+            {
+                CollegeId = collegeId,
+                ProjectTeamId = team.Id,
+                PhaseId = phase.Id,
+                LinksJson = serializedLinks,
+                Status = PhaseSubmissionStatus.Submitted,
+                SubmittedByUserId = studentId,
+                SubmittedAtUtc = DateTime.UtcNow,
+            };
+            await _context.TeamPhaseSubmissions.AddAsync(existing, ct);
+        }
+
+        await _context.SaveChangesAsync(ct);
+
+        if (team.GuideUserId.HasValue)
+        {
+            await _realtimeNotifier.NotifyUserAsync(collegeId, team.GuideUserId.Value, new TeamFormationRealtimeEvent
+            {
+                EventType = "PhaseDeliverableSubmitted",
+                TeamId = team.Id,
+                Status = PhaseSubmissionStatus.Submitted.ToString(),
+            }, ct);
+        }
+
+        var submitterName = await _context.Users.Where(u => u.Id == studentId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Student";
+        return Ok(new TeamPhaseSubmissionDto
+        {
+            Id = existing.Id,
+            PhaseId = existing.PhaseId,
+            FileName = existing.FileName,
+            FileSizeBytes = existing.FileSizeBytes,
+            Links = cleanLinks,
             Status = existing.Status.ToString(),
             ReviewerRemarks = existing.ReviewerRemarks,
             SubmittedByName = submitterName,
@@ -474,9 +590,9 @@ public class DynamicEvaluationController : ControllerBase
             .FirstOrDefaultAsync(p => p.Id == phaseId && p.CollegeId == collegeId && p.AcademicTrackId == team.AcademicTrackId && !p.IsDeleted, ct);
         if (phase == null) return NotFound(new { message = "Evaluation phase not found." });
 
-        if (!phase.IsGraded)
+        if (!phase.RequiresDeliverable)
         {
-            return BadRequest(new { message = $"Stage '{phase.Name}' is un-graded (deliverable approval only)." });
+            return BadRequest(new { message = $"Stage '{phase.Name}' does not require deliverables." });
         }
 
         if (phase.StartDateUtc.HasValue && DateTime.UtcNow < phase.StartDateUtc.Value)
@@ -762,6 +878,20 @@ public class DynamicEvaluationController : ControllerBase
 
         if (existing.Count > 0) return existing;
 
+        // Do not auto-seed default phases; HOD/Coordinator explicitly creates the evaluation plan.
+        return existing;
+    }
+
+    private async Task<List<TrackEvaluationPhase>> UnusedDefaultPhasesSeedAsync1(Guid collegeId, Guid trackId, CancellationToken ct)
+    {
+
+        // Do not auto-seed default phases; HOD/Coordinator explicitly creates the evaluation plan.
+        return new List<TrackEvaluationPhase>();
+    }
+
+    private async Task<List<TrackEvaluationPhase>> UnusedDefaultPhasesSeedAsync2(Guid collegeId, Guid trackId, CancellationToken ct)
+    {
+
         var p1 = new TrackEvaluationPhase
         {
             CollegeId = collegeId,
@@ -847,6 +977,23 @@ public class DynamicEvaluationController : ControllerBase
         await _context.TrackEvaluationPhases.AddRangeAsync(seeded, ct);
         await _context.SaveChangesAsync(ct);
         return seeded;
+    }
+
+    private static List<SubmittedLinkItemDto> ParseLinks(TeamPhaseSubmission sub)
+    {
+        if (!string.IsNullOrWhiteSpace(sub.LinksJson))
+        {
+            try
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<List<SubmittedLinkItemDto>>(sub.LinksJson);
+                if (parsed != null) return parsed;
+            }
+            catch
+            {
+                // Ignore malformed JSON
+            }
+        }
+        return new List<SubmittedLinkItemDto>();
     }
 
     private static List<StageDeliverableItemDto> ParseDeliverables(TrackEvaluationPhase phase)
@@ -991,6 +1138,7 @@ public class DynamicEvaluationController : ControllerBase
                     PhaseId = sub.PhaseId,
                     FileName = sub.FileName,
                     FileSizeBytes = sub.FileSizeBytes,
+                    Links = ParseLinks(sub),
                     Status = sub.Status.ToString(),
                     ReviewerRemarks = sub.ReviewerRemarks,
                     SubmittedByName = sub.SubmittedByUser?.FullName ?? "Student",

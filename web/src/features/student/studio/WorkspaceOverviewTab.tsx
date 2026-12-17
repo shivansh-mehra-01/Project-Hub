@@ -538,9 +538,9 @@ export function WorkspaceOverviewTab({
               <button
                 type="button"
                 onClick={() => onNavigateTab("team")}
-                className="text-xs font-medium text-[#047857] hover:underline"
+                className="text-xs font-medium text-[#047857] hover:underline cursor-pointer"
               >
-                Manage →
+                {isTeamLead ? "Manage →" : "View Team →"}
               </button>
             </div>
             <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
@@ -550,9 +550,12 @@ export function WorkspaceOverviewTab({
                     <p className="truncate text-xs font-semibold text-[#0F172A]">{m.fullName}</p>
                     <p className="truncate text-[11px] text-[#64748B]">{m.enrollmentCode}</p>
                   </div>
-                  <StudioBadge tone={m.isTeamLead ? "indigo" : "neutral"}>
-                    {m.isTeamLead ? "Lead" : m.moduleResponsibility || "Member"}
-                  </StudioBadge>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {m.isTeamLead && <StudioBadge tone="emerald">Lead</StudioBadge>}
+                    <StudioBadge tone="neutral">
+                      {m.moduleResponsibility || "Member"}
+                    </StudioBadge>
+                  </div>
                 </div>
               ))}
             </div>

@@ -47,11 +47,18 @@ export interface TrackEvaluationPlanDto {
   phases: EvaluationPhaseDto[];
 }
 
+export interface SubmittedLinkItemDto {
+  id: string;
+  title: string;
+  url: string;
+}
+
 export interface TeamPhaseSubmissionDto {
   id: string;
   phaseId: string;
   fileName: string;
   fileSizeBytes: number;
+  links?: SubmittedLinkItemDto[];
   status: PhaseSubmissionStatus;
   reviewerRemarks?: string | null;
   submittedByName: string;
@@ -149,6 +156,12 @@ export const dynamicEvalApi = {
       formData
     );
   },
+
+  submitPhaseLinks: (phaseId: string, links: SubmittedLinkItemDto[]) =>
+    apiClient.post<TeamPhaseSubmissionDto>(
+      `/api/dynamic-eval/student/phases/${phaseId}/submit-links`,
+      { links }
+    ),
 
   getTeamPhases: (teamId: string) =>
     apiClient.get<TeamPhaseStatusDto[]>(`/api/dynamic-eval/teams/${teamId}/phases`),

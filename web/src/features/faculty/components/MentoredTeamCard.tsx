@@ -38,13 +38,13 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
   const isAtRisk = team.status === "AtRisk";
 
   return (
-    <Card className="hover:border-slate-300 hover:shadow-md transition-all duration-200 flex flex-col justify-between">
-      <CardHeader className="p-5 pb-3">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
+    <Card className="hover:border-emerald-300 hover:shadow-sm transition-all duration-200">
+      <div className="p-4 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
             {team.teamName?.trim() ? (
               <>
-                <span className="text-xs font-bold text-slate-900">
+                <span className="text-sm font-bold text-slate-900">
                   {team.teamName.trim()}
                 </span>
                 <Badge variant="neutral" className="font-mono text-[11px]">
@@ -66,8 +66,6 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
                   .join(" • ")}
               </Badge>
             )}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
             {isAtRisk && (
               <span
                 className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200"
@@ -78,63 +76,61 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
             )}
             {getStatusBadge(team.status)}
           </div>
-        </div>
-        <h3 className="font-semibold text-sm text-[#0F172A] line-clamp-1 leading-snug" title={team.title}>
-          {team.title}
-        </h3>
-        <p className="text-xs text-[#64748B] line-clamp-2 mt-1">
-          {team.abstract || "No project abstract provided."}
-        </p>
-      </CardHeader>
 
-      <CardContent className="p-5 pt-0 pb-3 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#F1F5F9] text-xs text-[#64748B]">
-          {team.domainTag && (
-            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
-              {team.domainTag}
-            </span>
-          )}
-          {team.sdgCode && (
-            <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)}>
-              {team.sdgCode}
-            </Badge>
-          )}
-          <span className="flex items-center gap-1 text-[11px] text-[#64748B] ml-auto">
-            <Users className="w-3.5 h-3.5" />
-            {team.memberCount} {team.memberCount === 1 ? "Student" : "Students"}
-          </span>
-        </div>
-
-        {team.similarityScorePct !== undefined && team.similarityScorePct !== null && (
-          <div className="text-[11px] text-[#64748B] flex items-center justify-between">
-            <span>Similarity Advisory:</span>
-            <span
-              className={
-                team.similarityScorePct > 20
-                  ? "font-semibold text-amber-700"
-                  : "font-semibold text-emerald-700"
-              }
-            >
-              {team.similarityScorePct}% overlap
-            </span>
+          <div>
+            <h3 className="font-semibold text-sm text-[#0F172A] leading-snug" title={team.title}>
+              {team.title}
+            </h3>
+            <p className="text-xs text-[#64748B] line-clamp-2 mt-0.5">
+              {team.abstract || "No project abstract provided."}
+            </p>
           </div>
-        )}
-      </CardContent>
 
-      <CardFooter className="p-5 pt-3 border-t border-[#F1F5F9] flex items-center justify-between gap-2">
-        <span className="text-xs text-slate-400 font-mono">
-          {team.similarProjectCode ? `Ref: ${team.similarProjectCode}` : team.teamCode}
-        </span>
+          {(team.domainTag || team.sdgCode) && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {team.domainTag && (
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
+                  {team.domainTag}
+                </span>
+              )}
+              {team.sdgCode && (
+                <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)}>
+                  {team.sdgCode}
+                </Badge>
+              )}
+            </div>
+          )}
+        </div>
 
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => onOpenWorkspace(team.teamId)}
-          rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-        >
-          Open Workspace
-        </Button>
-      </CardFooter>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#F1F5F9] pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#64748B] lg:flex-col lg:items-end lg:gap-1">
+            <span className="flex items-center gap-1 font-medium">
+              <Users className="w-3.5 h-3.5" />
+              {team.memberCount} {team.memberCount === 1 ? "Student" : "Students"}
+            </span>
+            {team.similarityScorePct !== undefined && team.similarityScorePct !== null && (
+              <span
+                className={
+                  team.similarityScorePct > 20
+                    ? "font-semibold text-amber-700"
+                    : "font-semibold text-emerald-700"
+                }
+              >
+                {team.similarityScorePct}% similarity overlap
+              </span>
+            )}
+          </div>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onOpenWorkspace(team.teamId)}
+            rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+          >
+            Open Workspace
+          </Button>
+        </div>
+      </div>
     </Card>
   );
 };

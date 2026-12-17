@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   FileCheck2,
@@ -14,6 +15,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
+import { PageHeader } from "@/design-system/patterns/PageHeader";
 import { Badge } from "@/design-system/components/Badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
@@ -33,6 +35,7 @@ type ApprovalQueueType = "proposals" | "overrides" | "unlocks";
 export const HodApprovalsView: React.FC = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
 
   useDashboardHeader({
     title: "Approvals",
@@ -42,11 +45,6 @@ export const HodApprovalsView: React.FC = () => {
   const initialQueue = (searchParams.get("queue") as ApprovalQueueType) || "proposals";
   const [activeQueue, setActiveQueue] = useState<ApprovalQueueType>(initialQueue);
 
-  // Data states
-  const [proposals, setProposals] = useState<ProjectProposalDto[]>([]);
-  const [exceptions, setExceptions] = useState<ExceptionAuditLogDto[]>([]);
-  const [gradeUnlocks, setGradeUnlocks] = useState<GradeUnlockRequestDto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Proposal selection for bulk approval
@@ -62,28 +60,30 @@ export const HodApprovalsView: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
+  const approvalsQuery = useQuery({
+    queryKey: ["hod", "approvals"],
+    queryFn: async () => {
       const [propRes, excRes, unlRes] = await Promise.allSettled([
         hodApi.getProposals(),
         hodApi.getExceptions(),
         hodApi.getGradeUnlocks(),
       ]);
+      return {
+        proposals: propRes.status === "fulfilled" && propRes.value ? propRes.value : [],
+        exceptions: excRes.status === "fulfilled" && excRes.value ? excRes.value : [],
+        gradeUnlocks: unlRes.status === "fulfilled" && unlRes.value ? unlRes.value : [],
+      };
+    },
+  });
 
-      if (propRes.status === "fulfilled" && propRes.value) setProposals(propRes.value);
-      if (excRes.status === "fulfilled" && excRes.value) setExceptions(excRes.value);
-      if (unlRes.status === "fulfilled" && unlRes.value) setGradeUnlocks(unlRes.value);
-    } catch (err) {
-      console.warn("Failed to load approvals queue:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const proposals = approvalsQuery.data?.proposals ?? [];
+  const exceptions = approvalsQuery.data?.exceptions ?? [];
+  const gradeUnlocks = approvalsQuery.data?.gradeUnlocks ?? [];
+  const loading = approvalsQuery.isLoading;
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const loadData = () => {
+    void queryClient.invalidateQueries({ queryKey: ["hod", "approvals"] });
+  };
 
   // Synchronize queue switch with URL search params
   const handleQueueChange = (queue: ApprovalQueueType) => {
@@ -134,7 +134,7 @@ export const HodApprovalsView: React.FC = () => {
     try {
       if (approve) {
         await hodApi.approveException(id);
-        showToast("Governance exception override endorsed and executed.");
+        showToast("Exception change request approved and applied.");
       } else {
         await hodApi.rejectException(id, "Rejected by HOD");
         showToast("Governance exception override rejected.");
@@ -171,67 +171,68 @@ export const HodApprovalsView: React.FC = () => {
         </div>
       )}
 
-      {/* Single Compact Queue Navigation Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-1.5 bg-slate-100 rounded-xl border border-slate-200/80">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {/* Queue 1: Proposals */}
+      <PageHeader
+        title="Approvals &amp; Overrides"
+        description="Review pending team proposals, exception change requests, and grade unlock requests."
+      />
+
+      {/* Underline Tab Bar (matches HOD & platform tabs) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 select-none">
+        <div className="flex items-center gap-1 overflow-x-auto -mb-px">
           <button
             type="button"
             onClick={() => handleQueueChange("proposals")}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               activeQueue === "proposals"
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                ? "border-brand-primary text-brand-primary"
+                : "border-transparent text-slate-500 hover:text-slate-900"
             }`}
           >
+            <FileCheck2 className="h-4 w-4" />
             <span>Proposals</span>
             <span
               className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
-                proposals.length > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-600"
+                proposals.length > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
               }`}
             >
               {proposals.length}
             </span>
           </button>
 
-          {/* Queue 2: Overrides */}
           <button
             type="button"
             onClick={() => handleQueueChange("overrides")}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               activeQueue === "overrides"
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                ? "border-brand-primary text-brand-primary"
+                : "border-transparent text-slate-500 hover:text-slate-900"
             }`}
           >
+            <AlertTriangle className="h-4 w-4" />
             <span>Change Requests</span>
             <span
               className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
-                pendingExceptions.length > 0
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-slate-200 text-slate-600"
+                pendingExceptions.length > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
               }`}
             >
               {pendingExceptions.length}
             </span>
           </button>
 
-          {/* Queue 3: Grade Unlocks */}
           <button
             type="button"
             onClick={() => handleQueueChange("unlocks")}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               activeQueue === "unlocks"
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                ? "border-brand-primary text-brand-primary"
+                : "border-transparent text-slate-500 hover:text-slate-900"
             }`}
           >
+            <Unlock className="h-4 w-4" />
             <span>Grade Unlocks</span>
             <span
               className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono font-bold ${
-                gradeUnlocks.length > 0
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-slate-200 text-slate-600"
+                gradeUnlocks.length > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
               }`}
             >
               {gradeUnlocks.length}
@@ -241,7 +242,7 @@ export const HodApprovalsView: React.FC = () => {
 
         {/* Bulk Actions for Proposals */}
         {activeQueue === "proposals" && selectedProposalIds.length > 0 && (
-          <div className="flex items-center gap-2 px-2 shrink-0">
+          <div className="flex items-center gap-2 pb-2 shrink-0">
             <span className="text-xs font-semibold text-slate-800">
               {selectedProposalIds.length} Selected
             </span>
@@ -270,8 +271,9 @@ export const HodApprovalsView: React.FC = () => {
       {/* ========================================================================= */}
       {activeQueue === "proposals" && (
         <Card className="border-slate-200/80 bg-white overflow-hidden shadow-2xs">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-xs">
+          {proposals.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-xs">
               <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-600 select-none">
                 <tr>
                   <th className="py-3 px-4 w-10">
@@ -289,7 +291,7 @@ export const HodApprovalsView: React.FC = () => {
                     />
                   </th>
                   <th className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em]">
-                    Team Code
+                    Team
                   </th>
                   <th className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em]">
                     Project Title &amp; Abstract
@@ -333,8 +335,15 @@ export const HodApprovalsView: React.FC = () => {
                           aria-label={`Select proposal ${pr.teamCode}`}
                         />
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                        {pr.teamCode}
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">
+                          {pr.teamName?.trim() || pr.teamCode}
+                        </div>
+                        {pr.teamName?.trim() && (
+                          <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                            {pr.teamCode}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 max-w-xs">
                         <div className="font-semibold text-slate-900 truncate" title={pr.title}>
@@ -411,15 +420,14 @@ export const HodApprovalsView: React.FC = () => {
               </tbody>
             </table>
           </div>
-
-          {proposals.length === 0 && !loading && (
+          ) : !loading ? (
             <div className="p-8">
               <EmptyState
                 title="No Pending Proposals"
                 description="All student capstone proposals have been reviewed and signed off. Approved teams transition directly to Active Build."
               />
             </div>
-          )}
+          ) : null}
         </Card>
       )}
 

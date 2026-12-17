@@ -11,12 +11,14 @@ import {
   ChevronRight,
   Clock,
   Download,
+  ExternalLink,
   FileCheck2,
+  Link2,
   Lock,
   MessageSquare,
   Upload,
 } from "lucide-react";
-import { dynamicEvalApi, type TeamPhaseStatusDto } from "@/lib/api/dynamicEvalApi";
+import { dynamicEvalApi, type SubmittedLinkItemDto, type TeamPhaseStatusDto } from "@/lib/api/dynamicEvalApi";
 import { studentApi } from "@/lib/api/studentApi";
 import { showToast } from "@/lib/toast";
 import {
@@ -134,6 +136,8 @@ function getEvaluationStatus(
 export function WorkspaceReviewsTab() {
   const queryClient = useQueryClient();
   const [uploadingPhaseId, setUploadingPhaseId] = useState<string | null>(null);
+  const [savingLinksPhaseId, setSavingLinksPhaseId] = useState<string | null>(null);
+  const [linkInputs, setLinkInputs] = useState<Record<string, string>>({});
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({});
   const [expandedPhaseId, setExpandedPhaseId] = useState<string | null>(null);
   const [openCriteriaMap, setOpenCriteriaMap] = useState<Record<string, boolean>>({});
@@ -151,6 +155,65 @@ export function WorkspaceReviewsTab() {
   const phases = phasesQuery.data || [];
   const viva = vivaQuery.data;
   const resultsPublished = Boolean(viva?.isPublished);
+
+  // Sync saved link URLs into input state when phases load
+  useEffect(() => {
+    if (phases.length === 0) return;
+    setLinkInputs((prev) => {
+      const next = { ...prev };
+      for (const p of phases) {
+        const savedLinks = p.submission?.links || [];
+        for (const l of savedLinks) {
+          const key = `${p.phaseId}:${l.id || l.title}`;
+          if (!(key in next)) {
+            next[key] = l.url;
+          }
+        }
+      }
+      return next;
+    });
+  }, [phases]);
+
+  const handleSavePhaseLinks = async (phase: TeamPhaseStatusDto) => {
+    const linkDefs = (phase.deliverables || []).filter((d) => d.kind === "Link");
+    const payload: SubmittedLinkItemDto[] = [];
+    for (const d of linkDefs) {
+      const key = `${phase.phaseId}:${d.id || d.title}`;
+      const val = (linkInputs[key] || "").trim();
+      if (val) {
+        if (!/^https?:\/\/.+/i.test(val)) {
+          const msg = `Invalid URL for "${d.title}". Must start with http:// or https://.`;
+          setUploadErrors((prev) => ({ ...prev, [phase.phaseId]: msg }));
+          showToast(msg, "error");
+          return;
+        }
+        payload.push({ id: d.id || d.title, title: d.title, url: val });
+      }
+    }
+    if (payload.length === 0) {
+      const msg = "Please enter at least one valid URL before saving.";
+      setUploadErrors((prev) => ({ ...prev, [phase.phaseId]: msg }));
+      showToast(msg, "warning");
+      return;
+    }
+    setUploadErrors((prev) => {
+      const next = { ...prev };
+      delete next[phase.phaseId];
+      return next;
+    });
+    setSavingLinksPhaseId(phase.phaseId);
+    try {
+      await dynamicEvalApi.submitPhaseLinks(phase.phaseId, payload);
+      showToast("URL deliverable(s) saved successfully.", "success");
+      await queryClient.invalidateQueries({ queryKey: ["student", "dynamic-phases"] });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not save URL.";
+      setUploadErrors((prev) => ({ ...prev, [phase.phaseId]: msg }));
+      showToast(msg, "error");
+    } finally {
+      setSavingLinksPhaseId(null);
+    }
+  };
 
   // Auto-expand the first incomplete/active phase once loaded
   useEffect(() => {
@@ -376,95 +439,155 @@ export function WorkspaceReviewsTab() {
                       <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                         A. Submission Details
                       </h4>
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                        <div className="space-y-0.5 text-xs">
-                          <p className="font-semibold text-[#0F172A]">
-                            {phase.deliverableLabel || "Required Document"}
-                          </p>
-                          <p className="text-[11px] text-[#64748B]">
-                            Accepted formats:{" "}
-                            <span className="font-medium text-slate-700">
-                              {phase.allowedFileTypes.toUpperCase()}
-                            </span>{" "}
-                            (Max 25 MB)
-                            {phase.dueDateUtc
-                              ? ` · Deadline: ${formatShortDate(phase.dueDateUtc)}`
-                              : ""}
-                          </p>
+
+                      {phase.deliverables && phase.deliverables.length > 0 ? (
+                        <div className="space-y-2">
+                          {phase.deliverables.map((d, dIdx) => {
+                            if (d.kind === "Link") {
+                              const key = `${phase.phaseId}:${d.id || d.title}`;
+                              const savedLink = (sub?.links || []).find(
+                                (l) => (d.id && l.id === d.id) || l.title === d.title
+                              );
+                              const canEditLink =
+                                sub?.status !== "Approved" &&
+                                !phase.isPhaseLocked &&
+                                !subStatus.isDeadlinePassed;
+                              return (
+                                <div
+                                  key={d.id || dIdx}
+                                  className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                                >
+                                  <div className="space-y-0.5 text-xs">
+                                    <div className="flex items-center gap-1.5">
+                                      <Link2 className="h-3.5 w-3.5 text-[#047857]" />
+                                      <p className="font-semibold text-[#0F172A]">{d.title}</p>
+                                      {savedLink && (
+                                        <StudioBadge tone="emerald">Saved</StudioBadge>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-[#64748B]">
+                                      URL / External Link
+                                      {phase.dueDateUtc
+                                        ? ` · Deadline: ${formatShortDate(phase.dueDateUtc)}`
+                                        : ""}
+                                    </p>
+                                  </div>
+                                  {canEditLink ? (
+                                    <div className="flex w-full items-center gap-2 sm:w-auto sm:min-w-[300px]">
+                                      <input
+                                        type="url"
+                                        value={linkInputs[key] ?? ""}
+                                        onChange={(e) =>
+                                          setLinkInputs((prev) => ({
+                                            ...prev,
+                                            [key]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="https://github.com/..."
+                                        className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#047857] focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={savingLinksPhaseId === phase.phaseId}
+                                        onClick={() => void handleSavePhaseLinks(phase)}
+                                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#047857] px-3 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                                      >
+                                        {savingLinksPhaseId === phase.phaseId ? "Saving..." : "Save URL"}
+                                      </button>
+                                    </div>
+                                  ) : savedLink ? (
+                                    <a
+                                      href={savedLink.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline"
+                                    >
+                                      Open Link <ExternalLink className="h-3.5 w-3.5" />
+                                    </a>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                                      <Clock className="h-3.5 w-3.5" />{" "}
+                                      {subStatus.isDeadlinePassed ? "Submission Closed" : subStatus.label}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            }
+
+                            const fileFormats = d.allowedFormats || phase.allowedFileTypes || "pdf";
+                            const hasUploadedFile = Boolean(sub?.fileName);
+                            return (
+                              <div
+                                key={d.id || dIdx}
+                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                              >
+                                <div className="space-y-0.5 text-xs">
+                                  <p className="font-semibold text-[#0F172A]">{d.title}</p>
+                                  <p className="text-[11px] text-[#64748B]">
+                                    Accepted formats:{" "}
+                                    <span className="font-medium text-slate-700">
+                                      {fileFormats.toUpperCase()}
+                                    </span>{" "}
+                                    (Max 25 MB)
+                                    {phase.dueDateUtc
+                                      ? ` · Deadline: ${formatShortDate(phase.dueDateUtc)}`
+                                      : ""}
+                                  </p>
+                                </div>
+
+                                {!hasUploadedFile && subStatus.canUpload && (
+                                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]">
+                                    <Upload className="h-3.5 w-3.5" />
+                                    {isUploading ? "Uploading..." : "Upload Document"}
+                                    <input
+                                      type="file"
+                                      className="hidden"
+                                      accept={fileFormats
+                                        .split(",")
+                                        .map((ext) => `.${ext.trim().replace(/^\./, "")}`)
+                                        .join(",")}
+                                      disabled={isUploading}
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handlePhaseFileUpload(phase, f);
+                                        e.target.value = "";
+                                      }}
+                                    />
+                                  </label>
+                                )}
+
+                                {!hasUploadedFile && !subStatus.canUpload && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                                    <Clock className="h-3.5 w-3.5" />{" "}
+                                    {subStatus.isDeadlinePassed ? "Submission Closed" : subStatus.label}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-
-                        {!sub && subStatus.canUpload && (
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]">
-                            <Upload className="h-3.5 w-3.5" />
-                            {isUploading ? "Uploading..." : "Upload Document"}
-                            <input
-                              type="file"
-                              className="hidden"
-                              accept={phase.allowedFileTypes
-                                .split(",")
-                                .map((ext) => `.${ext.trim().replace(/^\./, "")}`)
-                                .join(",")}
-                              disabled={isUploading}
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) void handlePhaseFileUpload(phase, f);
-                                e.target.value = "";
-                              }}
-                            />
-                          </label>
-                        )}
-
-                        {!sub && !subStatus.canUpload && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
-                            <Clock className="h-3.5 w-3.5" />{" "}
-                            {subStatus.isDeadlinePassed ? "Submission Closed" : subStatus.label}
-                          </span>
-                        )}
-                      </div>
-
-                      {uploadError && (
-                        <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{uploadError}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* B. Uploaded Document */}
-                  {phase.requiresDeliverable && sub && (
-                    <div className="space-y-2">
-                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                        B. Uploaded Document
-                      </h4>
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                        <div className="min-w-0 space-y-0.5 text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate font-semibold text-[#0F172A]">
-                              {sub.fileName}
-                            </span>
-                            <StudioBadge tone="neutral">
-                              {getFileExtension(sub.fileName)}
-                            </StudioBadge>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                          <div className="space-y-0.5 text-xs">
+                            <p className="font-semibold text-[#0F172A]">
+                              {phase.deliverableLabel || "Required Document"}
+                            </p>
+                            <p className="text-[11px] text-[#64748B]">
+                              Accepted formats:{" "}
+                              <span className="font-medium text-slate-700">
+                                {phase.allowedFileTypes.toUpperCase()}
+                              </span>{" "}
+                              (Max 25 MB)
+                              {phase.dueDateUtc
+                                ? ` · Deadline: ${formatShortDate(phase.dueDateUtc)}`
+                                : ""}
+                            </p>
                           </div>
-                          <p className="text-[11px] text-[#64748B]">
-                            Uploaded {formatDateTime(sub.submittedAtUtc)} by {sub.submittedByName}
-                          </p>
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <a
-                            href={dynamicEvalApi.downloadSubmissionUrl(sub.id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                          >
-                            <Download className="h-3.5 w-3.5" /> Download
-                          </a>
-                          {subStatus.canUpload ? (
+                          {!sub && subStatus.canUpload && (
                             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]">
                               <Upload className="h-3.5 w-3.5" />
-                              {isUploading ? "Uploading..." : "Replace File"}
+                              {isUploading ? "Uploading..." : "Upload Document"}
                               <input
                                 type="file"
                                 className="hidden"
@@ -480,12 +603,105 @@ export function WorkspaceReviewsTab() {
                                 }}
                               />
                             </label>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#047857]">
-                              <Lock className="h-3.5 w-3.5" /> Locked
+                          )}
+
+                          {!sub && !subStatus.canUpload && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                              <Clock className="h-3.5 w-3.5" />{" "}
+                              {subStatus.isDeadlinePassed ? "Submission Closed" : subStatus.label}
                             </span>
                           )}
                         </div>
+                      )}
+
+                      {uploadError && (
+                        <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{uploadError}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* B. Submitted Deliverables */}
+                  {phase.requiresDeliverable && sub && (sub.fileName || (sub.links && sub.links.length > 0)) && (
+                    <div className="space-y-2">
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                        B. Submitted Deliverables
+                      </h4>
+                      <div className="space-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                        {sub.fileName && (
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5 text-xs">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate font-semibold text-[#0F172A]">
+                                  {sub.fileName}
+                                </span>
+                                <StudioBadge tone="neutral">
+                                  {getFileExtension(sub.fileName)}
+                                </StudioBadge>
+                              </div>
+                              <p className="text-[11px] text-[#64748B]">
+                                Uploaded {formatDateTime(sub.submittedAtUtc)} by {sub.submittedByName}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={dynamicEvalApi.downloadSubmissionUrl(sub.id)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Download className="h-3.5 w-3.5" /> Download
+                              </a>
+                              {subStatus.canUpload ? (
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]">
+                                  <Upload className="h-3.5 w-3.5" />
+                                  {isUploading ? "Uploading..." : "Replace File"}
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    accept={phase.allowedFileTypes
+                                      .split(",")
+                                      .map((ext) => `.${ext.trim().replace(/^\./, "")}`)
+                                      .join(",")}
+                                    disabled={isUploading}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) void handlePhaseFileUpload(phase, f);
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#047857]">
+                                  <Lock className="h-3.5 w-3.5" /> Locked
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {sub.links && sub.links.length > 0 && (
+                          <div className={`space-y-1.5 ${sub.fileName ? "border-t border-slate-100 pt-2.5" : ""}`}>
+                            {sub.links.map((l, lIdx) => (
+                              <div key={l.id || lIdx} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                                  <Link2 className="h-3.5 w-3.5 text-[#047857]" />
+                                  {l.title}
+                                </span>
+                                <a
+                                  href={l.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 font-medium text-[#047857] hover:underline"
+                                >
+                                  {l.url} <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       {sub.status === "RevisionRequested" && sub.reviewerRemarks && (

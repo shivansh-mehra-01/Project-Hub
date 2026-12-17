@@ -30,8 +30,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [scoreInputs, setScoreInputs] = useState<Record<string, number>>({});
   const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
-  const [submittingPhaseId, setSubmittingPhaseId] = useState<string | null>(null);
-  const [reviewingSubId, setReviewingSubId] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState<{ phaseId: string; lock: boolean } | null>(null);
+  const [reviewingAction, setReviewingAction] = useState<{ id: string; action: "approve" | "revision" | "unlock" } | null>(null);
   const [revNoteMap, setRevNoteMap] = useState<Record<string, string>>({});
 
   const loadPhases = useCallback(async () => {
@@ -65,7 +65,7 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
       return;
     }
     try {
-      setReviewingSubId(submissionId);
+      setReviewingAction({ id: submissionId, action: approve ? "approve" : "revision" });
       await dynamicEvalApi.reviewSubmission(submissionId, approve, note);
       showToast(approve ? "Submission approved." : "Revision requested.", "success");
       await loadPhases();
@@ -73,13 +73,13 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       showToast(msg || "Could not review submission.", "error");
     } finally {
-      setReviewingSubId(null);
+      setReviewingAction(null);
     }
   };
 
   const handleUnlockSubmission = async (submissionId: string) => {
     try {
-      setReviewingSubId(submissionId);
+      setReviewingAction({ id: submissionId, action: "unlock" });
       await dynamicEvalApi.unlockSubmission(submissionId, "Unlocked by Faculty Guide for re-upload.");
       showToast("Deliverable unlocked. Students can now re-upload.", "success");
       await loadPhases();
@@ -87,7 +87,7 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       showToast(msg || "Could not unlock submission.", "error");
     } finally {
-      setReviewingSubId(null);
+      setReviewingAction(null);
     }
   };
 
@@ -115,7 +115,7 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
     }
 
     try {
-      setSubmittingPhaseId(phase.phaseId);
+      setSubmittingAction({ phaseId: phase.phaseId, lock: lockScores });
       await dynamicEvalApi.submitPhaseScores(teamId, phase.phaseId, {
         scores: entries,
         remarks: remarksMap[phase.phaseId]?.trim(),
@@ -127,7 +127,7 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       showToast(msg || "Could not save marks.", "error");
     } finally {
-      setSubmittingPhaseId(null);
+      setSubmittingAction(null);
     }
   };
 
@@ -148,8 +148,15 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
   if (visiblePhases.length === 0) {
     return (
       <Card>
-        <CardContent className="py-10 text-center text-sm text-slate-500">
-          No evaluation phases available for this view.
+        <CardContent className="py-10 text-center space-y-1.5">
+          <p className="text-sm font-semibold text-slate-800">
+            Evaluation Plan Not Configured Yet
+          </p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            {onlyEvaluatorType === "VivaPanel"
+              ? "No Viva Panel evaluation stages have been configured for this project window yet."
+              : "The HOD or Project Coordinator has not created an evaluation plan for this project window yet. Once stages and rubrics are published, deliverables and grading forms will appear here."}
+          </p>
         </CardContent>
       </Card>
     );
@@ -212,9 +219,28 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                         Deliverable: {phase.deliverableLabel || "Document"}
                       </span>
                       {sub ? (
-                        <p className="text-slate-600 mt-0.5">
-                          {sub.fileName} · uploaded by {sub.submittedByName}
-                        </p>
+                        <div className="mt-0.5 space-y-1">
+                          {sub.fileName && (
+                            <p className="text-slate-600">
+                              {sub.fileName} · uploaded by {sub.submittedByName}
+                            </p>
+                          )}
+                          {sub.links && sub.links.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {sub.links.map((l, idx) => (
+                                <a
+                                  key={l.id || idx}
+                                  href={l.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:underline"
+                                >
+                                  {l.title}: {l.url}
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <p className="text-slate-500 mt-0.5">Not uploaded by students yet.</p>
                       )}
@@ -233,12 +259,14 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                         >
                           {sub.status}
                         </Badge>
-                        <a href={dynamicEvalApi.downloadSubmissionUrl(sub.id)} target="_blank" rel="noreferrer">
-                          <Button variant="secondary" size="sm">
-                            <Download className="w-3.5 h-3.5 mr-1" />
-                            Download
-                          </Button>
-                        </a>
+                        {sub.fileName && (
+                          <a href={dynamicEvalApi.downloadSubmissionUrl(sub.id)} target="_blank" rel="noreferrer">
+                            <Button variant="secondary" size="sm">
+                              <Download className="w-3.5 h-3.5 mr-1" />
+                              Download
+                            </Button>
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>
@@ -255,7 +283,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                         <Button
                           variant="primary"
                           size="sm"
-                          isLoading={reviewingSubId === sub.id}
+                          isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "approve"}
+                          disabled={reviewingAction?.id === sub.id}
                           onClick={() => void handleReviewSubmission(sub.id, true)}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
@@ -264,7 +293,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                         <Button
                           variant="secondary"
                           size="sm"
-                          isLoading={reviewingSubId === sub.id}
+                          isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "revision"}
+                          disabled={reviewingAction?.id === sub.id}
                           onClick={() => void handleReviewSubmission(sub.id, false)}
                         >
                           Request Revision
@@ -278,7 +308,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                       <Button
                         variant="secondary"
                         size="sm"
-                        isLoading={reviewingSubId === sub.id}
+                        isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "unlock"}
+                        disabled={reviewingAction?.id === sub.id}
                         onClick={() => void handleUnlockSubmission(sub.id)}
                       >
                         Unlock for Re-upload
@@ -387,7 +418,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                     <Button
                       variant="secondary"
                       size="sm"
-                      isLoading={submittingPhaseId === phase.phaseId}
+                      isLoading={submittingAction?.phaseId === phase.phaseId && !submittingAction.lock}
+                      disabled={submittingAction?.phaseId === phase.phaseId}
                       onClick={() => void handleSubmitScores(phase, false)}
                     >
                       <Save className="w-3.5 h-3.5 mr-1" />
@@ -397,11 +429,12 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                       variant="primary"
                       size="sm"
                       disabled={
-                        phase.requiresDeliverable &&
-                        !phase.submission &&
-                        !(remarksMap[phase.phaseId] || "").trim()
+                        submittingAction?.phaseId === phase.phaseId ||
+                        (phase.requiresDeliverable &&
+                          !phase.submission &&
+                          !(remarksMap[phase.phaseId] || "").trim())
                       }
-                      isLoading={submittingPhaseId === phase.phaseId}
+                      isLoading={submittingAction?.phaseId === phase.phaseId && submittingAction.lock}
                       onClick={() => void handleSubmitScores(phase, true)}
                     >
                       <Send className="w-3.5 h-3.5 mr-1" />

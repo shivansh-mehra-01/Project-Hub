@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -362,113 +363,84 @@ export const CollegesView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Header */}
+    <div className="space-y-5 max-w-7xl mx-auto pb-16">
+      {/* Minimal Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Colleges</h1>
-            <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
-              RGPV Ecosystem
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Directory of affiliated institutions, onboarding review queue, and college lifecycle governance.
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Colleges</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Manage affiliated institutions and onboarding applications.
           </p>
         </div>
 
         <Link
           href="/platform/colleges/new"
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Onboard College
         </Link>
       </div>
 
-      {/* Toolbar: Search & 8 Status Filter Tabs */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 shadow-2xs space-y-3">
-        {/* Search Input */}
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by college name, code, city, or administrator..."
-            className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-slate-900 focus:border-slate-900 bg-white"
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-
-        {/* 8 Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          {[
-            { key: "All", label: "All Colleges", count: counts.all },
-            { key: "Pending Review", label: "Pending Review", count: counts.pendingReview },
-            { key: "Under Review", label: "Under Review", count: counts.underReview },
-            { key: "Approved", label: "Approved", count: counts.approved },
-            { key: "Provisioning", label: "Provisioning", count: counts.provisioning },
-            { key: "Active", label: "Active", count: counts.active },
-            { key: "Rejected", label: "Rejected", count: counts.rejected },
-            { key: "Suspended", label: "Suspended", count: counts.suspended },
-          ].map((f) => {
-            const isActive = statusFilter === f.key;
-            return (
+      {/* Unified Table Card with Integrated Search & Status Filter */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+        <div className="p-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by college name, code, city, or admin..."
+              className="w-full h-8.5 pl-8 pr-8 text-xs border border-slate-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:border-emerald-600 bg-slate-50/50 focus:bg-white outline-none"
+            />
+            {searchTerm && (
               <button
-                key={f.key}
-                onClick={() => handleStatusFilterChange(f.key as UnifiedCollegeStatus)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? "bg-slate-900 text-white font-semibold"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
               >
-                <span>{f.label}</span>
-                <span
-                  className={`px-1 py-0.2 text-[10px] font-mono rounded font-bold ${
-                    isActive ? "bg-slate-800 text-slate-200" : "bg-white text-slate-500"
-                  }`}
-                >
-                  {f.count}
-                </span>
+                <X className="w-3 h-3" />
               </button>
-            );
-          })}
-        </div>
-      </div>
+            )}
+          </div>
 
-      {/* Colleges Table (Strict 8 Columns) */}
-      <div className="bg-white border border-slate-200 rounded-lg shadow-2xs overflow-hidden">
+          <select
+            aria-label="Filter colleges by status"
+            value={statusFilter}
+            onChange={(e) => handleStatusFilterChange(e.target.value as UnifiedCollegeStatus)}
+            className="h-8.5 px-2.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-emerald-600 cursor-pointer"
+          >
+            <option value="All">All Statuses ({counts.all})</option>
+            <option value="Active">Active ({counts.active})</option>
+            <option value="Pending Review">Pending Review ({counts.pendingReview})</option>
+            <option value="Under Review">Under Review ({counts.underReview})</option>
+            <option value="Approved">Approved ({counts.approved})</option>
+            <option value="Provisioning">Provisioning ({counts.provisioning})</option>
+            <option value="Rejected">Rejected ({counts.rejected})</option>
+            <option value="Suspended">Suspended ({counts.suspended})</option>
+          </select>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="text-[11px] uppercase bg-slate-50 text-slate-500 border-b border-slate-200 font-semibold tracking-wider">
+            <thead className="text-[11px] uppercase bg-slate-50/75 text-slate-500 border-b border-slate-200 font-semibold tracking-wider">
               <tr>
-                <th className="py-2.5 px-3.5">College Name &amp; Code</th>
-                <th className="py-2.5 px-3">Affiliation</th>
+                <th className="py-2.5 px-4">College</th>
                 <th className="py-2.5 px-3">Location</th>
+                <th className="py-2.5 px-3">Administrator</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Primary Administrator</th>
-                <th className="py-2.5 px-3">Reg. Date</th>
-                <th className="py-2.5 px-3">Last Activity</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredColleges.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500 text-xs">
+                  <td colSpan={5} className="py-12 text-center text-slate-500 text-xs">
                     <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="font-semibold text-slate-700">No colleges found</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      No institution matches the selected filter or search query.
+                      Onboard a college or adjust your search filter.
                     </p>
                   </td>
                 </tr>
@@ -476,24 +448,26 @@ export const CollegesView: React.FC = () => {
                 filteredColleges.map((col) => (
                   <tr key={col.id} className="hover:bg-slate-50/70 transition-colors">
                     {/* 1. College Name & Code */}
-                    <td className="py-3 px-3.5 max-w-xs">
+                    <td className="py-3 px-4 max-w-xs">
                       <div className="font-semibold text-slate-900 truncate">{col.name}</div>
-                      <div className="text-[10px] font-mono font-bold text-slate-500 mt-0.5">
+                      <div className="text-[11px] font-mono text-slate-500 mt-0.5">
                         {col.code}
                       </div>
                     </td>
 
-                    {/* 2. Affiliation */}
-                    <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                      <span className="font-medium text-slate-800">RGPV</span>
-                      <span className="text-[10px] text-slate-400 block font-mono">Bhopal, MP</span>
-                    </td>
-
-                    {/* 3. Location */}
+                    {/* 2. Location */}
                     <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
                       <div className="flex items-center gap-1">
                         <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
                         <span>{col.location.city}, {col.location.state}</span>
+                      </div>
+                    </td>
+
+                    {/* 3. Administrator */}
+                    <td className="py-3 px-3 max-w-xs">
+                      <div className="font-medium text-slate-900 truncate">{col.primaryAdmin.name}</div>
+                      <div className="text-[11px] font-mono text-slate-500 truncate">
+                        {col.primaryAdmin.email}
                       </div>
                     </td>
 
@@ -502,33 +476,15 @@ export const CollegesView: React.FC = () => {
                       {renderStatusBadge(col.status)}
                     </td>
 
-                    {/* 5. Primary Administrator */}
-                    <td className="py-3 px-3 max-w-xs">
-                      <div className="font-medium text-slate-900 truncate">{col.primaryAdmin.name}</div>
-                      <div className="text-[10px] font-mono text-slate-500 truncate">
-                        {col.primaryAdmin.email}
-                      </div>
-                    </td>
-
-                    {/* 6. Reg. Date */}
-                    <td className="py-3 px-3 font-mono text-slate-600 text-[11px] whitespace-nowrap">
-                      {col.registrationDate}
-                    </td>
-
-                    {/* 7. Last Activity */}
-                    <td className="py-3 px-3 font-mono text-slate-500 text-[11px] whitespace-nowrap">
-                      {col.lastActivity}
-                    </td>
-
-                    {/* 8. Actions */}
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                    {/* 5. Actions */}
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         {/* PENDING / UNDER REVIEW APPLICATIONS */}
                         {(col.status === "Pending Review" || col.status === "Under Review") && (
                           <>
                             <Link
                               href={`/platform/colleges/applications/${col.applicationId || col.id}`}
-                              className="px-2.5 py-1 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded transition-colors"
+                              className="px-2.5 py-1 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded transition-colors"
                             >
                               Review
                             </Link>
@@ -617,8 +573,8 @@ export const CollegesView: React.FC = () => {
       </div>
 
       {/* SUSPEND MODAL WITH MANDATORY REASON */}
-      {collegeToSuspend && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      {collegeToSuspend && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3.5 border border-slate-200 animate-in fade-in-50 duration-150">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center shrink-0">
@@ -670,12 +626,13 @@ export const CollegesView: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* REACTIVATE MODAL WITH MANDATORY REASON */}
-      {collegeToReactivate && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      {collegeToReactivate && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3.5 border border-slate-200 animate-in fade-in-50 duration-150">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
@@ -727,12 +684,13 @@ export const CollegesView: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* APPROVE APPLICATION MODAL */}
-      {collegeToApprove && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      {collegeToApprove && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3.5 border border-slate-200 animate-in fade-in-50 duration-150">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Approve College Onboarding</h3>
@@ -765,12 +723,13 @@ export const CollegesView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* REJECT APPLICATION MODAL */}
-      {collegeToReject && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      {collegeToReject && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3.5 border border-slate-200 animate-in fade-in-50 duration-150">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Reject College Application</h3>
@@ -828,7 +787,8 @@ export const CollegesView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -10,12 +10,14 @@ import {
   FolderGit2,
   ClipboardCheck,
   SlidersHorizontal,
+  Lightbulb,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { AcademicTrackStatus, CollegeTrackDto, HodProjectDto } from "@/lib/api";
 
-export type WindowInnerTab = "teams" | "evaluation" | "rules";
+export type WindowInnerTab = "teams" | "evaluation" | "ideas" | "panels" | "rules";
 
 const STATUS_BADGE: Record<AcademicTrackStatus, "success" | "warning" | "neutral" | "danger"> = {
   Open: "success",
@@ -33,12 +35,13 @@ function formatShortDate(iso?: string | null): string {
 
 interface HodWindowWorkspaceHeaderProps {
   track: CollegeTrackDto;
-  trackProjects: HodProjectDto[];
+  trackProjects: Array<{ guideUserId?: string | null; status: string; missedLogStreak?: number }>;
   activeTab: WindowInnerTab;
   onTabChange: (tab: WindowInnerTab) => void;
   onBack: () => void;
-  onLifecycleAction: (trackId: string, action: "launch" | "pause" | "resume" | "close") => Promise<void>;
-  lifecycleBusy: boolean;
+  onLifecycleAction?: (trackId: string, action: "launch" | "pause" | "resume" | "close") => Promise<void>;
+  lifecycleBusy?: boolean;
+  readOnlyLifecycle?: boolean;
 }
 
 export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> = ({
@@ -48,12 +51,13 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
   onTabChange,
   onBack,
   onLifecycleAction,
-  lifecycleBusy,
+  lifecycleBusy = false,
+  readOnlyLifecycle = false,
 }) => {
   const status: AcademicTrackStatus = track.status ?? (track.isActive ? "Open" : "Closed");
   const assignedCount = trackProjects.filter((p) => !!p.guideUserId).length;
   const atRiskCount = trackProjects.filter(
-    (p) => p.status === "AtRisk" || p.missedLogStreak >= 2
+    (p) => p.status === "AtRisk" || (p.missedLogStreak ?? 0) >= 2
   ).length;
 
   return (
@@ -121,13 +125,14 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
             </div>
           </div>
 
+          {!readOnlyLifecycle && onLifecycleAction && (
           <div className="flex flex-wrap items-center gap-2 shrink-0 pl-11 lg:pl-0">
             {status === "Draft" && (
               <Button
                 size="sm"
                 variant="primary"
                 disabled={lifecycleBusy}
-                onClick={() => onLifecycleAction(track.id, "launch")}
+                onClick={() => onLifecycleAction?.(track.id, "launch")}
                 leftIcon={<Play className="h-3.5 w-3.5" />}
               >
                 Launch
@@ -138,7 +143,7 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
                 size="sm"
                 variant="secondary"
                 disabled={lifecycleBusy}
-                onClick={() => onLifecycleAction(track.id, "pause")}
+                onClick={() => onLifecycleAction?.(track.id, "pause")}
                 leftIcon={<Pause className="h-3.5 w-3.5" />}
               >
                 Pause
@@ -149,7 +154,7 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
                 size="sm"
                 variant="primary"
                 disabled={lifecycleBusy}
-                onClick={() => onLifecycleAction(track.id, "resume")}
+                onClick={() => onLifecycleAction?.(track.id, "resume")}
                 leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
               >
                 Resume
@@ -160,13 +165,14 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
                 size="sm"
                 variant="danger"
                 disabled={lifecycleBusy}
-                onClick={() => onLifecycleAction(track.id, "close")}
+                onClick={() => onLifecycleAction?.(track.id, "close")}
                 leftIcon={<Lock className="h-3.5 w-3.5" />}
               >
                 Close Window
               </Button>
             )}
           </div>
+          )}
         </div>
 
         {/* Attached Tabs */}
@@ -194,6 +200,30 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
             <span>Stages &amp; Evaluation</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange("ideas")}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+              activeTab === "ideas"
+                ? "border-emerald-700 text-emerald-800"
+                : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+            }`}
+          >
+            <Lightbulb className="h-3.5 w-3.5" />
+            <span>Project Bank</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange("panels")}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+              activeTab === "panels"
+                ? "border-emerald-700 text-emerald-800"
+                : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Viva Panels</span>
           </button>
           <button
             type="button"

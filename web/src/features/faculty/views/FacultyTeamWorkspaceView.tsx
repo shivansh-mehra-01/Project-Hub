@@ -360,7 +360,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   ) => {
     if (decision === "endorse") {
       await facultyApi.endorseProposal(targetTeamId);
-      showToast("Proposal endorsed & forwarded to Department Coordinator.", "success");
+      showToast("Proposal approved & sent to Department Coordinator.", "success");
     } else if (decision === "return") {
       await facultyApi.returnProposal(targetTeamId, { remarks: remarks! });
       showToast("Proposal returned to student team for revision.", "success");
@@ -448,7 +448,12 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
       {/* Team Meta Ribbon */}
       {team && (
         <div className="p-4 rounded-xl bg-white border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {team.teamName?.trim() && (
+              <span className="text-sm font-bold text-slate-900">
+                {team.teamName.trim()}
+              </span>
+            )}
             <Badge variant="neutral" className="font-mono text-xs font-semibold px-2.5 py-1">
               {team.teamCode}
             </Badge>
@@ -611,10 +616,10 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             <Card className="border-amber-200 bg-amber-50/50">
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="text-sm font-bold text-[#0F172A]">
-                  Proposal Awaiting Your Endorsement
+                  Proposal Waiting for Your Approval
                 </CardTitle>
                 <p className="text-xs text-[#64748B]">
-                  Review the project abstract and team roster below, then endorse, return for revision, or reject.
+                  Review the project abstract and team roster below, then approve, return for revision, or reject.
                 </p>
               </CardHeader>
               <CardContent className="p-4 pt-2 flex flex-wrap items-center gap-2.5">
@@ -624,7 +629,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                   onClick={() => setDecisionModal({ isOpen: true, type: "endorse" })}
                   leftIcon={<CheckCircle2 className="w-4 h-4" />}
                 >
-                  Endorse Proposal
+                  Approve Proposal
                 </Button>
                 <Button
                   size="sm"
@@ -1079,7 +1084,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
         <Card>
           <CardHeader className="p-4 pb-3 border-b border-[#E2E8F0]">
             <CardTitle className="text-sm font-bold text-[#0F172A]">
-              Proposal Endorsement & Governance Decisions
+              Proposal Approval &amp; Review Decisions
             </CardTitle>
             <p className="text-xs text-[#64748B] mt-0.5">
               Current Status: <strong className="text-[#0F172A]">{team.status}</strong>
@@ -1089,7 +1094,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             {team.status === "PendingGuide" ? (
               <div className="space-y-4">
                 <p className="text-xs text-[#475569] leading-relaxed">
-                  This proposal is currently awaiting your faculty guide decision. You can endorse it to advance to the Department Coordinator, return it to the student team with specific revision notes, or reject it.
+                  This proposal is waiting for your faculty guide decision. You can approve it to send to the Department Coordinator, return it to the team with revision notes, or reject it.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -1098,7 +1103,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                     onClick={() => setDecisionModal({ isOpen: true, type: "endorse" })}
                     leftIcon={<CheckCircle2 className="w-4 h-4" />}
                   >
-                    Endorse Proposal
+                    Approve Proposal
                   </Button>
 
                   <Button
@@ -1125,7 +1130,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                   Proposal Decisions Closed
                 </p>
                 <p>
-                  This proposal is currently in <strong className="text-[#0F172A]">{team.status}</strong> status. Guide endorsement controls are only active when a proposal is in <strong className="text-[#0F172A]">PendingGuide</strong> status.
+                  This proposal is currently in <strong className="text-[#0F172A]">{team.status}</strong> status. Guide approval controls are only active when a proposal is in <strong className="text-[#0F172A]">PendingGuide</strong> status.
                 </p>
               </div>
             )}

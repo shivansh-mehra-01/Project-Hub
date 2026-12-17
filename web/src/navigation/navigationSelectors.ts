@@ -45,35 +45,21 @@ export const getSidebarNav = (
   if (role === "Faculty" && isProjectCoordinator && coordinatorWorkspaceMode === "coordinator") {
     return [
       {
-        label: "Teams & Approvals",
+        label: "Projects",
+        href: "/coordinator?tab=projects",
+        icon: getRouteIcon("FolderGit2"),
+        iconName: "FolderGit2",
+        section: "MENU",
+      },
+      {
+        label: "Approvals",
         href: "/coordinator?tab=teams",
         icon: getRouteIcon("Users"),
         iconName: "Users",
         section: "MENU",
       },
       {
-        label: "Project Ideas",
-        href: "/coordinator?tab=ideas",
-        icon: getRouteIcon("BookOpen"),
-        iconName: "BookOpen",
-        section: "MENU",
-      },
-      {
-        label: "Batch Progress & Plan",
-        href: "/coordinator?tab=progress",
-        icon: getRouteIcon("BarChart3"),
-        iconName: "BarChart3",
-        section: "MENU",
-      },
-      {
-        label: "Viva Panels",
-        href: "/coordinator?tab=panels",
-        icon: getRouteIcon("GraduationCap"),
-        iconName: "GraduationCap",
-        section: "MENU",
-      },
-      {
-        label: "Exports & Marksheets",
+        label: "Reports & Marksheets",
         href: "/coordinator?tab=reports",
         icon: getRouteIcon("FileText"),
         iconName: "FileText",

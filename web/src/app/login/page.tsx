@@ -43,6 +43,8 @@ export default function LoginPage() {
   const [tempPassword, setTempPassword] = useState("");
   const [firstNewPassword, setFirstNewPassword] = useState("");
   const [firstConfirmPassword, setFirstConfirmPassword] = useState("");
+  const [showFirstNewPassword, setShowFirstNewPassword] = useState(false);
+  const [showFirstConfirmPassword, setShowFirstConfirmPassword] = useState(false);
   const [isChangingFirstPassword, setIsChangingFirstPassword] = useState(false);
   const [firstPasswordError, setFirstPasswordError] = useState("");
 
@@ -105,6 +107,7 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [devOtp, setDevOtp] = useState<string | null>(null);
@@ -124,6 +127,9 @@ export default function LoginPage() {
     setNewPassword("");
     setConfirmPassword("");
     setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setShowFirstNewPassword(false);
+    setShowFirstConfirmPassword(false);
     setOtpError("");
     setSuccessMessage("");
     setDevOtp(null);
@@ -553,25 +559,57 @@ export default function LoginPage() {
                 )}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-slate-700">New Password</label>
-                  <input
-                    type="password"
-                    value={firstNewPassword}
-                    onChange={(e) => setFirstNewPassword(e.target.value)}
-                    placeholder="At least 8 characters (A-Z, a-z, 0-9, symbol)"
-                    className="w-full h-11 rounded-lg border border-slate-200 px-3 text-sm focus:border-[#047857] focus:outline-none"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      type={showFirstNewPassword ? "text" : "password"}
+                      value={firstNewPassword}
+                      onChange={(e) => setFirstNewPassword(e.target.value)}
+                      placeholder="At least 8 characters (A-Z, a-z, 0-9, symbol)"
+                      className="w-full h-11 rounded-lg border border-slate-200 pl-3 pr-11 text-sm focus:border-[#047857] focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFirstNewPassword(!showFirstNewPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 h-11 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                      title={showFirstNewPassword ? "Hide password" : "Show password"}
+                      aria-label={showFirstNewPassword ? "Hide password" : "Show password"}
+                      tabIndex={-1}
+                    >
+                      {showFirstNewPassword ? (
+                        <EyeOff className="h-4 w-4 stroke-[1.75]" />
+                      ) : (
+                        <Eye className="h-4 w-4 stroke-[1.75]" />
+                      )}
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-slate-700">Confirm Password</label>
-                  <input
-                    type="password"
-                    value={firstConfirmPassword}
-                    onChange={(e) => setFirstConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your new password"
-                    className="w-full h-11 rounded-lg border border-slate-200 px-3 text-sm focus:border-[#047857] focus:outline-none"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      type={showFirstConfirmPassword ? "text" : "password"}
+                      value={firstConfirmPassword}
+                      onChange={(e) => setFirstConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your new password"
+                      className="w-full h-11 rounded-lg border border-slate-200 pl-3 pr-11 text-sm focus:border-[#047857] focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFirstConfirmPassword(!showFirstConfirmPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 h-11 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                      title={showFirstConfirmPassword ? "Hide password" : "Show password"}
+                      aria-label={showFirstConfirmPassword ? "Hide password" : "Show password"}
+                      tabIndex={-1}
+                    >
+                      {showFirstConfirmPassword ? (
+                        <EyeOff className="h-4 w-4 stroke-[1.75]" />
+                      ) : (
+                        <Eye className="h-4 w-4 stroke-[1.75]" />
+                      )}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -749,12 +787,26 @@ export default function LoginPage() {
                         <Lock className="h-4 w-4" strokeWidth={1.75} />
                       </div>
                       <input
-                        type={showNewPassword ? "text" : "password"}
+                        type={showConfirmPassword ? "text" : "password"}
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="w-full h-11 sm:h-10 min-h-[44px] pl-9 pr-3 rounded-lg border border-slate-200 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors font-mono"
+                        className="w-full h-11 sm:h-10 min-h-[44px] pl-9 pr-11 rounded-lg border border-slate-200 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors font-mono"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute inset-y-0 right-0 pr-3 h-11 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                        title={showConfirmPassword ? "Hide password" : "Show password"}
+                        aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                        tabIndex={-1}
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="h-4 w-4 stroke-[1.75]" />
+                        ) : (
+                          <Eye className="h-4 w-4 stroke-[1.75]" />
+                        )}
+                      </button>
                     </div>
                   </div>
 

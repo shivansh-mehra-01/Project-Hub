@@ -237,12 +237,12 @@ export const AddCollegeView: React.FC = () => {
 
   const [formData, setFormData] = useState({
     name: "",
-    collegeType: "Engineering College",
-    affiliatedUniversity: "Rajiv Gandhi Proudyogiki Vishwavidyalaya (RGPV)",
+    collegeType: "",
+    affiliatedUniversity: "",
     customUniversity: "",
-    country: "India",
-    state: "Madhya Pradesh",
-    city: "Bhopal",
+    country: "",
+    state: "",
+    city: "",
     customCity: "",
     adminName: "",
     adminEmail: "",
@@ -254,36 +254,30 @@ export const AddCollegeView: React.FC = () => {
   const [createdCollege, setCreatedCollege] = useState<CollegeTenantRecord | null>(null);
 
   const availableStates = useMemo(
-    () => STATES_BY_COUNTRY[formData.country] || ["Other State"],
+    () => (formData.country ? STATES_BY_COUNTRY[formData.country] || ["Other State"] : []),
     [formData.country]
   );
 
   const availableCities = useMemo(
-    () => CITIES_BY_STATE[formData.state] || ["Other (Custom)"],
+    () => (formData.state ? CITIES_BY_STATE[formData.state] || ["Other (Custom)"] : []),
     [formData.state]
   );
 
   const handleCountryChange = (country: string) => {
-    const newStates = STATES_BY_COUNTRY[country] || ["Other State"];
-    const firstState = newStates[0] || "Other State";
-    const newCities = CITIES_BY_STATE[firstState] || ["Other (Custom)"];
-    const firstCity = newCities[0] || "Other (Custom)";
     setFormData((prev) => ({
       ...prev,
       country,
-      state: firstState,
-      city: firstCity,
+      state: "",
+      city: "",
       customCity: "",
     }));
   };
 
   const handleStateChange = (state: string) => {
-    const newCities = CITIES_BY_STATE[state] || ["Other (Custom)"];
-    const firstCity = newCities[0] || "Other (Custom)";
     setFormData((prev) => ({
       ...prev,
       state,
-      city: firstCity,
+      city: "",
       customCity: "",
     }));
   };

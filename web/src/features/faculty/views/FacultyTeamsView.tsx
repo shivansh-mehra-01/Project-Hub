@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { facultyApi } from "@/lib/api/facultyApi";
 import { ProjectProposalDto } from "@/lib/api/types";
@@ -10,32 +11,28 @@ import { Search, RefreshCw, AlertCircle, Users, ArrowLeft } from "lucide-react";
 
 export const FacultyTeamsView: React.FC = () => {
   const router = useRouter();
-  const [teams, setTeams] = useState<ProjectProposalDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [trackFilter, setTrackFilter] = useState<string>("ALL");
 
-  const loadTeams = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await facultyApi.getMentoredTeams();
-      setTeams(data);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load mentored project teams.";
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const teamsQuery = useQuery({
+    queryKey: ["faculty", "mentored-teams"],
+    queryFn: () => facultyApi.getMentoredTeams(),
+  });
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadTeams();
-  }, []);
+  const teams = teamsQuery.data ?? [];
+  const isLoading = teamsQuery.isLoading;
+  const error = teamsQuery.error
+    ? teamsQuery.error instanceof Error
+      ? teamsQuery.error.message
+      : "Failed to load mentored project teams."
+    : null;
+
+  const loadTeams = () => {
+    void queryClient.invalidateQueries({ queryKey: ["faculty", "mentored-teams"] });
+  };
 
   const trackOptions = useMemo(() => {
     const labels = new Set<string>();
@@ -50,6 +47,17 @@ export const FacultyTeamsView: React.FC = () => {
     }
     return Array.from(labels).sort();
   }, [teams]);
+
+  const statusOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of teams) {
+      counts.set(t.status, (counts.get(t.status) ?? 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [teams]);
+
+  const formatStatusLabel = (status: string) =>
+    status.replace(/([a-z])([A-Z])/g, "$1 $2");
 
   const filteredTeams = useMemo(() => {
     return teams.filter((t) => {
@@ -120,34 +128,44 @@ export const FacultyTeamsView: React.FC = () => {
               ))}
             </select>
           )}
-          {["ALL", "PendingGuide", "ActiveBuild"].map((st) => (
+          <button
+            onClick={() => setStatusFilter("ALL")}
+            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              statusFilter === "ALL"
+                ? "bg-brand-primary text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            All ({teams.length})
+          </button>
+          {statusOptions.map(([st, count]) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 statusFilter === st
                   ? "bg-brand-primary text-white"
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
-              {st === "ALL" ? `All (${teams.length})` : st}
+              {formatStatusLabel(st)} ({count})
             </button>
           ))}
         </div>
       </div>
 
-      {/* Teams Grid */}
+      {/* Teams List */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-56 rounded-xl bg-slate-100 border border-slate-200 animate-pulse"
+              className="h-28 rounded-xl bg-slate-100 border border-slate-200 animate-pulse"
             />
           ))}
         </div>
       ) : filteredTeams.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="space-y-3">
           {filteredTeams.map((team) => (
             <MentoredTeamCard
               key={team.teamId}

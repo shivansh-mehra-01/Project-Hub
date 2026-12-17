@@ -102,6 +102,63 @@ public class CoordinatorController : ControllerBase
         return (null, "No authorized department assignment found for this Project Coordinator.");
     }
 
+    [HttpGet("tracks")]
+    public async Task<ActionResult<List<CollegeTrackDto>>> GetAssignedTracks()
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var (coordDeptId, deptError) = await ResolveCoordinatorDepartmentAsync();
+        if (deptError != null) return StatusCode(StatusCodes.Status403Forbidden, new { message = deptError });
+
+        var query = _context.AcademicTracks
+            .Include(t => t.CoordinatorUser)
+            .Include(t => t.Department)
+            .Include(t => t.SemesterTerm)
+            .Where(t => t.CollegeId == collegeId && !t.IsDeleted);
+
+        if (!_tenantContext.IsSuperAdmin && coordDeptId.HasValue)
+        {
+            query = query.Where(t => t.DepartmentId == coordDeptId.Value);
+        }
+
+        var isHodOrAdmin = _tenantContext.Role == UserRole.HOD || _tenantContext.Role == UserRole.CollegeAdmin || _tenantContext.IsSuperAdmin;
+        if (!isHodOrAdmin)
+        {
+            query = query.Where(t => t.CoordinatorUserId == callerId);
+        }
+
+        var tracks = await query
+            .OrderByDescending(t => t.IsActive)
+            .ThenBy(t => t.SemesterTerm != null ? t.SemesterTerm.SemesterNumber : 0)
+            .ThenBy(t => t.Name)
+            .Select(t => new CollegeTrackDto
+            {
+                Id = t.Id,
+                CollegeId = t.CollegeId,
+                DepartmentId = t.DepartmentId,
+                DepartmentCode = t.Department != null ? t.Department.Code : null,
+                AcademicSessionId = t.AcademicSessionId,
+                SemesterTermId = t.SemesterTermId,
+                SemesterNumber = t.SemesterTerm != null ? t.SemesterTerm.SemesterNumber : null,
+                SemesterName = t.SemesterTerm != null ? t.SemesterTerm.SemesterName : null,
+                Name = t.Name,
+                AcademicYear = t.AcademicYear,
+                ParticipationMode = t.ParticipationMode,
+                EnrolmentMode = t.EnrolmentMode,
+                MinTeamSize = t.MinTeamSize,
+                MaxTeamSize = t.MaxTeamSize,
+                Status = t.Status,
+                IsActive = t.IsActive,
+                CoordinatorUserId = t.CoordinatorUserId,
+                CoordinatorName = t.CoordinatorUser != null ? t.CoordinatorUser.FullName : null,
+                ProposalDeadlineUtc = t.ProposalDeadlineUtc,
+                FinalSubmissionDeadlineUtc = t.FinalSubmissionDeadlineUtc,
+            })
+            .ToListAsync();
+
+        return Ok(tracks);
+    }
+
     [HttpGet("teams")]
     public async Task<ActionResult<List<ProjectProposalDto>>> GetTeams([FromQuery] Guid? trackId)
     {

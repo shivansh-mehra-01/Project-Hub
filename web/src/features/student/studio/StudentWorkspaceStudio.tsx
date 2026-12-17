@@ -454,6 +454,8 @@ export function StudentWorkspaceStudio() {
             />
           )}
 
+          {activeTab === "team" && <WorkspaceTeamGuideTab onRefreshAll={refreshAll} />}
+
           {isExecutionUnlocked && (
             <>
               {activeTab === "reviews" && <WorkspaceReviewsTab />}
@@ -478,8 +480,6 @@ export function StudentWorkspaceStudio() {
                   onExternalLogClose={() => setQuickLogOpen(false)}
                 />
               )}
-
-              {activeTab === "team" && <WorkspaceTeamGuideTab onRefreshAll={refreshAll} />}
 
               {activeTab === "chat" && (
                 <TeamChatPanel

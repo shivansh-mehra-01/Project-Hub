@@ -13,6 +13,9 @@ import {
 } from "./types";
 
 export const coordinatorApi = {
+  getTracks: () =>
+    apiClient.get<import("./types").CollegeTrackDto[]>("/api/coordinator/tracks"),
+
   getTeams: (departmentId?: string, trackId?: string) =>
     apiClient.get<ProjectProposalDto[]>("/api/coordinator/teams", {
       params: { departmentId, trackId },

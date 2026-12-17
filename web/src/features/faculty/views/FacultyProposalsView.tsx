@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { facultyApi } from "@/lib/api/facultyApi";
 import { ProjectProposalDto } from "@/lib/api/types";
 import { ProposalReviewDrawer } from "../components/ProposalReviewDrawer";
@@ -30,13 +31,8 @@ import {
 } from "lucide-react";
 
 export const FacultyProposalsView: React.FC = () => {
-  const [proposals, setProposals] = useState<ProjectProposalDto[]>([]);
-  const [guideRequests, setGuideRequests] = useState<
-    Awaited<ReturnType<typeof facultyApi.getGuideRequests>>
-  >([]);
+  const queryClient = useQueryClient();
   const [guideBusyId, setGuideBusyId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<string>("PendingGuide");
   const [inspectingProposal, setInspectingProposal] = useState<ProjectProposalDto | null>(null);
@@ -53,31 +49,35 @@ export const FacultyProposalsView: React.FC = () => {
     teamCode: "",
   });
 
-  const loadProposals = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
+  const proposalsQuery = useQuery({
+    queryKey: ["faculty", "proposals"],
+    queryFn: async () => {
       const [teamsRes, reqsRes] = await Promise.allSettled([
         facultyApi.getMentoredTeams(),
         facultyApi.getGuideRequests(),
       ]);
-      if (teamsRes.status === "fulfilled") {
-        setProposals(teamsRes.value);
-      } else {
+      if (teamsRes.status !== "fulfilled") {
         throw teamsRes.reason;
       }
-      if (reqsRes.status === "fulfilled") {
-        setGuideRequests(reqsRes.value);
-      } else {
-        setGuideRequests([]);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load project proposals.";
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      return {
+        proposals: teamsRes.value,
+        guideRequests: reqsRes.status === "fulfilled" ? reqsRes.value : [],
+      };
+    },
+  });
+
+  const proposals = proposalsQuery.data?.proposals ?? [];
+  const guideRequests = proposalsQuery.data?.guideRequests ?? [];
+  const isLoading = proposalsQuery.isLoading;
+  const error = proposalsQuery.error
+    ? proposalsQuery.error instanceof Error
+      ? proposalsQuery.error.message
+      : "Failed to load project proposals."
+    : null;
+
+  const loadProposals = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["faculty", "proposals"] });
+  };
 
   const handleRespondGuideRequest = async (teamId: string, accept: boolean) => {
     setGuideBusyId(teamId);
@@ -96,11 +96,6 @@ export const FacultyProposalsView: React.FC = () => {
       setGuideBusyId(null);
     }
   };
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadProposals();
-  }, [loadProposals]);
 
   const filteredProposals = useMemo(() => {
     if (statusFilter === "ALL") return proposals;
@@ -123,7 +118,7 @@ export const FacultyProposalsView: React.FC = () => {
   ) => {
     if (decision === "endorse") {
       await facultyApi.endorseProposal(teamId);
-      showToast("Proposal endorsed & forwarded to Department Coordinator.", "success");
+      showToast("Proposal approved & sent to Department Coordinator.", "success");
     } else if (decision === "return") {
       await facultyApi.returnProposal(teamId, { remarks: remarks! });
       showToast("Proposal returned to student team for revision.", "success");
@@ -139,7 +134,7 @@ export const FacultyProposalsView: React.FC = () => {
     <div className="space-y-6 pb-12">
       <PageHeader
         title="Proposals"
-        description="Review, endorse, return, or reject mentored student project proposals."
+        description="Review, approve, return, or reject student project proposals."
       />
 
       <PageErrorState error={error} onRetry={loadProposals} />
@@ -151,7 +146,7 @@ export const FacultyProposalsView: React.FC = () => {
         tabs={[
           {
             id: "PendingGuide",
-            label: "Awaiting Endorsement",
+            label: "Awaiting Approval",
             icon: <ShieldCheck className="h-4 w-4" />,
             count: proposals.filter((p) => p.status === "PendingGuide").length,
           },
@@ -162,20 +157,8 @@ export const FacultyProposalsView: React.FC = () => {
             count: guideRequests.length,
           },
           {
-            id: "PendingCoordinator",
-            label: "Under Coordinator Review",
-            icon: <Layers className="h-4 w-4" />,
-            count: proposals.filter((p) => p.status === "PendingCoordinator").length,
-          },
-          {
-            id: "Draft",
-            label: "Draft / Returned",
-            icon: <RotateCcw className="h-4 w-4" />,
-            count: proposals.filter((p) => p.status === "Draft").length,
-          },
-          {
             id: "ALL",
-            label: "All Proposals",
+            label: "All / History",
             icon: <FileText className="h-4 w-4" />,
             count: proposals.length,
           },
@@ -455,7 +438,7 @@ export const FacultyProposalsView: React.FC = () => {
                           onClick={() => handleOpenDecision(prop.teamId, prop.teamCode, "endorse")}
                           leftIcon={<CheckCircle2 className="w-4 h-4" />}
                         >
-                          Endorse
+                          Approve
                         </Button>
                       </>
                     )}
@@ -475,7 +458,7 @@ export const FacultyProposalsView: React.FC = () => {
           <h3 className="mt-3 text-base font-bold text-[#0F172A]">No Proposals in this Queue</h3>
           <p className="mt-1 max-w-sm text-xs text-[#64748B]">
             {statusFilter === "PendingGuide"
-              ? "There are currently no proposals awaiting your endorsement."
+              ? "There are currently no proposals waiting for your approval."
               : statusFilter === "PendingCoordinator"
                 ? "No proposals are currently under coordinator review."
                 : statusFilter === "Draft"

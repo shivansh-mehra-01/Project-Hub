@@ -133,7 +133,7 @@ export const ProposalReviewDrawer: React.FC<ProposalReviewDrawerProps> = ({
             onClick={() => onEndorse(teamId)}
             leftIcon={<CheckCircle2 className="w-4 h-4" />}
           >
-            Endorse Proposal
+            Approve Proposal
           </Button>
         </div>
       </div>

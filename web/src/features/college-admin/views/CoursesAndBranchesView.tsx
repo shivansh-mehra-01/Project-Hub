@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Plus,
@@ -1021,8 +1022,8 @@ export const CoursesAndBranchesView: React.FC = () => {
       {/* =====================================================================
           MODAL 5: SMART COURSE CATALOG PICKER
           ===================================================================== */}
-      {showCourseCatalogModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {showCourseCatalogModal && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
@@ -1178,14 +1179,15 @@ export const CoursesAndBranchesView: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* =====================================================================
           MODAL 6: SMART BRANCH CATALOG PICKER
           ===================================================================== */}
-      {showBranchCatalogModal && selectedProgram && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {showBranchCatalogModal && selectedProgram && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
@@ -1345,7 +1347,8 @@ export const CoursesAndBranchesView: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <ConfirmationDialog
