@@ -41,10 +41,33 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
     <Card className="hover:border-slate-300 hover:shadow-md transition-all duration-200 flex flex-col justify-between">
       <CardHeader className="p-5 pb-3">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <Badge variant="neutral" className="font-mono text-xs font-semibold">
-            {team.teamCode}
-          </Badge>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {team.teamName?.trim() ? (
+              <>
+                <span className="text-xs font-bold text-slate-900">
+                  {team.teamName.trim()}
+                </span>
+                <Badge variant="neutral" className="font-mono text-[11px]">
+                  {team.teamCode}
+                </Badge>
+              </>
+            ) : (
+              <Badge variant="neutral" className="font-mono text-xs font-semibold">
+                {team.teamCode}
+              </Badge>
+            )}
+            {(team.semesterNumber || team.trackName) && (
+              <Badge variant="info" className="text-[11px] font-medium">
+                {[
+                  team.semesterNumber ? `Sem ${team.semesterNumber}` : null,
+                  team.trackName || null,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")}
+              </Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             {isAtRisk && (
               <span
                 className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200"

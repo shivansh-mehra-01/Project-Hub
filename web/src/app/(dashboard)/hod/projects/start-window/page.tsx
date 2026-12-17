@@ -1,16 +1,5 @@
-import React, { Suspense } from "react";
-import { HodStartProjectWindowView } from "@/features/hod/views/HodStartProjectWindowView";
+import { redirect } from "next/navigation";
 
 export default function HodStartProjectWindowPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="p-6 text-xs text-slate-500">
-          Loading Start Project Window...
-        </div>
-      }
-    >
-      <HodStartProjectWindowView />
-    </Suspense>
-  );
+  redirect("/hod/projects?new=1");
 }

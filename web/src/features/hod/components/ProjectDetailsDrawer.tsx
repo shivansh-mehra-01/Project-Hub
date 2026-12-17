@@ -33,8 +33,15 @@ export const ProjectDetailsDrawer: React.FC<ProjectDetailsDrawerProps> = ({
       isOpen={!!project}
       onClose={onClose}
       title={
-        <div className="flex items-center gap-2">
-          <span className="font-mono font-bold text-slate-900">{project.teamCode}</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-bold text-slate-900">
+            {project.teamName?.trim() || project.teamCode}
+          </span>
+          {project.teamName?.trim() && (
+            <Badge variant="neutral" size="sm" className="font-mono">
+              {project.teamCode}
+            </Badge>
+          )}
           <Badge variant={statusVariant} size="sm" dot>
             {project.status}
           </Badge>

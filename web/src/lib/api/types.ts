@@ -650,6 +650,7 @@ export interface HodProjectMemberDto {
 export interface HodProjectDto {
   id: string;
   teamCode: string;
+  teamName?: string;
   title: string;
   abstract: string;
   domainTag: string;
@@ -820,6 +821,7 @@ export interface BulkEnrollStudentsRequest {
 export interface ProjectProposalDto {
   teamId: string;
   teamCode: string;
+  teamName?: string;
   title: string;
   abstract: string;
   domainTag: string;
@@ -831,6 +833,8 @@ export interface ProjectProposalDto {
   similarityScorePct?: number;
   similarProjectCode?: string;
   trackName?: string;
+  semesterNumber?: number;
+  semesterName?: string;
   preferredGuideUserId?: string;
   preferredGuideName?: string;
   guidePreferenceStatus?: string;

@@ -201,7 +201,7 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
                 var gUser = await Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == gId, cancellationToken);
                 if (gUser != null)
                 {
-                    var count = await ProjectTeams.CountAsync(t => t.GuideUserId == gId && t.CollegeId == gUser.CollegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Id != entry.Entity.Id, cancellationToken);
+                    var count = await ProjectTeams.CountAsync(t => t.GuideUserId == gId && t.CollegeId == gUser.CollegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed && t.Id != entry.Entity.Id, cancellationToken);
                     if (count >= gUser.MaxMentorTeams)
                     {
                         throw new InvalidOperationException($"Faculty member '{gUser.FullName}' has reached maximum mentorship capacity of {gUser.MaxMentorTeams} teams.");

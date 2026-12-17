@@ -10,6 +10,11 @@ import {
   ArrowUp,
   ArrowDown,
   AlertCircle,
+  FileText,
+  Sparkles,
+  Calendar,
+  Link2,
+  Upload,
 } from "lucide-react";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
@@ -17,6 +22,7 @@ import { Input } from "@/design-system/components/Input";
 import {
   dynamicEvalApi,
   EvaluationPhaseDto,
+  StageDeliverableItemDto,
   TrackEvaluationPlanDto,
 } from "@/lib/api/dynamicEvalApi";
 import { showToast } from "@/lib/toast";
@@ -27,70 +33,84 @@ interface EvaluationPlanEditorProps {
   onSaved?: (plan: TrackEvaluationPlanDto) => void;
 }
 
+const makeDeliverable = (
+  title: string,
+  kind: "File" | "Link" = "File",
+  allowedFormats = "pdf",
+  isRequired = true
+): StageDeliverableItemDto => ({
+  id: `del-${Math.random().toString(36).slice(2, 10)}`,
+  title,
+  kind,
+  allowedFormats,
+  isRequired,
+});
+
 const PRESET_MINOR_DEFAULT: EvaluationPhaseDto[] = [
   {
     orderIndex: 1,
-    name: "Project Proposal & Planning",
+    name: "Proposal & Synopsis",
     evaluatorType: "FacultyGuide",
+    isGraded: false,
     requiresDeliverable: true,
     deliverableLabel: "Project Proposal",
     allowedFileTypes: "pdf",
-    maxMarks: 10,
-    criteria: [
-      { orderIndex: 1, title: "Problem definition and relevance", maxMarks: 3, scoringType: "Team" },
-      { orderIndex: 2, title: "Proposed solution and feasibility", maxMarks: 3, scoringType: "Team" },
-      { orderIndex: 3, title: "Understanding of problem and objectives", maxMarks: 2, scoringType: "Individual" },
-      { orderIndex: 4, title: "Individual responsibilities and planned contribution", maxMarks: 2, scoringType: "Individual" },
-    ],
+    deliverables: [makeDeliverable("Project Proposal (PDF)", "File", "pdf", true)],
+    maxMarks: 0,
+    criteria: [],
   },
   {
     orderIndex: 2,
-    name: "Design & Mid-Semester Review",
-    evaluatorType: "VivaPanel",
+    name: "Architecture & Design Review",
+    evaluatorType: "FacultyGuide",
+    isGraded: true,
     requiresDeliverable: true,
-    deliverableLabel: "Design and Progress Report",
-    allowedFileTypes: "pdf",
-    maxMarks: 25,
+    deliverableLabel: "Design & Diagrams",
+    allowedFileTypes: "png,jpg,jpeg,svg,pdf",
+    deliverables: [
+      makeDeliverable("System Architecture & ER Diagrams", "File", "png,jpg,jpeg,svg,pdf", true),
+      makeDeliverable("Figma / Design Prototype Link", "Link", "url", false),
+    ],
+    maxMarks: 30,
     criteria: [
-      { orderIndex: 1, title: "System architecture and design quality", maxMarks: 6, scoringType: "Team" },
-      { orderIndex: 2, title: "Requirements analysis and design decisions", maxMarks: 4, scoringType: "Team" },
-      { orderIndex: 3, title: "Technical progress and initial implementation", maxMarks: 4, scoringType: "Team" },
-      { orderIndex: 4, title: "Individual understanding of architecture and design", maxMarks: 5, scoringType: "Individual" },
-      { orderIndex: 5, title: "Individual contribution demonstrated so far", maxMarks: 3, scoringType: "Individual" },
-      { orderIndex: 6, title: "Response to technical questions", maxMarks: 3, scoringType: "Individual" },
+      { orderIndex: 1, title: "System architecture & feasibility", maxMarks: 15, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual design understanding", maxMarks: 15, scoringType: "Individual" },
     ],
   },
   {
     orderIndex: 3,
-    name: "Implementation & Testing Review",
-    evaluatorType: "FacultyGuide",
+    name: "Mid-Term Implementation",
+    evaluatorType: "VivaPanel",
+    isGraded: true,
     requiresDeliverable: true,
-    deliverableLabel: "Implementation and Testing Report",
-    allowedFileTypes: "pdf",
-    maxMarks: 25,
+    deliverableLabel: "Progress Deck & Repo",
+    allowedFileTypes: "pdf,ppt,pptx",
+    deliverables: [
+      makeDeliverable("Progress Presentation (PPT/PDF)", "File", "pdf,ppt,pptx", true),
+      makeDeliverable("GitHub Repository URL", "Link", "url", true),
+    ],
+    maxMarks: 30,
     criteria: [
-      { orderIndex: 1, title: "Implementation completeness and integration", maxMarks: 8, scoringType: "Team" },
-      { orderIndex: 2, title: "Testing and functional correctness", maxMarks: 5, scoringType: "Team" },
-      { orderIndex: 3, title: "Code/design quality and maintainability", maxMarks: 2, scoringType: "Team" },
-      { orderIndex: 4, title: "Individual module implementation", maxMarks: 6, scoringType: "Individual" },
-      { orderIndex: 5, title: "Individual debugging and problem-solving ability", maxMarks: 4, scoringType: "Individual" },
+      { orderIndex: 1, title: "Working prototype & integration", maxMarks: 15, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual module contribution", maxMarks: 15, scoringType: "Individual" },
     ],
   },
   {
     orderIndex: 4,
-    name: "Final Demonstration & Viva",
+    name: "Final Report & Viva",
     evaluatorType: "VivaPanel",
+    isGraded: true,
     requiresDeliverable: true,
-    deliverableLabel: "Final Project Report",
+    deliverableLabel: "Final Report & Demo",
     allowedFileTypes: "pdf",
+    deliverables: [
+      makeDeliverable("Final Project Report (PDF)", "File", "pdf", true),
+      makeDeliverable("Live Demo / Video URL", "Link", "url", false),
+    ],
     maxMarks: 40,
     criteria: [
-      { orderIndex: 1, title: "Final functionality and completeness", maxMarks: 8, scoringType: "Team" },
-      { orderIndex: 2, title: "Demonstration and working solution", maxMarks: 4, scoringType: "Team" },
-      { orderIndex: 3, title: "Documentation quality", maxMarks: 3, scoringType: "Team" },
-      { orderIndex: 4, title: "Individual technical viva", maxMarks: 12, scoringType: "Individual" },
-      { orderIndex: 5, title: "Individual understanding of implemented modules", maxMarks: 8, scoringType: "Individual" },
-      { orderIndex: 6, title: "Individual ability to explain limitations and future improvements", maxMarks: 5, scoringType: "Individual" },
+      { orderIndex: 1, title: "Final solution & documentation", maxMarks: 15, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual technical viva", maxMarks: 25, scoringType: "Individual" },
     ],
   },
 ];
@@ -98,44 +118,69 @@ const PRESET_MINOR_DEFAULT: EvaluationPhaseDto[] = [
 const PRESET_3_STAGE: EvaluationPhaseDto[] = [
   {
     orderIndex: 1,
-    name: "Synopsis & Design",
+    name: "Synopsis & Problem Approval",
     evaluatorType: "FacultyGuide",
+    isGraded: true,
     requiresDeliverable: true,
     deliverableLabel: "Synopsis PDF",
     allowedFileTypes: "pdf",
+    deliverables: [makeDeliverable("Project Synopsis (PDF)", "File", "pdf", true)],
     maxMarks: 20,
     criteria: [
-      { orderIndex: 1, title: "Problem Clarity & Scope", maxMarks: 10, scoringType: "Team" },
-      { orderIndex: 2, title: "System Architecture & Design", maxMarks: 10, scoringType: "Team" },
+      { orderIndex: 1, title: "Problem clarity & scope", maxMarks: 10, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual preparedness", maxMarks: 10, scoringType: "Individual" },
     ],
   },
   {
     orderIndex: 2,
-    name: "Mid-Term Review",
+    name: "Mid-Term Progress Demo",
     evaluatorType: "FacultyGuide",
+    isGraded: true,
     requiresDeliverable: true,
     deliverableLabel: "Mid-Term Presentation",
     allowedFileTypes: "pdf,ppt,pptx",
+    deliverables: [
+      makeDeliverable("Mid-Term Slides (PPT/PDF)", "File", "pdf,ppt,pptx", true),
+      makeDeliverable("GitHub Repository Link", "Link", "url", true),
+    ],
     maxMarks: 30,
     criteria: [
-      { orderIndex: 1, title: "Implementation Progress", maxMarks: 15, scoringType: "Team" },
-      { orderIndex: 2, title: "Individual Module Ownership", maxMarks: 15, scoringType: "Individual" },
+      { orderIndex: 1, title: "Build progress & code quality", maxMarks: 15, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual contribution", maxMarks: 15, scoringType: "Individual" },
     ],
   },
   {
     orderIndex: 3,
     name: "Final Viva & Report",
     evaluatorType: "VivaPanel",
+    isGraded: true,
     requiresDeliverable: true,
-    deliverableLabel: "Final Project Report",
+    deliverableLabel: "Final Report PDF",
     allowedFileTypes: "pdf",
+    deliverables: [makeDeliverable("Final Project Report (PDF)", "File", "pdf", true)],
     maxMarks: 50,
     criteria: [
-      { orderIndex: 1, title: "Final Working Solution & Report", maxMarks: 20, scoringType: "Team" },
-      { orderIndex: 2, title: "Viva Defense & Technical Q&A", maxMarks: 30, scoringType: "Individual" },
+      { orderIndex: 1, title: "Final working demo & report", maxMarks: 20, scoringType: "Team" },
+      { orderIndex: 2, title: "Individual viva & defense", maxMarks: 30, scoringType: "Individual" },
     ],
   },
 ];
+
+function normalizePhase(p: EvaluationPhaseDto): EvaluationPhaseDto {
+  const isGraded = p.isGraded !== undefined ? p.isGraded : (p.criteria?.length ?? 0) > 0;
+  let deliverables = p.deliverables ? [...p.deliverables] : [];
+  if (deliverables.length === 0 && p.requiresDeliverable) {
+    deliverables = [
+      makeDeliverable(p.deliverableLabel || `${p.name} Deliverable`, "File", p.allowedFileTypes || "pdf", true),
+    ];
+  }
+  return {
+    ...p,
+    isGraded,
+    deliverables,
+    criteria: p.criteria ? p.criteria.map((c) => ({ ...c })) : [],
+  };
+}
 
 export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   trackId,
@@ -156,12 +201,12 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       .getTrackPlan(trackId)
       .then((plan) => {
         if (!active) return;
-        const loaded = plan.phases && plan.phases.length > 0 ? plan.phases : PRESET_MINOR_DEFAULT;
+        const loaded = (plan.phases ?? []).map(normalizePhase);
         setPhases(loaded);
-        setExpandedIdx(0);
+        setExpandedIdx(loaded.length > 0 ? 0 : null);
       })
       .catch((err: unknown) => {
-        if (active) setError((err as Error)?.message || "Could not load evaluation plan.");
+        if (active) setError((err as Error)?.message || "Could not load stages & evaluation plan.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -172,11 +217,34 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   }, [trackId]);
 
   const totalMarks = phases.reduce(
-    (sum, p) => sum + p.criteria.reduce((cSum, c) => cSum + (Number(c.maxMarks) || 0), 0),
+    (sum, p) =>
+      p.isGraded === false
+        ? sum
+        : sum + p.criteria.reduce((cSum, c) => cSum + (Number(c.maxMarks) || 0), 0),
     0
   );
 
-  const isMarksValid = totalMarks === 100;
+  const teamMarks = phases.reduce(
+    (sum, p) =>
+      p.isGraded === false
+        ? sum
+        : sum +
+          p.criteria
+            .filter((c) => c.scoringType === "Team")
+            .reduce((cSum, c) => cSum + (Number(c.maxMarks) || 0), 0),
+    0
+  );
+
+  const individualMarks = phases.reduce(
+    (sum, p) =>
+      p.isGraded === false
+        ? sum
+        : sum +
+          p.criteria
+            .filter((c) => c.scoringType === "Individual")
+            .reduce((cSum, c) => cSum + (Number(c.maxMarks) || 0), 0),
+    0
+  );
 
   const addPhase = () => {
     const nextIdx = phases.length;
@@ -184,21 +252,24 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       ...prev,
       {
         orderIndex: prev.length + 1,
-        name: `Phase ${prev.length + 1}`,
+        name: "",
         evaluatorType: "FacultyGuide",
+        isGraded: true,
         requiresDeliverable: true,
-        deliverableLabel: `Phase ${prev.length + 1} Report`,
+        deliverableLabel: null,
         allowedFileTypes: "pdf",
-        maxMarks: 10,
-        criteria: [{ orderIndex: 1, title: "Core Assessment", maxMarks: 10, scoringType: "Team" }],
+        deliverables: [makeDeliverable("", "File", "pdf", true)],
+        maxMarks: 0,
+        criteria: [{ orderIndex: 1, title: "", maxMarks: 0, scoringType: "Team" }],
       },
     ]);
     setExpandedIdx(nextIdx);
   };
 
   const removePhase = (phaseIdx: number) => {
-    if (phases.length <= 1) return;
-    setPhases((prev) => prev.filter((_, i) => i !== phaseIdx));
+    setPhases((prev) =>
+      prev.filter((_, i) => i !== phaseIdx).map((p, idx) => ({ ...p, orderIndex: idx + 1 }))
+    );
     setExpandedIdx((prev) =>
       prev === phaseIdx ? null : prev !== null && prev > phaseIdx ? prev - 1 : prev
     );
@@ -220,6 +291,53 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
     setPhases((prev) => prev.map((p, i) => (i === phaseIdx ? { ...p, ...patch } : p)));
   };
 
+  const toggleGraded = (phaseIdx: number, isGraded: boolean) => {
+    setPhases((prev) =>
+      prev.map((p, i) => {
+        if (i !== phaseIdx) return p;
+        const criteria =
+          isGraded && p.criteria.length === 0
+            ? [{ orderIndex: 1, title: "", maxMarks: 0, scoringType: "Team" as const }]
+            : p.criteria;
+        return { ...p, isGraded, criteria };
+      })
+    );
+  };
+
+  const addDeliverable = (phaseIdx: number) => {
+    setPhases((prev) =>
+      prev.map((p, i) => {
+        if (i !== phaseIdx) return p;
+        const list = [...(p.deliverables ?? []), makeDeliverable("", "File", "pdf", true)];
+        return { ...p, requiresDeliverable: true, deliverables: list };
+      })
+    );
+  };
+
+  const updateDeliverable = (
+    phaseIdx: number,
+    delIdx: number,
+    patch: Partial<StageDeliverableItemDto>
+  ) => {
+    setPhases((prev) =>
+      prev.map((p, i) => {
+        if (i !== phaseIdx) return p;
+        const list = (p.deliverables ?? []).map((d, j) => (j === delIdx ? { ...d, ...patch } : d));
+        return { ...p, deliverables: list };
+      })
+    );
+  };
+
+  const removeDeliverable = (phaseIdx: number, delIdx: number) => {
+    setPhases((prev) =>
+      prev.map((p, i) => {
+        if (i !== phaseIdx) return p;
+        const list = (p.deliverables ?? []).filter((_, j) => j !== delIdx);
+        return { ...p, requiresDeliverable: list.length > 0, deliverables: list };
+      })
+    );
+  };
+
   const addCriterion = (phaseIdx: number) => {
     setPhases((prev) =>
       prev.map((p, i) =>
@@ -231,7 +349,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
                 {
                   orderIndex: p.criteria.length + 1,
                   title: "",
-                  maxMarks: 5,
+                  maxMarks: 0,
                   scoringType: "Team",
                 },
               ],
@@ -261,129 +379,261 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   const removeCriterion = (phaseIdx: number, critIdx: number) => {
     setPhases((prev) =>
       prev.map((p, i) =>
-        i === phaseIdx && p.criteria.length > 1
-          ? { ...p, criteria: p.criteria.filter((_, j) => j !== critIdx) }
+        i === phaseIdx
+          ? {
+              ...p,
+              criteria: p.criteria
+                .filter((_, j) => j !== critIdx)
+                .map((c, j) => ({ ...c, orderIndex: j + 1 })),
+            }
           : p
       )
     );
   };
 
   const applyPreset = (preset: EvaluationPhaseDto[]) => {
-    setPhases(preset.map((p) => ({ ...p, criteria: p.criteria.map((c) => ({ ...c })) })));
+    setPhases(preset.map(normalizePhase));
     setExpandedIdx(0);
     setError(null);
-    showToast("Template applied. Click Save Plan to persist.", "info");
+    showToast("Sample loaded. Customize as needed and click Save Plan.", "info");
   };
 
-  const validatePlan = (): string | null => {
-    if (phases.length === 0) return "At least one evaluation phase is required.";
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const nextDayStr = (dateStr?: string | null) => {
+    if (!dateStr) return undefined;
+    const d = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return undefined;
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const validatePlan = (): { message: string; stageIdx: number } | null => {
+    if (phases.length === 0) return { message: "At least one stage is required.", stageIdx: 0 };
+    const seenNames = new Set<string>();
+
     for (let i = 0; i < phases.length; i++) {
       const p = phases[i];
-      if (!p.name.trim()) return `Phase ${i + 1} must have a name.`;
-      if (p.requiresDeliverable && !(p.deliverableLabel || "").trim()) {
-        return `Phase ${i + 1} requires a document name when Student Upload Required is enabled.`;
+      const stageLabel = p.name.trim() ? `Stage ${i + 1} ("${p.name.trim()}")` : `Stage ${i + 1}`;
+
+      if (p.name.trim().length < 2) {
+        return { message: `${stageLabel}: Stage Title is required (min 2 characters).`, stageIdx: i };
       }
-      if (p.criteria.length === 0) return `Phase ${i + 1} must have at least one criterion.`;
-      for (let j = 0; j < p.criteria.length; j++) {
-        const c = p.criteria[j];
-        if (!c.title.trim()) return `Criterion ${j + 1} in "${p.name}" needs a name.`;
-        if (!Number.isFinite(c.maxMarks) || c.maxMarks <= 0) {
-          return `Criterion "${c.title}" in "${p.name}" must have positive marks.`;
+      const normName = p.name.trim().toLowerCase();
+      if (seenNames.has(normName)) {
+        return { message: `${stageLabel}: Stage Title must be unique.`, stageIdx: i };
+      }
+      seenNames.add(normName);
+
+      if (!p.startDateUtc) {
+        return { message: `${stageLabel}: Start Date is required.`, stageIdx: i };
+      }
+      if (!p.dueDateUtc) {
+        return { message: `${stageLabel}: End / Due Date is required.`, stageIdx: i };
+      }
+
+      const startDay = p.startDateUtc.slice(0, 10);
+      const endDay = p.dueDateUtc.slice(0, 10);
+
+      if (!p.id && startDay < todayStr) {
+        return { message: `${stageLabel}: Start Date cannot be in the past.`, stageIdx: i };
+      }
+      if (endDay <= startDay) {
+        return { message: `${stageLabel}: End / Due Date must be after Start Date.`, stageIdx: i };
+      }
+      if (i > 0 && phases[i - 1].startDateUtc) {
+        const prevStartDay = phases[i - 1].startDateUtc!.slice(0, 10);
+        if (startDay < prevStartDay) {
+          return {
+            message: `${stageLabel}: Start Date cannot be earlier than Stage ${i}'s Start Date.`,
+            stageIdx: i,
+          };
         }
       }
-    }
-    if (totalMarks !== 100) {
-      return `Total allocated marks must equal 100 (currently ${totalMarks}/100).`;
+
+      const dels = p.deliverables ?? [];
+      for (let dIdx = 0; dIdx < dels.length; dIdx++) {
+        if (dels[dIdx].title.trim().length < 2) {
+          return {
+            message: `${stageLabel}: Deliverable ${dIdx + 1} title is required (min 2 characters).`,
+            stageIdx: i,
+          };
+        }
+      }
+
+      if (p.isGraded !== false) {
+        if (p.criteria.length === 0) {
+          return {
+            message: `${stageLabel}: Graded stage must have at least one criterion (or turn off Grading).`,
+            stageIdx: i,
+          };
+        }
+        for (let j = 0; j < p.criteria.length; j++) {
+          const c = p.criteria[j];
+          if (c.title.trim().length < 2) {
+            return {
+              message: `${stageLabel}: Criterion ${j + 1} title is required (min 2 characters).`,
+              stageIdx: i,
+            };
+          }
+          if (!Number.isFinite(c.maxMarks) || c.maxMarks <= 0) {
+            return {
+              message: `${stageLabel}: Marks for "${c.title.trim()}" must be greater than 0.`,
+              stageIdx: i,
+            };
+          }
+        }
+      }
     }
     return null;
   };
 
   const handleSave = async () => {
-    const validationError = validatePlan();
-    if (validationError) {
-      setError(validationError);
+    const validation = validatePlan();
+    if (validation) {
+      setError(validation.message);
+      setExpandedIdx(validation.stageIdx);
       return;
     }
     try {
       setSaving(true);
       setError(null);
-      const saved = await dynamicEvalApi.saveTrackPlan(trackId, phases);
-      setPhases(saved.phases);
-      showToast("Evaluation plan saved.", "success");
+      const payload = phases.map((p, idx) => {
+        const deliverables = p.deliverables ?? [];
+        const firstFile = deliverables.find((d) => d.kind === "File");
+        return {
+          ...p,
+          orderIndex: idx + 1,
+          isGraded: p.isGraded !== false,
+          requiresDeliverable: deliverables.length > 0,
+          deliverableLabel: deliverables.map((d) => d.title.trim()).join(", ") || null,
+          allowedFileTypes: firstFile?.allowedFormats || p.allowedFileTypes || "pdf",
+          deliverables,
+          criteria: p.isGraded === false ? [] : p.criteria,
+        };
+      });
+      const saved = await dynamicEvalApi.saveTrackPlan(trackId, payload);
+      setPhases((saved.phases ?? []).map(normalizePhase));
+      showToast("Stages & evaluation plan saved.", "success");
       onSaved?.(saved);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setError(msg || (err as Error)?.message || "Could not save evaluation plan.");
+      setError(msg || (err as Error)?.message || "Could not save stages & evaluation plan.");
     } finally {
       setSaving(false);
     }
   };
 
+  const formatDateRange = (start?: string | null, end?: string | null) => {
+    if (!start && !end) return "Dates not set";
+    const fmt = (iso: string) =>
+      new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+    if (start && end) return `${fmt(start)} – ${fmt(end)}`;
+    if (start) return `From ${fmt(start)}`;
+    return `Due ${fmt(end!)}`;
+  };
+
   if (loading) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
-        Loading evaluation plan...
+        Loading stages &amp; evaluation plan...
+      </div>
+    );
+  }
+
+  if (phases.length === 0) {
+    return (
+      <div className="space-y-5">
+        <div className="space-y-1">
+          <h3 className="text-sm font-bold text-slate-900">Design Stages &amp; Evaluation Flow</h3>
+          <p className="text-xs text-slate-500">
+            Create submission-only milestones or graded evaluations from scratch, or pick an editable sample to save time.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={addPhase}
+            className="text-left rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/30 hover:bg-emerald-50/70 hover:border-emerald-500 p-5 transition-all cursor-pointer group flex flex-col justify-between min-h-[152px]"
+          >
+            <div className="h-10 w-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Plus className="h-5 w-5" />
+            </div>
+            <div className="mt-4">
+              <div className="text-sm font-bold text-slate-900">Blank Stage</div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Start from scratch — add files, links, dates &amp; optional marks.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applyPreset(PRESET_MINOR_DEFAULT)}
+            className="text-left rounded-xl border border-slate-200 bg-white hover:border-emerald-400 hover:shadow-sm p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[152px]"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <FileText className="h-5 w-5" />
+              </div>
+              <Badge variant="neutral" size="sm">Editable Sample</Badge>
+            </div>
+            <div className="mt-4">
+              <div className="text-sm font-bold text-slate-900">Minor 4-Stage</div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Proposal (Un-graded) • Design (30) • Mid-Term (30) • Final (40)
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applyPreset(PRESET_3_STAGE)}
+            className="text-left rounded-xl border border-slate-200 bg-white hover:border-emerald-400 hover:shadow-sm p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[152px]"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <Badge variant="neutral" size="sm">Editable Sample</Badge>
+            </div>
+            <div className="mt-4">
+              <div className="text-sm font-bold text-slate-900">3-Stage Standard</div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Synopsis (20) • Mid-Term (30) • Final Viva (50)
+              </p>
+            </div>
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      {/* Evaluation Plan Toolbar */}
+      {/* Top Summary & Save Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge variant={isMarksValid ? "success" : "warning"} size="sm">
-            Total Allocated Marks: {totalMarks} / 100
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="neutral" size="sm">
+            {phases.length} {phases.length === 1 ? "Stage" : "Stages"}
           </Badge>
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500">
-            <span>Templates:</span>
-            <button
-              type="button"
-              onClick={() => applyPreset(PRESET_MINOR_DEFAULT)}
-              className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-            >
-              Minor Default (10/25/25/40)
-            </button>
-            <span className="text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={() => applyPreset(PRESET_3_STAGE)}
-              className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-            >
-              3-Stage (20/30/50)
-            </button>
-          </div>
+          <Badge variant="success" size="sm">
+            Total: {totalMarks} Marks
+          </Badge>
+          {totalMarks > 0 && (
+            <span className="text-xs text-slate-500 hidden sm:inline">
+              Team: <strong className="text-slate-700">{teamMarks}</strong> • Individual:{" "}
+              <strong className="text-slate-700">{individualMarks}</strong>
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={addPhase}>
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Evaluation Phase
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleSave}
-            isLoading={saving}
-            disabled={!isMarksValid}
-            title={!isMarksValid ? "Total allocated marks must equal 100 before saving" : undefined}
-          >
-            <Save className="w-3.5 h-3.5 mr-1" />
-            Save Plan
-          </Button>
-        </div>
+        <Button variant="primary" size="sm" onClick={handleSave} isLoading={saving}>
+          <Save className="w-3.5 h-3.5 mr-1" />
+          Save Plan
+        </Button>
       </div>
-
-      {/* 100-Mark Validation Feedback */}
-      {!isMarksValid && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-          <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-          <span>
-            Total marks across all phases currently equal <strong>{totalMarks}</strong>. Adjust
-            criteria marks so the total equals <strong>100</strong> before saving.
-          </span>
-        </div>
-      )}
 
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
@@ -392,44 +642,61 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
         </div>
       )}
 
-      {/* Compact Phase Accordion List (Only 1 expanded at a time) */}
-      <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+      {/* Stages Accordion List */}
+      <div className="space-y-3">
         {phases.map((phase, pIdx) => {
-          const phaseSum = phase.criteria.reduce((s, c) => s + (Number(c.maxMarks) || 0), 0);
+          const isGraded = phase.isGraded !== false;
+          const phaseSum = isGraded
+            ? phase.criteria.reduce((s, c) => s + (Number(c.maxMarks) || 0), 0)
+            : 0;
+          const delCount = (phase.deliverables ?? []).length;
           const isExpanded = expandedIdx === pIdx;
 
           return (
-            <div key={`${pIdx}-${phase.id || "new"}`}>
-              {/* Collapsed / Summary Header */}
-              <div
-                className={`flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 transition ${
-                  isExpanded ? "bg-emerald-50/30" : "hover:bg-slate-50/70"
-                }`}
-              >
+            <div
+              key={`${pIdx}-${phase.id || "new"}`}
+              className={`rounded-xl border bg-white overflow-hidden transition-all ${
+                isExpanded
+                  ? "border-slate-300 border-l-4 border-l-emerald-600 shadow-sm"
+                  : "border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              {/* Stage Header */}
+              <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setExpandedIdx(isExpanded ? null : pIdx)}
                   className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                 >
-                  <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold flex items-center justify-center shrink-0">
                     {pIdx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-slate-900 truncate">
-                      Phase {pIdx + 1} · {phase.name || "Untitled Phase"}
+                      {phase.name || `Stage ${pIdx + 1}`}
                     </div>
-                    <div className="text-xs text-slate-500 truncate">
-                      {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}
-                      {phase.requiresDeliverable && phase.deliverableLabel
-                        ? ` · ${phase.deliverableLabel}`
-                        : ""}
+                    <div className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
+                      <span>{phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}</span>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-slate-400" />
+                        {formatDateRange(phase.startDateUtc, phase.dueDateUtc)}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        {delCount} {delCount === 1 ? "Deliverable" : "Deliverables"}
+                      </span>
                     </div>
                   </div>
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                    {phaseSum} Marks
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      isGraded ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {isGraded ? `${phaseSum} Marks` : "Un-graded"}
                   </span>
                   <button
                     type="button"
@@ -449,205 +716,296 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                  {phases.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removePhase(pIdx)}
-                      className="p-1 rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                      title="Delete phase"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => removePhase(pIdx)}
+                    className="p-1 rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                    title="Delete stage"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setExpandedIdx(isExpanded ? null : pIdx)}
                     className="p-1 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-                    aria-label={isExpanded ? "Collapse phase" : "Expand phase"}
+                    aria-label={isExpanded ? "Collapse stage" : "Expand stage"}
                   >
                     {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {/* Expanded State: A. Basic Configuration, B. Student Document, C. Scoring Criteria */}
+              {/* Expanded Stage Editor */}
               {isExpanded && (
-                <div className="px-5 sm:px-6 py-5 space-y-6 border-t border-slate-100 bg-white">
-                  {/* A. Basic Configuration */}
-                  <div className="space-y-3">
-                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      A. Basic Configuration
-                    </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                      <div className="md:col-span-5">
-                        <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                          Phase Name
-                        </label>
-                        <Input
-                          value={phase.name}
-                          onChange={(e) => updatePhase(pIdx, { name: e.target.value })}
-                          placeholder="e.g. Project Proposal & Planning"
-                          className="h-9 text-xs"
-                        />
-                      </div>
-                      <div className="md:col-span-4">
-                        <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                          Evaluator Role
-                        </label>
-                        <select
-                          value={phase.evaluatorType}
-                          onChange={(e) =>
-                            updatePhase(pIdx, {
-                              evaluatorType: e.target.value as EvaluationPhaseDto["evaluatorType"],
-                            })
-                          }
-                          className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
-                        >
-                          <option value="FacultyGuide">Faculty Guide</option>
-                          <option value="VivaPanel">Viva Panel</option>
-                        </select>
-                      </div>
-                      <div className="md:col-span-3">
-                        <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                          Due Date (Optional)
-                        </label>
-                        <input
-                          type="date"
-                          value={phase.dueDateUtc ? phase.dueDateUtc.slice(0, 10) : ""}
-                          onChange={(e) =>
-                            updatePhase(pIdx, {
-                              dueDateUtc: e.target.value ? `${e.target.value}T23:59:59Z` : null,
-                            })
-                          }
-                          className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
-                        />
-                      </div>
+                <div className="px-4 sm:px-5 pb-5 pt-4 space-y-4 border-t border-slate-100">
+                  {/* 1. Stage Name, Reviewer & Window Dates */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+                    <div className="md:col-span-4">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Stage Title
+                      </label>
+                      <Input
+                        value={phase.name}
+                        onChange={(e) => updatePhase(pIdx, { name: e.target.value })}
+                        placeholder="e.g. Architecture & Design Review"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Reviewer / Evaluator
+                      </label>
+                      <select
+                        value={phase.evaluatorType}
+                        onChange={(e) =>
+                          updatePhase(pIdx, {
+                            evaluatorType: e.target.value as EvaluationPhaseDto["evaluatorType"],
+                          })
+                        }
+                        className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                      >
+                        <option value="FacultyGuide">Faculty Guide</option>
+                        <option value="VivaPanel">Viva Panel</option>
+                      </select>
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Start Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        min={
+                          !phase.id
+                            ? (pIdx > 0 && phases[pIdx - 1].startDateUtc
+                                ? phases[pIdx - 1].startDateUtc!.slice(0, 10)
+                                : todayStr)
+                            : undefined
+                        }
+                        value={phase.startDateUtc ? phase.startDateUtc.slice(0, 10) : ""}
+                        onChange={(e) =>
+                          updatePhase(pIdx, {
+                            startDateUtc: e.target.value ? `${e.target.value}T00:00:00Z` : null,
+                          })
+                        }
+                        className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        End / Due Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        min={nextDayStr(phase.startDateUtc) || todayStr}
+                        value={phase.dueDateUtc ? phase.dueDateUtc.slice(0, 10) : ""}
+                        onChange={(e) =>
+                          updatePhase(pIdx, {
+                            dueDateUtc: e.target.value ? `${e.target.value}T23:59:59Z` : null,
+                          })
+                        }
+                        className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                      />
                     </div>
                   </div>
 
-                  {/* B. Student Document */}
-                  <div className="space-y-3 pt-4 border-t border-slate-100">
-                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      B. Student Document
-                    </h4>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={phase.requiresDeliverable}
-                        onChange={(e) => updatePhase(pIdx, { requiresDeliverable: e.target.checked })}
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                      />
-                      Student Upload Required
-                    </label>
-                    {phase.requiresDeliverable && (
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                        <div className="sm:col-span-7">
-                          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                            Document Name
-                          </label>
-                          <Input
-                            value={phase.deliverableLabel || ""}
-                            onChange={(e) => updatePhase(pIdx, { deliverableLabel: e.target.value })}
-                            placeholder="e.g. Project Proposal"
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-5">
-                          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                            Accepted File Format
-                          </label>
-                          <select
-                            value={phase.allowedFileTypes}
-                            onChange={(e) => updatePhase(pIdx, { allowedFileTypes: e.target.value })}
-                            className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                  {/* 2. Deliverables (Files + URLs/Links) */}
+                  <div className="rounded-xl bg-slate-50/80 border border-slate-200/70 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-semibold text-slate-800">
+                          Student Deliverables
+                        </span>
+                        <span className="text-[11px] text-slate-400 ml-2">
+                          Files (PDF, PPT, Diagrams) or URLs (GitHub, Demo, Figma)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => addDeliverable(pIdx)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Deliverable
+                      </button>
+                    </div>
+
+                    {(phase.deliverables ?? []).length === 0 ? (
+                      <p className="text-xs text-slate-400 py-1">
+                        No deliverables required for this stage.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(phase.deliverables ?? []).map((del, dIdx) => (
+                          <div
+                            key={del.id || dIdx}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
                           >
-                            <option value="pdf">PDF (.pdf)</option>
-                            <option value="pdf,ppt,pptx">PDF or Presentation (.pdf, .ppt, .pptx)</option>
-                          </select>
-                        </div>
+                            <div className="sm:col-span-5">
+                              <Input
+                                value={del.title}
+                                onChange={(e) =>
+                                  updateDeliverable(pIdx, dIdx, { title: e.target.value })
+                                }
+                                placeholder={
+                                  del.kind === "Link"
+                                    ? "e.g. GitHub Repository URL"
+                                    : "e.g. Architecture Diagram / Report"
+                                }
+                                className="h-9 text-xs bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <select
+                                value={del.kind}
+                                onChange={(e) => {
+                                  const kind = e.target.value as "File" | "Link";
+                                  updateDeliverable(pIdx, dIdx, {
+                                    kind,
+                                    allowedFormats: kind === "Link" ? "url" : "pdf",
+                                  });
+                                }}
+                                className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                              >
+                                <option value="File">File Upload</option>
+                                <option value="Link">URL / Link</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-3">
+                              {del.kind === "File" ? (
+                                <select
+                                  value={del.allowedFormats}
+                                  onChange={(e) =>
+                                    updateDeliverable(pIdx, dIdx, { allowedFormats: e.target.value })
+                                  }
+                                  className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                                >
+                                  <option value="pdf">PDF (.pdf)</option>
+                                  <option value="pdf,ppt,pptx">PDF / PPT</option>
+                                  <option value="png,jpg,jpeg,svg,pdf">Diagrams &amp; PDF</option>
+                                  <option value="pdf,ppt,pptx,png,jpg,jpeg">All Docs &amp; Diagrams</option>
+                                </select>
+                              ) : (
+                                <div className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-500 flex items-center gap-1.5">
+                                  <Link2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span className="truncate">https:// link</span>
+                                </div>
+                              )}
+                            </div>
+                            <div className="sm:col-span-1 flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => removeDeliverable(pIdx, dIdx)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                                title="Remove deliverable"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
 
-                  {/* C. Scoring Criteria */}
-                  <div className="space-y-2.5 pt-4 border-t border-slate-100">
+                  {/* 3. Grading / Marks (Optional per stage) */}
+                  <div className="rounded-xl bg-slate-50/80 border border-slate-200/70 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        C. Scoring Criteria
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => addCriterion(pIdx)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Add Criterion
-                      </button>
-                    </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isGraded}
+                          onChange={(e) => toggleGraded(pIdx, e.target.checked)}
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                        />
+                        Include Marks / Grading
+                      </label>
 
-                    <div className="hidden sm:grid sm:grid-cols-12 gap-3 text-[11px] font-medium text-slate-500 pb-1">
-                      <div className="sm:col-span-6">Criterion Name</div>
-                      <div className="sm:col-span-2 text-center">Maximum Marks</div>
-                      <div className="sm:col-span-3">Scoring Scope</div>
-                      <div className="sm:col-span-1" />
-                    </div>
-
-                    <div className="space-y-2">
-                      {phase.criteria.map((crit, cIdx) => (
-                        <div
-                          key={`${cIdx}-${crit.id || "new"}`}
-                          className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center"
+                      {isGraded ? (
+                        <button
+                          type="button"
+                          onClick={() => addCriterion(pIdx)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                         >
-                          <div className="sm:col-span-6">
-                            <Input
-                              value={crit.title}
-                              onChange={(e) => updateCriterion(pIdx, cIdx, { title: e.target.value })}
-                              placeholder="e.g. Problem definition and relevance"
-                              className="h-9 text-xs"
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <Input
-                              type="number"
-                              min={1}
-                              max={100}
-                              value={crit.maxMarks}
-                              onChange={(e) => {
-                                const raw = Number(e.target.value);
-                                const sanitized = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
-                                updateCriterion(pIdx, cIdx, { maxMarks: sanitized });
-                              }}
-                              className="h-9 text-xs text-center font-semibold"
-                            />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <select
-                              value={crit.scoringType}
-                              onChange={(e) =>
-                                updateCriterion(pIdx, cIdx, {
-                                  scoringType: e.target.value as "Team" | "Individual",
-                                })
-                              }
-                              className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
-                            >
-                              <option value="Team">Team (Shared)</option>
-                              <option value="Individual">Individual (Per Student)</option>
-                            </select>
-                          </div>
-                          <div className="sm:col-span-1 flex justify-end">
-                            {phase.criteria.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeCriterion(pIdx, cIdx)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title="Delete criterion"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                          <Plus className="w-3.5 h-3.5" /> Add Criterion
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">
+                          Submission &amp; approval only (0 marks)
+                        </span>
+                      )}
                     </div>
+
+                    {isGraded && (
+                      <div className="space-y-2">
+                        <div className="hidden sm:grid sm:grid-cols-12 gap-2.5 text-[11px] font-medium text-slate-500">
+                          <div className="sm:col-span-6">Criterion</div>
+                          <div className="sm:col-span-2 text-center">Marks</div>
+                          <div className="sm:col-span-3">Scope</div>
+                          <div className="sm:col-span-1" />
+                        </div>
+
+                        {phase.criteria.map((crit, cIdx) => (
+                          <div
+                            key={cIdx}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
+                          >
+                            <div className="sm:col-span-6">
+                              <Input
+                                value={crit.title}
+                                onChange={(e) => updateCriterion(pIdx, cIdx, { title: e.target.value })}
+                                placeholder="e.g. Problem definition and relevance"
+                                className="h-9 text-xs bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <Input
+                                type="number"
+                                min={1}
+                                max={100}
+                                placeholder="Marks"
+                                value={crit.maxMarks > 0 ? crit.maxMarks : ""}
+                                onChange={(e) => {
+                                  const raw = Number(e.target.value);
+                                  const sanitized =
+                                    e.target.value === ""
+                                      ? 0
+                                      : Number.isFinite(raw)
+                                      ? Math.max(0, Math.min(100, raw))
+                                      : 0;
+                                  updateCriterion(pIdx, cIdx, { maxMarks: sanitized });
+                                }}
+                                className="h-9 text-xs text-center font-semibold bg-white"
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <select
+                                value={crit.scoringType}
+                                onChange={(e) =>
+                                  updateCriterion(pIdx, cIdx, {
+                                    scoringType: e.target.value as "Team" | "Individual",
+                                  })
+                                }
+                                className="w-full h-9 text-xs border border-slate-200 rounded-lg px-2.5 bg-white text-slate-700 outline-none focus:border-emerald-600"
+                              >
+                                <option value="Team">Team (Shared)</option>
+                                <option value="Individual">Individual (Per Student)</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-1 flex justify-end">
+                              {phase.criteria.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeCriterion(pIdx, cIdx)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                                  title="Delete criterion"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -655,6 +1013,16 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
           );
         })}
       </div>
+
+      {/* Bottom Add Stage Trigger */}
+      <button
+        type="button"
+        onClick={addPhase}
+        className="w-full py-3 rounded-xl border-2 border-dashed border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/30 text-xs font-semibold text-slate-600 hover:text-emerald-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+      >
+        <Plus className="w-4 h-4" />
+        Add Stage
+      </button>
     </div>
   );
 };

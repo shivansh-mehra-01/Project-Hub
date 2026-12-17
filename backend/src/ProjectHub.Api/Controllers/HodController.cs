@@ -954,6 +954,7 @@ public class HodController : ControllerBase
             {
                 Id = t.Id,
                 TeamCode = t.TeamCode,
+                TeamName = t.TeamName,
                 Title = t.Title,
                 Abstract = t.Abstract,
                 DomainTag = t.DomainTag,
@@ -1006,7 +1007,7 @@ public class HodController : ControllerBase
         }
 
         var currentLoad = await _context.ProjectTeams
-            .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Id != team.Id);
+            .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed && t.Id != team.Id);
 
         if (currentLoad >= guide.MaxMentorTeams)
         {
@@ -1089,6 +1090,7 @@ public class HodController : ControllerBase
             {
                 TeamId = t.Id,
                 TeamCode = t.TeamCode,
+                TeamName = t.TeamName,
                 Title = t.Title,
                 Abstract = t.Abstract,
                 DomainTag = t.DomainTag,
@@ -1323,7 +1325,7 @@ public class HodController : ControllerBase
                 Email = u.Email,
                 EmployeeCode = u.EnrollmentOrEmployeeCode,
                 IsProjectCoordinator = u.IsProjectCoordinator,
-                CurrentMentoredTeams = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived),
+                CurrentMentoredTeams = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed),
                 MaxMentorTeams = u.MaxMentorTeams,
                 SkillsCsv = u.SkillsCsv
             })

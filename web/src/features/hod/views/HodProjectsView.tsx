@@ -5,26 +5,31 @@ import { useSearchParams, useRouter } from "next/navigation";
 import {
   Search,
   Eye,
-  UserCheck,
   CheckCircle2,
-  Filter,
   ArrowUpDown,
   RotateCcw,
+  ArrowLeft,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { Badge } from "@/design-system/components/Badge";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/design-system/components/Card";
+import { Card, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
 import { EmptyState } from "@/design-system/patterns/EmptyState";
 import {
   hodApi,
-  getAuthToken,
   HodProjectDto,
   CollegeTrackDto,
   FacultyWorkloadDto,
 } from "@/lib/api";
+import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import { HodTablePagination } from "../components/HodTablePagination";
-import { HodProjectsTabBar } from "../components/HodProjectsTabBar";
+import { HodProjectWindowsGrid } from "../components/HodProjectWindowsGrid";
+import {
+  HodWindowWorkspaceHeader,
+  WindowInnerTab,
+} from "../components/HodWindowWorkspaceHeader";
+import { HodStartProjectWindowView } from "./HodStartProjectWindowView";
+import { HodEditWindowModal } from "../components/HodEditWindowModal";
 import { ProjectDetailsDrawer } from "../components/ProjectDetailsDrawer";
 import { AssignGuideModal } from "../components/AssignGuideModal";
 
@@ -34,10 +39,6 @@ type SortDirection = "asc" | "desc";
 export const HodProjectsView: React.FC = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
-
-  useDashboardHeader({
-    title: "Projects",
-  });
 
   // Data states
   const [projects, setProjects] = useState<HodProjectDto[]>([]);
@@ -60,9 +61,17 @@ export const HodProjectsView: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
+  // Window-first navigation states
+  const [selectedWindowId, setSelectedWindowId] = useState<string | null>(null);
+  const [showAllTeams, setShowAllTeams] = useState(false);
+  const [showStartWindow, setShowStartWindow] = useState(false);
+  const [windowInnerTab, setWindowInnerTab] = useState<WindowInnerTab>("teams");
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+
   // Modals & Drawers
   const [inspectingProject, setInspectingProject] = useState<HodProjectDto | null>(null);
   const [assigningProject, setAssigningProject] = useState<HodProjectDto | null>(null);
+  const [editingWindowOpen, setEditingWindowOpen] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -71,10 +80,30 @@ export const HodProjectsView: React.FC = () => {
 
   // Sync initial query parameters from URL
   useEffect(() => {
+    const newParam = searchParams.get("new");
+    const trackParam = searchParams.get("trackId");
     const statusParam = searchParams.get("status");
     const riskParam = searchParams.get("onlyAtRisk");
     const guideParam = searchParams.get("onlyWithoutGuide");
     const searchParam = searchParams.get("search");
+
+    if (newParam === "1") {
+      setShowStartWindow(true);
+      setSelectedWindowId(null);
+      setShowAllTeams(false);
+    } else if (trackParam) {
+      setShowStartWindow(false);
+      setSelectedWindowId(trackParam);
+      setTrackFilter(trackParam);
+      setShowAllTeams(false);
+    } else if (statusParam || riskParam === "true" || guideParam === "true" || searchParam) {
+      setShowStartWindow(false);
+      setShowAllTeams(true);
+    } else {
+      setShowStartWindow(false);
+      setSelectedWindowId(null);
+      setShowAllTeams(false);
+    }
 
     if (statusParam) setStatusFilter(statusParam);
     if (riskParam === "true") setOnlyAtRisk(true);
@@ -155,11 +184,74 @@ export const HodProjectsView: React.FC = () => {
     setCurrentPage(1);
   };
 
+  const selectedWindow = useMemo(
+    () => (selectedWindowId ? tracks.find((t) => t.id === selectedWindowId) ?? null : null),
+    [tracks, selectedWindowId]
+  );
+
+  useDashboardHeader({
+    title: "Projects",
+    breadcrumb: showStartWindow
+      ? "Project Windows / Start New Project Window"
+      : selectedWindow
+      ? `Project Windows / ${selectedWindow.name}`
+      : "Department Project Windows",
+  });
+
+  const windowProjects = useMemo(
+    () => (selectedWindowId ? projects.filter((p) => p.academicTrackId === selectedWindowId) : projects),
+    [projects, selectedWindowId]
+  );
+
+  const handleOpenWindow = (trackId: string) => {
+    setSelectedWindowId(trackId);
+    setTrackFilter(trackId);
+    setShowAllTeams(false);
+    setWindowInnerTab("teams");
+    setCurrentPage(1);
+    router.replace(`/hod/projects?trackId=${trackId}`, { scroll: false });
+  };
+
+  const handleOpenStartWindow = () => {
+    setShowStartWindow(true);
+    setSelectedWindowId(null);
+    setShowAllTeams(false);
+    router.replace("/hod/projects?new=1", { scroll: false });
+  };
+
+  const handleBackToWindows = () => {
+    setSelectedWindowId(null);
+    setShowAllTeams(false);
+    setShowStartWindow(false);
+    handleClearFilters();
+    router.replace("/hod/projects", { scroll: false });
+  };
+
+  const handleLifecycleAction = async (
+    trackId: string,
+    action: "launch" | "pause" | "resume" | "close"
+  ) => {
+    setLifecycleBusy(true);
+    try {
+      if (action === "launch") await hodApi.launchTrack(trackId);
+      if (action === "pause") await hodApi.pauseTrack(trackId);
+      if (action === "resume") await hodApi.resumeTrack(trackId);
+      if (action === "close") await hodApi.closeTrack(trackId);
+      showToast(`Project window ${action}ed successfully.`);
+      await loadData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : `Failed to ${action} project window.`);
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
   // Filtered dataset
   const filteredProjects = useMemo(() => {
     return projects.filter((p) => {
+      if (selectedWindowId && p.academicTrackId !== selectedWindowId) return false;
       if (statusFilter !== "ALL" && p.status !== statusFilter) return false;
-      if (trackFilter !== "ALL" && p.academicTrackId !== trackFilter) return false;
+      if (!selectedWindowId && trackFilter !== "ALL" && p.academicTrackId !== trackFilter) return false;
       if (onlyWithoutGuide && p.guideUserId) return false;
       if (onlyAtRisk && p.status !== "AtRisk" && p.missedLogStreak < 2) return false;
 
@@ -167,15 +259,52 @@ export const HodProjectsView: React.FC = () => {
         const q = debouncedSearch.toLowerCase();
         return (
           p.teamCode.toLowerCase().includes(q) ||
+          (p.teamName && p.teamName.toLowerCase().includes(q)) ||
           p.title.toLowerCase().includes(q) ||
-          p.abstract.toLowerCase().includes(q) ||
           p.domainTag.toLowerCase().includes(q) ||
           (p.guideName && p.guideName.toLowerCase().includes(q))
         );
       }
       return true;
     });
-  }, [projects, statusFilter, trackFilter, onlyWithoutGuide, onlyAtRisk, debouncedSearch]);
+  }, [projects, selectedWindowId, statusFilter, trackFilter, onlyWithoutGuide, onlyAtRisk, debouncedSearch]);
+
+  const activeQuickFilter = useMemo(() => {
+    if (onlyWithoutGuide) return "NEEDS_GUIDE";
+    if (onlyAtRisk) return "AT_RISK";
+    if (statusFilter === "ActiveBuild") return "ACTIVE";
+    if (statusFilter === "Completed") return "COMPLETED";
+    if (statusFilter === "ALL") return "ALL";
+    return "CUSTOM";
+  }, [onlyWithoutGuide, onlyAtRisk, statusFilter]);
+
+  const applyQuickFilter = (preset: "ALL" | "ACTIVE" | "NEEDS_GUIDE" | "AT_RISK" | "COMPLETED") => {
+    setCurrentPage(1);
+    setOnlyWithoutGuide(preset === "NEEDS_GUIDE");
+    setOnlyAtRisk(preset === "AT_RISK");
+    if (preset === "ACTIVE") setStatusFilter("ActiveBuild");
+    else if (preset === "COMPLETED") setStatusFilter("Completed");
+    else setStatusFilter("ALL");
+  };
+
+  const formatStatusLabel = (status: string) => {
+    switch (status) {
+      case "ActiveBuild":
+        return "Active Build";
+      case "PendingGuide":
+        return "Pending Guide";
+      case "PendingCoordinator":
+        return "Pending Coord.";
+      case "PendingHOD":
+        return "Pending HOD";
+      case "ReadyForViva":
+        return "Ready for Viva";
+      case "AtRisk":
+        return "At Risk";
+      default:
+        return status;
+    }
+  };
 
   // Sorted dataset
   const sortedProjects = useMemo(() => {
@@ -185,8 +314,8 @@ export const HodProjectsView: React.FC = () => {
       let valB: string = "";
 
       if (sortField === "teamCode") {
-        valA = a.teamCode || "";
-        valB = b.teamCode || "";
+        valA = a.teamName || a.teamCode || "";
+        valB = b.teamName || b.teamCode || "";
       } else if (sortField === "title") {
         valA = a.title || "";
         valB = b.title || "";
@@ -212,7 +341,6 @@ export const HodProjectsView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <HodProjectsTabBar />
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 right-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl border border-white/10 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -221,132 +349,275 @@ export const HodProjectsView: React.FC = () => {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <Card className="border-slate-200/80 bg-white">
-        <CardContent className="p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-            {/* Search Input */}
-            <div className="relative flex-1 min-w-[220px] max-w-sm">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search projects by code, title, domain, mentor..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8.5 w-full pl-8 pr-3 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary"
-              />
-            </div>
-
-            {/* Status Dropdown */}
-            <select
-              value={statusFilter}
-              onChange={(e) => handleFilterChange(setStatusFilter, e.target.value)}
-              className="h-8.5 text-xs rounded-lg border border-slate-300 bg-white px-2.5 text-slate-800 focus:outline-none focus:border-brand-primary cursor-pointer"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="PendingGuide">Pending Guide Review</option>
-              <option value="PendingCoordinator">Pending Coordinator</option>
-              <option value="PendingHOD">Pending HOD Sign-Off</option>
-              <option value="ActiveBuild">Active Build</option>
-              <option value="AtRisk">At Risk</option>
-              <option value="ReadyForViva">Ready For Viva</option>
-              <option value="Completed">Completed</option>
-            </select>
-
-            {/* Academic Track Dropdown */}
-            {tracks.length > 0 && (
-              <select
-                value={trackFilter}
-                onChange={(e) => handleFilterChange(setTrackFilter, e.target.value)}
-                className="h-8.5 text-xs rounded-lg border border-slate-300 bg-white px-2.5 text-slate-800 focus:outline-none focus:border-brand-primary cursor-pointer"
-              >
-                <option value="ALL">All Academic Tracks</option>
-                {tracks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {/* Quick Checkbox Filters & Clear Button */}
-          <div className="flex items-center gap-3.5 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyWithoutGuide}
-                onChange={(e) => handleFilterChange(setOnlyWithoutGuide, e.target.checked)}
-                className="rounded border-slate-300 text-brand-primary accent-brand-primary cursor-pointer"
-              />
-              <span className="font-medium">No Guide Only</span>
-            </label>
-
-            {isAnyFilterActive && (
+      {/* Mode 0: Start New Project Window (Inline Form) */}
+      {showStartWindow ? (
+        <HodStartProjectWindowView
+          onBack={handleBackToWindows}
+          onSuccess={() => {
+            handleBackToWindows();
+            showToast("Project window started successfully.");
+            loadData();
+          }}
+        />
+      ) : !selectedWindow && !showAllTeams ? (
+        /* Mode 1: Window-First Directory (Default) */
+        <HodProjectWindowsGrid
+          tracks={tracks}
+          projects={projects}
+          loading={loading}
+          onSelectWindow={handleOpenWindow}
+          onStartNewWindow={handleOpenStartWindow}
+        />
+      ) : (
+        <>
+          {/* Mode 2: Inside a Particular Project Window */}
+          {selectedWindow ? (
+            <HodWindowWorkspaceHeader
+              track={selectedWindow}
+              trackProjects={windowProjects}
+              activeTab={windowInnerTab}
+              onTabChange={setWindowInnerTab}
+              onBack={handleBackToWindows}
+              onLifecycleAction={handleLifecycleAction}
+              lifecycleBusy={lifecycleBusy}
+            />
+          ) : (
+            /* Mode 3: Global All-Teams View */
+            <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={handleClearFilters}
-                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 font-semibold cursor-pointer ml-1"
-                title="Reset all search & filter parameters"
+                onClick={handleBackToWindows}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
               >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Project Windows
               </button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+              <span className="text-xs text-slate-500">
+                Showing all teams across {tracks.length} project window{tracks.length === 1 ? "" : "s"}
+              </span>
+            </div>
+          )}
 
-      {/* Projects Data Table */}
-      <Card className="border-slate-200/80 bg-white overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-xs">
+          {/* Inner Tab: Evaluation Plan */}
+          {selectedWindow && windowInnerTab === "evaluation" ? (
+            <EvaluationPlanEditor
+              trackId={selectedWindow.id}
+              trackName={selectedWindow.name}
+              onSaved={() => {
+                showToast("Evaluation plan saved.");
+                loadData();
+              }}
+            />
+          ) : selectedWindow && windowInnerTab === "rules" ? (
+            /* Inner Tab: Rules & Deadlines */
+            <Card className="border-slate-200/80 bg-white">
+              <CardContent className="p-5 space-y-5 text-xs">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Window Rules &amp; Schedule</h3>
+                    <p className="text-xs text-slate-500">
+                      Team formation constraints, coordinator assignment, and evaluation weightages.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setEditingWindowOpen(true)}
+                  >
+                    Edit Rules &amp; Deadlines
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Participation &amp; Team Rules
+                    </h4>
+                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 border border-slate-100">
+                      <div>
+                        <span className="text-slate-500 block">Coordinator</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.coordinatorName || "Not Assigned"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Participation Mode</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.participationMode || "Team"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Team Size</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.minTeamSize} – {selectedWindow.maxTeamSize} members
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Cross-Branch / Interdisc.</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.allowCrossBranchTeams ? "Cross-Branch" : "Same Branch"} •{" "}
+                          {selectedWindow.allowInterdisciplinaryTeams ? "Interdisciplinary" : "Single Disc."}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Deadlines &amp; Evaluation Weights
+                    </h4>
+                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 border border-slate-100">
+                      <div>
+                        <span className="text-slate-500 block">Registration Opens</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.registrationOpensUtc
+                            ? new Date(selectedWindow.registrationOpensUtc).toLocaleDateString("en-IN")
+                            : "Not set"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Proposal Deadline</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.proposalDeadlineUtc
+                            ? new Date(selectedWindow.proposalDeadlineUtc).toLocaleDateString("en-IN")
+                            : "Not set"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Final Submission</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.finalSubmissionDeadlineUtc
+                            ? new Date(selectedWindow.finalSubmissionDeadlineUtc).toLocaleDateString("en-IN")
+                            : "Not set"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Weight Split (G / M / V)</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.guideWeightPct}% / {selectedWindow.midTermWeightPct}% /{" "}
+                          {selectedWindow.finalVivaWeightPct}%
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            /* Inner Tab: Teams & Projects Table (Default inside window OR global All Teams) */
+            <Card className="border-slate-200/80 bg-white overflow-hidden shadow-2xs">
+              {/* Minimal Integrated Search & Filter Bar */}
+              <div className="p-3.5 sm:px-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+                  <div className="relative flex-1 min-w-[220px] max-w-sm">
+                    <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search team, project, or guide..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="h-8.5 w-full pl-8 pr-3 text-xs rounded-lg border border-slate-200 bg-slate-50/50 text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary"
+                    />
+                  </div>
+
+                  {!selectedWindowId && tracks.length > 0 && (
+                    <select
+                      value={trackFilter}
+                      onChange={(e) => handleFilterChange(setTrackFilter, e.target.value)}
+                      className="h-8.5 text-xs rounded-lg border border-slate-200 bg-white px-2.5 text-slate-800 focus:outline-none focus:border-brand-primary cursor-pointer"
+                    >
+                      <option value="ALL">All Academic Tracks</option>
+                      {tracks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "ALL", label: "All" },
+                      { id: "ACTIVE", label: "Active" },
+                      { id: "NEEDS_GUIDE", label: "Needs Guide" },
+                      { id: "AT_RISK", label: "At Risk" },
+                      { id: "COMPLETED", label: "Completed" },
+                    ] as const
+                  ).map((pill) => {
+                    const active = activeQuickFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => applyQuickFilter(pill.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-emerald-700 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+
+                  {isAnyFilterActive && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 font-semibold cursor-pointer ml-1.5"
+                      title="Reset filters"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left text-xs">
             <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-600 select-none">
               <tr>
                 <th
                   onClick={() => handleSort("teamCode")}
-                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900"
+                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900 whitespace-nowrap"
                 >
                   <div className="flex items-center gap-1">
-                    <span>Team Code</span>
+                    <span>Team</span>
                     <ArrowUpDown className="h-3 w-3 text-slate-400" />
                   </div>
                 </th>
                 <th
                   onClick={() => handleSort("title")}
-                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900"
+                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900 whitespace-nowrap"
                 >
                   <div className="flex items-center gap-1">
-                    <span>Project Title</span>
+                    <span>Project</span>
                     <ArrowUpDown className="h-3 w-3 text-slate-400" />
                   </div>
-                </th>
-                <th className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em]">
-                  Track &amp; Domain
                 </th>
                 <th
                   onClick={() => handleSort("guideName")}
-                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900"
+                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900 whitespace-nowrap"
                 >
                   <div className="flex items-center gap-1">
-                    <span>Faculty Guide</span>
+                    <span>Guide</span>
                     <ArrowUpDown className="h-3 w-3 text-slate-400" />
                   </div>
                 </th>
-                <th className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em]">
-                  Team Size
-                </th>
                 <th
                   onClick={() => handleSort("status")}
-                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900"
+                  className="py-3 px-4 font-semibold text-[11px] uppercase tracking-[0.06em] cursor-pointer hover:text-slate-900 whitespace-nowrap"
                 >
                   <div className="flex items-center gap-1">
                     <span>Status</span>
                     <ArrowUpDown className="h-3 w-3 text-slate-400" />
                   </div>
                 </th>
-                <th className="py-3 px-4 text-right font-semibold text-[11px] uppercase tracking-[0.06em]">
+                <th className="py-3 px-4 text-right font-semibold text-[11px] uppercase tracking-[0.06em] whitespace-nowrap">
                   Actions
                 </th>
               </tr>
@@ -362,35 +633,33 @@ export const HodProjectsView: React.FC = () => {
                     ? "danger"
                     : "neutral";
 
+                const primaryTeamLabel = p.teamName?.trim() || p.teamCode;
+                const memberText = `${p.memberCount} ${p.memberCount === 1 ? "Member" : "Members"}`;
+                const teamSubtext = p.teamName?.trim()
+                  ? `${p.teamCode} • ${memberText}`
+                  : memberText;
+
                 return (
                   <tr key={p.id} className="hover:bg-slate-50/75 transition-colors">
-                    {/* Team Code */}
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      {p.teamCode}
+                    {/* Team (Primary) */}
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="font-semibold text-slate-900">{primaryTeamLabel}</div>
+                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">{teamSubtext}</div>
                     </td>
 
-                    {/* Title */}
-                    <td className="py-3 px-4 max-w-xs">
-                      <div className="font-semibold text-slate-900 truncate" title={p.title}>
+                    {/* Project Title & Domain */}
+                    <td className="py-3 px-4 max-w-sm">
+                      <div className="font-medium text-slate-900 truncate" title={p.title}>
                         {p.title}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5" title={p.abstract}>
-                        {p.abstract}
-                      </div>
-                    </td>
-
-                    {/* Track & Domain */}
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-800">
-                        {p.academicTrackName || "General Track"}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {!selectedWindow && p.academicTrackName ? `${p.academicTrackName} • ` : ""}
                         {p.domainTag || "Core"}
                       </div>
                     </td>
 
-                    {/* Faculty Guide */}
-                    <td className="py-3 px-4">
+                    {/* Guide */}
+                    <td className="py-3 px-4 whitespace-nowrap">
                       {p.guideName ? (
                         <span className="font-medium text-slate-800">{p.guideName}</span>
                       ) : (
@@ -400,20 +669,15 @@ export const HodProjectsView: React.FC = () => {
                       )}
                     </td>
 
-                    {/* Team Size */}
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-700">
-                      {p.memberCount} Members
-                    </td>
-
                     {/* Status Badge */}
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <Badge variant={statusVariant} size="sm" dot>
-                        {p.status}
+                        {formatStatusLabel(p.status)}
                       </Badge>
                     </td>
 
                     {/* Actions */}
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <Button
                           size="sm"
@@ -430,7 +694,7 @@ export const HodProjectsView: React.FC = () => {
                           onClick={() => setAssigningProject(p)}
                           className="h-7 text-xs text-brand-primary hover:bg-emerald-50"
                         >
-                          {p.guideUserId ? "Reassign Guide" : "Assign Guide"}
+                          {p.guideUserId ? "Reassign" : "Assign"}
                         </Button>
                       </div>
                     </td>
@@ -466,6 +730,9 @@ export const HodProjectsView: React.FC = () => {
           onPageSizeChange={setPageSize}
         />
       </Card>
+          )}
+        </>
+      )}
 
       {/* Project Details Slide-Over Drawer */}
       <ProjectDetailsDrawer
@@ -485,6 +752,18 @@ export const HodProjectsView: React.FC = () => {
         onClose={() => setAssigningProject(null)}
         onSuccess={(msg) => {
           showToast(msg);
+          loadData();
+        }}
+      />
+
+      {/* Edit Rules & Deadlines Modal */}
+      <HodEditWindowModal
+        track={selectedWindow}
+        faculty={faculty}
+        isOpen={editingWindowOpen}
+        onClose={() => setEditingWindowOpen(false)}
+        onSuccess={() => {
+          showToast("Project window updated successfully.");
           loadData();
         }}
       />

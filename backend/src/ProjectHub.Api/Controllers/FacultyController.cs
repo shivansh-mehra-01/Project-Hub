@@ -111,12 +111,15 @@ public class FacultyController : ControllerBase
 
         var teams = await _context.ProjectTeams
             .Include(t => t.Members)
+            .Include(t => t.AcademicTrack)
+                .ThenInclude(tr => tr!.SemesterTerm)
             .Where(t => t.GuideUserId == facultyId && !t.IsDeleted)
             .OrderBy(t => t.TeamCode)
             .Select(t => new ProjectProposalDto
             {
                 TeamId = t.Id,
                 TeamCode = t.TeamCode,
+                TeamName = t.TeamName,
                 Title = t.Title,
                 Abstract = t.Abstract,
                 DomainTag = t.DomainTag,
@@ -126,7 +129,14 @@ public class FacultyController : ControllerBase
                 GuideName = null,
                 MemberCount = t.Members.Count(m => !m.IsDeleted),
                 SimilarityScorePct = t.SimilarityScorePct,
-                SimilarProjectCode = t.SimilarProjectCode
+                SimilarProjectCode = t.SimilarProjectCode,
+                TrackName = t.AcademicTrack != null ? t.AcademicTrack.Name : null,
+                SemesterNumber = t.AcademicTrack != null && t.AcademicTrack.SemesterTerm != null
+                    ? t.AcademicTrack.SemesterTerm.SemesterNumber
+                    : null,
+                SemesterName = t.AcademicTrack != null && t.AcademicTrack.SemesterTerm != null
+                    ? t.AcademicTrack.SemesterTerm.SemesterName
+                    : null
             })
             .ToListAsync();
 

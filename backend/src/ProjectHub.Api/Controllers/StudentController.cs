@@ -3516,7 +3516,11 @@ public class StudentController : ControllerBase
         {
             return BadRequest(new { message = "Project title cannot exceed 200 characters." });
         }
-        if (!string.IsNullOrWhiteSpace(request.TeamName) && request.TeamName.Trim().Length > 120)
+        if (string.IsNullOrWhiteSpace(request.TeamName) || request.TeamName.Trim().Length < 2)
+        {
+            return BadRequest(new { message = "Team name is mandatory and must be at least 2 characters long." });
+        }
+        if (request.TeamName.Trim().Length > 120)
         {
             return BadRequest(new { message = "Team name cannot exceed 120 characters." });
         }

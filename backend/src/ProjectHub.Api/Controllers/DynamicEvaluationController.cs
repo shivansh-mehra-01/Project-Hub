@@ -46,7 +46,11 @@ public class DynamicEvaluationController : ControllerBase
             .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
         if (track == null) return NotFound(new { message = "Project track not found." });
 
-        var phases = await EnsureDefaultPhasesAsync(collegeId, track.Id, ct);
+        var phases = await _context.TrackEvaluationPhases
+            .Include(p => p.Criteria.Where(c => !c.IsDeleted).OrderBy(c => c.OrderIndex))
+            .Where(p => p.CollegeId == collegeId && p.AcademicTrackId == track.Id && !p.IsDeleted)
+            .OrderBy(p => p.OrderIndex)
+            .ToListAsync(ct);
         return Ok(MapPlanDto(track, phases));
     }
 
@@ -76,23 +80,35 @@ public class DynamicEvaluationController : ControllerBase
             return BadRequest(new { message = "At least one evaluation phase is required." });
         }
 
-        foreach (var p in request.Phases)
+        for (int idx = 0; idx < request.Phases.Count; idx++)
         {
-            if (string.IsNullOrWhiteSpace(p.Name))
-                return BadRequest(new { message = "Every evaluation phase must have a name." });
-            if (p.Criteria == null || p.Criteria.Count == 0)
-                return BadRequest(new { message = $"Phase '{p.Name}' must have at least one scoring criterion." });
-            foreach (var c in p.Criteria)
+            var p = request.Phases[idx];
+            if (string.IsNullOrWhiteSpace(p.Name) || p.Name.Trim().Length < 2)
+                return BadRequest(new { message = $"Stage {idx + 1} must have a valid title (min 2 characters)." });
+            if (!p.StartDateUtc.HasValue || !p.DueDateUtc.HasValue)
+                return BadRequest(new { message = $"Stage '{p.Name}': Both Start Date and End/Due Date are required." });
+            if (p.DueDateUtc.Value.Date <= p.StartDateUtc.Value.Date)
+                return BadRequest(new { message = $"Stage '{p.Name}': End/Due date must be after Start date." });
+            if (idx > 0 && request.Phases[idx - 1].StartDateUtc.HasValue && p.StartDateUtc.Value.Date < request.Phases[idx - 1].StartDateUtc!.Value.Date)
+                return BadRequest(new { message = $"Stage '{p.Name}': Start date cannot be earlier than the previous stage's Start date." });
+            if (p.Deliverables != null)
             {
-                if (string.IsNullOrWhiteSpace(c.Title) || c.MaxMarks <= 0)
-                    return BadRequest(new { message = $"Every criterion in '{p.Name}' needs a title and positive max marks." });
+                foreach (var d in p.Deliverables)
+                {
+                    if (string.IsNullOrWhiteSpace(d.Title))
+                        return BadRequest(new { message = $"Every deliverable item in '{p.Name}' must have a title." });
+                }
             }
-        }
-
-        var totalPlanMarks = request.Phases.Sum(p => p.Criteria.Sum(c => c.MaxMarks));
-        if (totalPlanMarks != 100m)
-        {
-            return BadRequest(new { message = $"Total criteria marks across all phases must equal 100 (currently {totalPlanMarks})." });
+            if (p.IsGraded)
+            {
+                if (p.Criteria == null || p.Criteria.Count == 0)
+                    return BadRequest(new { message = $"Graded stage '{p.Name}' must have at least one scoring criterion." });
+                foreach (var c in p.Criteria)
+                {
+                    if (string.IsNullOrWhiteSpace(c.Title) || c.MaxMarks <= 0)
+                        return BadRequest(new { message = $"Every criterion in '{p.Name}' needs a title and positive max marks." });
+                }
+            }
         }
 
         var existingPhaseIds = await _context.TrackEvaluationPhases
@@ -122,6 +138,22 @@ public class DynamicEvaluationController : ControllerBase
         for (int i = 0; i < request.Phases.Count; i++)
         {
             var pIn = request.Phases[i];
+            var deliverables = (pIn.Deliverables ?? new List<StageDeliverableItemDto>())
+                .Where(d => !string.IsNullOrWhiteSpace(d.Title))
+                .Select(d => new StageDeliverableItemDto
+                {
+                    Id = string.IsNullOrWhiteSpace(d.Id) ? Guid.NewGuid().ToString("N") : d.Id.Trim(),
+                    Title = d.Title.Trim(),
+                    Kind = string.Equals(d.Kind, "Link", StringComparison.OrdinalIgnoreCase) ? "Link" : "File",
+                    AllowedFormats = string.IsNullOrWhiteSpace(d.AllowedFormats) ? "pdf" : d.AllowedFormats.Trim().ToLowerInvariant(),
+                    IsRequired = d.IsRequired,
+                })
+                .ToList();
+
+            var firstFile = deliverables.FirstOrDefault(d => d.Kind == "File");
+            var firstItem = deliverables.FirstOrDefault();
+            var hasDeliverables = deliverables.Count > 0 || pIn.RequiresDeliverable;
+
             var phase = new TrackEvaluationPhase
             {
                 CollegeId = collegeId,
@@ -131,27 +163,37 @@ public class DynamicEvaluationController : ControllerBase
                 EvaluatorType = string.Equals(pIn.EvaluatorType, "VivaPanel", StringComparison.OrdinalIgnoreCase)
                     ? PhaseEvaluatorType.VivaPanel
                     : PhaseEvaluatorType.FacultyGuide,
-                RequiresDeliverable = pIn.RequiresDeliverable,
-                DeliverableLabel = pIn.RequiresDeliverable
-                    ? (string.IsNullOrWhiteSpace(pIn.DeliverableLabel) ? $"{pIn.Name.Trim()} File" : pIn.DeliverableLabel.Trim())
+                IsGraded = pIn.IsGraded,
+                RequiresDeliverable = hasDeliverables,
+                DeliverableLabel = deliverables.Count > 0
+                    ? string.Join(", ", deliverables.Select(d => d.Title))
+                    : (pIn.RequiresDeliverable
+                        ? (string.IsNullOrWhiteSpace(pIn.DeliverableLabel) ? $"{pIn.Name.Trim()} File" : pIn.DeliverableLabel.Trim())
+                        : null),
+                AllowedFileTypes = firstFile?.AllowedFormats ?? (string.IsNullOrWhiteSpace(pIn.AllowedFileTypes) ? "pdf,ppt,pptx" : pIn.AllowedFileTypes.Trim().ToLowerInvariant()),
+                DeliverablesJson = deliverables.Count > 0
+                    ? System.Text.Json.JsonSerializer.Serialize(deliverables)
                     : null,
-                AllowedFileTypes = string.IsNullOrWhiteSpace(pIn.AllowedFileTypes) ? "pdf,ppt,pptx" : pIn.AllowedFileTypes.Trim().ToLowerInvariant(),
+                StartDateUtc = pIn.StartDateUtc,
                 DueDateUtc = pIn.DueDateUtc,
             };
 
-            for (int j = 0; j < pIn.Criteria.Count; j++)
+            if (pIn.IsGraded && pIn.Criteria != null)
             {
-                var cIn = pIn.Criteria[j];
-                phase.Criteria.Add(new TrackEvaluationCriterion
+                for (int j = 0; j < pIn.Criteria.Count; j++)
                 {
-                    CollegeId = collegeId,
-                    OrderIndex = j + 1,
-                    Title = cIn.Title.Trim(),
-                    MaxMarks = cIn.MaxMarks,
-                    ScoringType = string.Equals(cIn.ScoringType, "Individual", StringComparison.OrdinalIgnoreCase)
-                        ? CriterionScoringType.Individual
-                        : CriterionScoringType.Team,
-                });
+                    var cIn = pIn.Criteria[j];
+                    phase.Criteria.Add(new TrackEvaluationCriterion
+                    {
+                        CollegeId = collegeId,
+                        OrderIndex = j + 1,
+                        Title = cIn.Title.Trim(),
+                        MaxMarks = cIn.MaxMarks,
+                        ScoringType = string.Equals(cIn.ScoringType, "Individual", StringComparison.OrdinalIgnoreCase)
+                            ? CriterionScoringType.Individual
+                            : CriterionScoringType.Team,
+                    });
+                }
             }
 
             newPhases.Add(phase);
@@ -227,6 +269,21 @@ public class DynamicEvaluationController : ControllerBase
         var allowed = phase.AllowedFileTypes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (allowed.Length > 0 && !allowed.Contains(ext))
             return BadRequest(new { message = $"Allowed file types for this phase: {phase.AllowedFileTypes.ToUpperInvariant()}." });
+
+        if (!phase.IsGraded)
+        {
+            return BadRequest(new { message = $"Stage '{phase.Name}' is un-graded (deliverable approval only)." });
+        }
+
+        if (phase.StartDateUtc.HasValue && DateTime.UtcNow < phase.StartDateUtc.Value)
+        {
+            return BadRequest(new { message = $"Deliverable submission for '{phase.Name}' has not opened yet (opens {phase.StartDateUtc.Value:dd MMM yyyy})." });
+        }
+
+        if (phase.DueDateUtc.HasValue && DateTime.UtcNow > phase.DueDateUtc.Value)
+        {
+            return BadRequest(new { message = $"Deliverable deadline for '{phase.Name}' has passed ({phase.DueDateUtc.Value:dd MMM yyyy})." });
+        }
 
         var existing = await _context.TeamPhaseSubmissions
             .FirstOrDefaultAsync(s => s.CollegeId == collegeId && s.ProjectTeamId == team.Id && s.PhaseId == phase.Id && !s.IsDeleted, ct);
@@ -416,6 +473,16 @@ public class DynamicEvaluationController : ControllerBase
             .Include(p => p.Criteria)
             .FirstOrDefaultAsync(p => p.Id == phaseId && p.CollegeId == collegeId && p.AcademicTrackId == team.AcademicTrackId && !p.IsDeleted, ct);
         if (phase == null) return NotFound(new { message = "Evaluation phase not found." });
+
+        if (!phase.IsGraded)
+        {
+            return BadRequest(new { message = $"Stage '{phase.Name}' is un-graded (deliverable approval only)." });
+        }
+
+        if (phase.StartDateUtc.HasValue && DateTime.UtcNow < phase.StartDateUtc.Value)
+        {
+            return BadRequest(new { message = $"Evaluation for '{phase.Name}' has not started yet (opens {phase.StartDateUtc.Value:dd MMM yyyy})." });
+        }
 
         var canScore = await CanCallerScorePhaseAsync(collegeId, team, phase, callerId, ct);
         if (!canScore)
@@ -782,6 +849,39 @@ public class DynamicEvaluationController : ControllerBase
         return seeded;
     }
 
+    private static List<StageDeliverableItemDto> ParseDeliverables(TrackEvaluationPhase phase)
+    {
+        if (!string.IsNullOrWhiteSpace(phase.DeliverablesJson))
+        {
+            try
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<List<StageDeliverableItemDto>>(phase.DeliverablesJson);
+                if (parsed != null && parsed.Count > 0) return parsed;
+            }
+            catch
+            {
+                // fallback to legacy fields below
+            }
+        }
+
+        if (phase.RequiresDeliverable)
+        {
+            return new List<StageDeliverableItemDto>
+            {
+                new()
+                {
+                    Id = $"legacy-{phase.Id:N}",
+                    Title = string.IsNullOrWhiteSpace(phase.DeliverableLabel) ? $"{phase.Name} Deliverable" : phase.DeliverableLabel,
+                    Kind = "File",
+                    AllowedFormats = string.IsNullOrWhiteSpace(phase.AllowedFileTypes) ? "pdf" : phase.AllowedFileTypes,
+                    IsRequired = true,
+                }
+            };
+        }
+
+        return new List<StageDeliverableItemDto>();
+    }
+
     private static TrackEvaluationPlanDto MapPlanDto(AcademicTrack track, List<TrackEvaluationPhase> phases)
     {
         var phaseDtos = phases.OrderBy(p => p.OrderIndex).Select(p =>
@@ -801,9 +901,12 @@ public class DynamicEvaluationController : ControllerBase
                 OrderIndex = p.OrderIndex,
                 Name = p.Name,
                 EvaluatorType = p.EvaluatorType.ToString(),
+                IsGraded = p.IsGraded,
                 RequiresDeliverable = p.RequiresDeliverable,
                 DeliverableLabel = p.DeliverableLabel,
                 AllowedFileTypes = p.AllowedFileTypes,
+                Deliverables = ParseDeliverables(p),
+                StartDateUtc = p.StartDateUtc,
                 DueDateUtc = p.DueDateUtc,
                 MaxMarks = criteria.Sum(c => c.MaxMarks),
                 Criteria = criteria,
@@ -873,9 +976,12 @@ public class DynamicEvaluationController : ControllerBase
                 OrderIndex = p.OrderIndex,
                 Name = p.Name,
                 EvaluatorType = p.EvaluatorType.ToString(),
+                IsGraded = p.IsGraded,
                 RequiresDeliverable = p.RequiresDeliverable,
                 DeliverableLabel = p.DeliverableLabel,
                 AllowedFileTypes = p.AllowedFileTypes,
+                Deliverables = ParseDeliverables(p),
+                StartDateUtc = p.StartDateUtc,
                 DueDateUtc = p.DueDateUtc,
                 MaxMarks = criteria.Sum(c => c.MaxMarks),
                 Criteria = criteria,

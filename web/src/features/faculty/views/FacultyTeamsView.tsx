@@ -16,6 +16,7 @@ export const FacultyTeamsView: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [trackFilter, setTrackFilter] = useState<string>("ALL");
 
   const loadTeams = async () => {
     setIsLoading(true);
@@ -36,20 +37,44 @@ export const FacultyTeamsView: React.FC = () => {
     loadTeams();
   }, []);
 
+  const trackOptions = useMemo(() => {
+    const labels = new Set<string>();
+    for (const t of teams) {
+      const label = [
+        t.semesterNumber ? `Sem ${t.semesterNumber}` : null,
+        t.trackName || null,
+      ]
+        .filter(Boolean)
+        .join(" • ");
+      if (label) labels.add(label);
+    }
+    return Array.from(labels).sort();
+  }, [teams]);
+
   const filteredTeams = useMemo(() => {
     return teams.filter((t) => {
       const matchesSearch =
         searchQuery === "" ||
         t.teamCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (t.teamName && t.teamName.toLowerCase().includes(searchQuery.toLowerCase())) ||
         t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         t.domainTag.toLowerCase().includes(searchQuery.toLowerCase());
 
       const matchesStatus =
         statusFilter === "ALL" || t.status === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      const teamTrackLabel = [
+        t.semesterNumber ? `Sem ${t.semesterNumber}` : null,
+        t.trackName || null,
+      ]
+        .filter(Boolean)
+        .join(" • ");
+      const matchesTrack =
+        trackFilter === "ALL" || teamTrackLabel === trackFilter;
+
+      return matchesSearch && matchesStatus && matchesTrack;
     });
-  }, [teams, searchQuery, statusFilter]);
+  }, [teams, searchQuery, statusFilter, trackFilter]);
 
   return (
     <div className="space-y-6 pb-12">
@@ -80,6 +105,21 @@ export const FacultyTeamsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
+          {trackOptions.length > 0 && (
+            <select
+              aria-label="Filter by semester or track"
+              value={trackFilter}
+              onChange={(e) => setTrackFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+            >
+              <option value="ALL">All Semesters / Tracks</option>
+              {trackOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          )}
           {["ALL", "PendingGuide", "ActiveBuild"].map((st) => (
             <button
               key={st}
@@ -123,7 +163,7 @@ export const FacultyTeamsView: React.FC = () => {
           </div>
           <h3 className="font-semibold text-sm text-[#0F172A]">No Teams Found</h3>
           <p className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto">
-            {searchQuery || statusFilter !== "ALL"
+            {searchQuery || statusFilter !== "ALL" || trackFilter !== "ALL"
               ? "No mentored project teams match the selected filter criteria."
               : "No project teams are currently assigned to your direct faculty guidance."}
           </p>

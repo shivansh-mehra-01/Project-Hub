@@ -126,7 +126,7 @@ export const CoordinatorView: React.FC = () => {
   const [newPanelName, setNewPanelName] = useState("");
   const [newPanelVenue, setNewPanelVenue] = useState("");
   const [newPanelDate, setNewPanelDate] = useState("");
-  const [selectedEvaluators, setSelectedEvaluators] = useState<string[]>(["", "", ""]);
+  const [selectedEvaluators, setSelectedEvaluators] = useState<string[]>([""]);
   const [newSelectedTeamId, setNewSelectedTeamId] = useState("");
   const [schedulingPanel, setSchedulingPanel] = useState(false);
 
@@ -393,6 +393,8 @@ export const CoordinatorView: React.FC = () => {
       setNewPanelName("");
       setNewPanelVenue("");
       setNewPanelDate("");
+      setSelectedEvaluators([""]);
+      setNewSelectedTeamId("");
       showToast("Viva panel scheduled.", "success");
       await loadAll();
     } catch (err: unknown) {
@@ -1263,30 +1265,59 @@ export const CoordinatorView: React.FC = () => {
             required
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {[0, 1, 2].map((idx) => (
-              <div key={idx}>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Evaluator {idx + 1}
-                </label>
-                <select
-                  value={selectedEvaluators[idx]}
-                  onChange={(e) => {
-                    const next = [...selectedEvaluators];
-                    next[idx] = e.target.value;
-                    setSelectedEvaluators(next);
-                  }}
-                  className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2"
-                >
-                  <option value="">Select Faculty...</option>
-                  {faculty.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.fullName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block font-semibold text-slate-700">
+                Panel Evaluators ({selectedEvaluators.filter(Boolean).length} selected)
+              </label>
+              <button
+                type="button"
+                onClick={() => setSelectedEvaluators((prev) => [...prev, ""])}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+              >
+                + Add Evaluator
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {selectedEvaluators.map((val, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <select
+                    value={val}
+                    onChange={(e) => {
+                      const next = [...selectedEvaluators];
+                      next[idx] = e.target.value;
+                      setSelectedEvaluators(next);
+                    }}
+                    className="flex-1 h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                  >
+                    <option value="">Select Evaluator {idx + 1}...</option>
+                    {faculty.map((f) => {
+                      const usedElsewhere = selectedEvaluators.some(
+                        (other, oIdx) => oIdx !== idx && other === f.id
+                      );
+                      return (
+                        <option key={f.id} value={f.id} disabled={usedElsewhere}>
+                          {f.fullName}{usedElsewhere ? " (Already selected)" : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedEvaluators.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedEvaluators((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-xs font-semibold cursor-pointer"
+                      title="Remove evaluator"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
 
           <div>

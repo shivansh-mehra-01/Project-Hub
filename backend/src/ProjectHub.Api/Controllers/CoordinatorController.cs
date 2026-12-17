@@ -130,6 +130,7 @@ public class CoordinatorController : ControllerBase
             {
                 TeamId = t.Id,
                 TeamCode = t.TeamCode,
+                TeamName = t.TeamName,
                 Title = t.Title,
                 Abstract = t.Abstract,
                 DomainTag = t.DomainTag,
@@ -185,9 +186,9 @@ public class CoordinatorController : ControllerBase
                 id = u.Id,
                 fullName = u.FullName,
                 designation = u.Designation,
-                currentMentoredTeams = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived),
+                currentMentoredTeams = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed),
                 maxMentorTeams = u.MaxMentorTeams,
-                isAvailable = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived) < u.MaxMentorTeams
+                isAvailable = u.GuidedTeams.Count(t => !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed) < u.MaxMentorTeams
             })
             .ToListAsync();
 
@@ -243,7 +244,7 @@ public class CoordinatorController : ControllerBase
             }
 
             var currentLoad = await _context.ProjectTeams
-                .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Id != team.Id);
+                .CountAsync(t => t.GuideUserId == guide.Id && t.CollegeId == collegeId && !t.IsDeleted && t.Status != ProjectStatus.Archived && t.Status != ProjectStatus.Completed && t.Id != team.Id);
 
             if (currentLoad >= guide.MaxMentorTeams)
             {

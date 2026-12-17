@@ -67,11 +67,23 @@ function getSubmissionStatus(phase: TeamPhaseStatusDto): {
     return { label: "No Upload Required", tone: "neutral", canUpload: false, isDeadlinePassed: false };
   }
   const sub = phase.submission;
+  const start = phase.startDateUtc ? new Date(phase.startDateUtc) : null;
+  const isBeforeStart = Boolean(
+    start && !Number.isNaN(start.getTime()) && start.getUTCFullYear() >= 1900 && new Date() < start
+  );
   const due = phase.dueDateUtc ? new Date(phase.dueDateUtc) : null;
   const isDeadlinePassed = Boolean(
     due && !Number.isNaN(due.getTime()) && due.getUTCFullYear() >= 1900 && new Date() > due
   );
 
+  if (isBeforeStart) {
+    return {
+      label: `Opens ${formatShortDate(phase.startDateUtc)}`,
+      tone: "neutral",
+      canUpload: false,
+      isDeadlinePassed: false,
+    };
+  }
   if (sub?.status === "Approved" || phase.isPhaseLocked) {
     return { label: "Submission Closed", tone: "emerald", canUpload: false, isDeadlinePassed };
   }
@@ -103,6 +115,11 @@ function getEvaluationStatus(
   phase: TeamPhaseStatusDto,
   resultsPublished: boolean
 ): { label: string; tone: BadgeTone } {
+  if (phase.isGraded === false || phase.maxMarks <= 0) {
+    return phase.submission?.status === "Approved"
+      ? { label: "Approved", tone: "emerald" }
+      : { label: "Un-graded", tone: "neutral" };
+  }
   if (phase.isPhaseLocked) {
     return resultsPublished
       ? { label: "Evaluated", tone: "emerald" }
@@ -326,8 +343,13 @@ export function WorkspaceReviewsTab() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-[#0F172A]">{phase.name}</p>
                     <p className="mt-0.5 text-xs text-[#64748B]">
-                      {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"} · Max{" "}
-                      {phase.maxMarks} Marks
+                      {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}
+                      {phase.startDateUtc || phase.dueDateUtc
+                        ? ` · ${phase.startDateUtc ? formatShortDate(phase.startDateUtc) : "Now"} – ${phase.dueDateUtc ? formatShortDate(phase.dueDateUtc) : "No due date"}`
+                        : ""}
+                      {phase.isGraded !== false && phase.maxMarks > 0
+                        ? ` · Max ${phase.maxMarks} Marks`
+                        : " · Un-graded"}
                     </p>
                   </div>
                 </div>
@@ -393,8 +415,9 @@ export function WorkspaceReviewsTab() {
                         )}
 
                         {!sub && !subStatus.canUpload && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700">
-                            <Clock className="h-3.5 w-3.5" /> Submission Closed
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                            <Clock className="h-3.5 w-3.5" />{" "}
+                            {subStatus.isDeadlinePassed ? "Submission Closed" : subStatus.label}
                           </span>
                         )}
                       </div>
@@ -477,7 +500,8 @@ export function WorkspaceReviewsTab() {
                     </div>
                   )}
 
-                  {/* C. Evaluation Criteria (Collapsible Read-Only) */}
+                  {/* C. Evaluation Criteria (Collapsible Read-Only — only for graded stages) */}
+                  {phase.isGraded !== false && phase.criteria.length > 0 && (
                   <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
                     <button
                       type="button"
@@ -519,9 +543,10 @@ export function WorkspaceReviewsTab() {
                       </div>
                     )}
                   </div>
+                  )}
 
-                  {/* D. Faculty Feedback and Marks (Only after official publication) */}
-                  {resultsPublished && (
+                  {/* D. Faculty Feedback and Marks (Only after official publication for graded stages) */}
+                  {resultsPublished && phase.isGraded !== false && phase.maxMarks > 0 && (
                     <div className="space-y-3 rounded-xl border border-emerald-200/80 bg-white p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#047857]">

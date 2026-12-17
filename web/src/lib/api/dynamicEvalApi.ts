@@ -12,14 +12,27 @@ export interface EvaluationCriterionDto {
   scoringType: CriterionScoringType;
 }
 
+export type DeliverableKind = "File" | "Link";
+
+export interface StageDeliverableItemDto {
+  id: string;
+  title: string;
+  kind: DeliverableKind;
+  allowedFormats: string;
+  isRequired: boolean;
+}
+
 export interface EvaluationPhaseDto {
   id?: string;
   orderIndex: number;
   name: string;
   evaluatorType: PhaseEvaluatorType;
+  isGraded?: boolean;
   requiresDeliverable: boolean;
   deliverableLabel?: string | null;
   allowedFileTypes: string;
+  deliverables?: StageDeliverableItemDto[];
+  startDateUtc?: string | null;
   dueDateUtc?: string | null;
   maxMarks: number;
   criteria: EvaluationCriterionDto[];
@@ -63,9 +76,12 @@ export interface TeamPhaseStatusDto {
   orderIndex: number;
   name: string;
   evaluatorType: PhaseEvaluatorType;
+  isGraded?: boolean;
   requiresDeliverable: boolean;
   deliverableLabel?: string | null;
   allowedFileTypes: string;
+  deliverables?: StageDeliverableItemDto[];
+  startDateUtc?: string | null;
   dueDateUtc?: string | null;
   maxMarks: number;
   criteria: EvaluationCriterionDto[];

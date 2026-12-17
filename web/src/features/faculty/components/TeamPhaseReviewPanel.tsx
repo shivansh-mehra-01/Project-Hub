@@ -159,6 +159,19 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
     <div className="space-y-4">
       {visiblePhases.map((phase) => {
         const sub = phase.submission;
+        const isGraded = phase.isGraded !== false && phase.maxMarks > 0;
+        const startNotReached = Boolean(
+          phase.startDateUtc && new Date() < new Date(phase.startDateUtc)
+        );
+        const fmtDate = (iso?: string | null) =>
+          iso
+            ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
+            : null;
+        const windowLabel =
+          phase.startDateUtc || phase.dueDateUtc
+            ? `${fmtDate(phase.startDateUtc) || "Now"} – ${fmtDate(phase.dueDateUtc) || "No due date"}`
+            : null;
+
         return (
           <Card key={phase.phaseId} className="border-slate-200 bg-white">
             <CardContent className="p-4 space-y-4">
@@ -170,13 +183,16 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                   <div>
                     <h4 className="text-sm font-semibold text-slate-900">{phase.name}</h4>
                     <p className="text-xs text-slate-500">
-                      Evaluator: {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"} ·{" "}
-                      {phase.maxMarks} Marks
+                      Evaluator: {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}
+                      {windowLabel ? ` · ${windowLabel}` : ""}
+                      {isGraded ? ` · ${phase.maxMarks} Marks` : " · Un-graded (Approval Only)"}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {phase.isPhaseLocked ? (
+                  {!isGraded ? (
+                    <Badge variant="neutral" size="sm">Un-graded</Badge>
+                  ) : phase.isPhaseLocked ? (
                     <Badge variant="success" size="sm">
                       <Lock className="w-3 h-3 mr-1" />
                       Marks Locked ({phase.totalAwarded}/{phase.maxMarks})
@@ -272,8 +288,16 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                 </div>
               )}
 
-              {/* Scoring Form */}
-              {phase.canCurrentUserScore && !phase.isPhaseLocked ? (
+              {/* Scoring Form (only for graded stages) */}
+              {!isGraded ? (
+                <p className="text-xs text-slate-500">
+                  This stage is un-graded (deliverable review &amp; approval only).
+                </p>
+              ) : startNotReached && phase.canCurrentUserScore ? (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Evaluation window opens on {fmtDate(phase.startDateUtc)}. Scoring will be enabled once the stage starts.
+                </p>
+              ) : phase.canCurrentUserScore && !phase.isPhaseLocked ? (
                 <div className="space-y-3 pt-1">
                   <p className="text-xs font-semibold text-slate-800">Award Marks</p>
                   {phase.criteria.map((crit) => {

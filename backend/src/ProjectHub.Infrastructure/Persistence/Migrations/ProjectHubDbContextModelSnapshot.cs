@@ -3490,6 +3490,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("DeliverablesJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTime?>("DueDateUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -3497,6 +3500,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsGraded")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Name")
@@ -3509,6 +3515,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("RequiresDeliverable")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("StartDateUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");

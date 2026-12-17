@@ -1180,6 +1180,20 @@ public static class DbInitializer
 
     private static async Task SeedTeamAndArtifactsAsync(ProjectHubDbContext context)
     {
+        var unnamedTeams = await context.ProjectTeams
+            .IgnoreQueryFilters()
+            .Where(t => !t.IsDeleted && (t.TeamName == null || t.TeamName == ""))
+            .ToListAsync();
+        if (unnamedTeams.Count > 0)
+        {
+            foreach (var ut in unnamedTeams)
+            {
+                var suffix = ut.TeamCode.Split('-').LastOrDefault();
+                ut.TeamName = string.IsNullOrWhiteSpace(suffix) ? ut.TeamCode : $"Team {suffix}";
+            }
+            await context.SaveChangesAsync();
+        }
+
         if (await context.ProjectTeams.IgnoreQueryFilters().AnyAsync(t => t.CollegeId == SistecTenantId && t.TeamCode == "2026-CS-MIN-01")) return;
 
         var team = new ProjectTeam
@@ -1190,6 +1204,7 @@ public static class DbInitializer
             AcademicTrackId = MinorTrackId,
             ProjectLineageId = Guid.NewGuid(),
             TeamCode = "2026-CS-MIN-01",
+            TeamName = "EcoGrid Innovators",
             Title = "IoT-Based Campus Energy Management and Machine Predictive Maintenance System",
             Abstract = "An edge-computing ESP32 telemetry pipeline streaming current, voltage, and power metrics via MQTT into an anomaly detection inference engine for sustainable facility management.",
             DomainTag = "IoT & Embedded Systems",

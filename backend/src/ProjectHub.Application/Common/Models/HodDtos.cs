@@ -104,6 +104,7 @@ public record ProjectProposalDto
 {
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? TeamName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
     public string DomainTag { get; init; } = string.Empty;
@@ -115,6 +116,8 @@ public record ProjectProposalDto
     public decimal? SimilarityScorePct { get; init; }
     public string? SimilarProjectCode { get; init; }
     public string? TrackName { get; init; }
+    public int? SemesterNumber { get; init; }
+    public string? SemesterName { get; init; }
     public Guid? PreferredGuideUserId { get; init; }
     public string? PreferredGuideName { get; init; }
     public string? GuidePreferenceStatus { get; init; }
@@ -134,6 +137,7 @@ public record HodProjectDto
 {
     public Guid Id { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? TeamName { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Abstract { get; init; } = string.Empty;
     public string DomainTag { get; init; } = string.Empty;
@@ -229,6 +233,7 @@ public record GradeUnlockRequestDto
     public Guid EvaluationId { get; init; }
     public Guid TeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
+    public string? TeamName { get; init; }
     public string TeamTitle { get; init; } = string.Empty;
     public string RequestedByFacultyName { get; init; } = string.Empty;
     public string Reason { get; init; } = string.Empty;

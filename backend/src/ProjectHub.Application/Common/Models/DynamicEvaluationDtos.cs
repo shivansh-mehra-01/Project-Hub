@@ -9,15 +9,27 @@ public class EvaluationCriterionDto
     public string ScoringType { get; set; } = "Team"; // "Team" | "Individual"
 }
 
+public class StageDeliverableItemDto
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = string.Empty;
+    public string Kind { get; set; } = "File"; // "File" | "Link"
+    public string AllowedFormats { get; set; } = "pdf";
+    public bool IsRequired { get; set; } = true;
+}
+
 public class EvaluationPhaseDto
 {
     public Guid? Id { get; set; }
     public int OrderIndex { get; set; }
     public string Name { get; set; } = string.Empty;
     public string EvaluatorType { get; set; } = "FacultyGuide"; // "FacultyGuide" | "VivaPanel"
+    public bool IsGraded { get; set; } = true;
     public bool RequiresDeliverable { get; set; }
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public List<StageDeliverableItemDto> Deliverables { get; set; } = new();
+    public DateTime? StartDateUtc { get; set; }
     public DateTime? DueDateUtc { get; set; }
     public decimal MaxMarks { get; set; }
     public List<EvaluationCriterionDto> Criteria { get; set; } = new();
@@ -70,9 +82,12 @@ public class TeamPhaseStatusDto
     public int OrderIndex { get; set; }
     public string Name { get; set; } = string.Empty;
     public string EvaluatorType { get; set; } = "FacultyGuide";
+    public bool IsGraded { get; set; } = true;
     public bool RequiresDeliverable { get; set; }
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public List<StageDeliverableItemDto> Deliverables { get; set; } = new();
+    public DateTime? StartDateUtc { get; set; }
     public DateTime? DueDateUtc { get; set; }
     public decimal MaxMarks { get; set; }
     public List<EvaluationCriterionDto> Criteria { get; set; } = new();

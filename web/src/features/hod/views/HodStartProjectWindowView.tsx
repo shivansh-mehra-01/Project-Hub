@@ -23,7 +23,6 @@ import { Badge } from "@/design-system/components/Badge";
 import { Modal } from "@/design-system/components/Modal";
 import { hodApi } from "@/lib/api/hodApi";
 import { CollegeTrackDto, FacultyWorkloadDto, HodAcademicContextDto } from "@/lib/api/types";
-import { HodProjectsTabBar } from "../components/HodProjectsTabBar";
 
 type ProjectTypeOption = "Minor 1" | "Minor 2" | "Major 1" | "Major 2";
 
@@ -54,12 +53,20 @@ function isTypeCompatibleWithSemester(projectType: string, semesterNumber: numbe
   return null;
 }
 
-export const HodStartProjectWindowView: React.FC = () => {
+export interface HodStartProjectWindowViewProps {
+  onBack?: () => void;
+  onSuccess?: () => void;
+}
+
+export const HodStartProjectWindowView: React.FC<HodStartProjectWindowViewProps> = ({
+  onBack,
+  onSuccess,
+}) => {
   const router = useRouter();
 
   useDashboardHeader({
-    title: "Start Project Window",
-    breadcrumb: "HOD Console • Projects • Start Project Window",
+    title: onBack ? "Projects" : "Start Project Window",
+    breadcrumb: onBack ? undefined : "HOD Console • Projects • Start Project Window",
   });
 
   const [context, setContext] = useState<HodAcademicContextDto | null>(null);
@@ -178,7 +185,7 @@ export const HodStartProjectWindowView: React.FC = () => {
 
     const activeForSem = activeTrackBySemester.get(semNum);
     if (activeForSem) {
-      return `An active project ('${activeForSem.name}') already exists for this semester. Close it in Project Tracks before creating a new one.`;
+      return `An active project ('${activeForSem.name}') already exists for this semester. Close it in Project Windows before creating a new one.`;
     }
 
     const minVal = Number(minTeamSize);
@@ -206,6 +213,10 @@ export const HodStartProjectWindowView: React.FC = () => {
     }
     if (deadlineDate <= openDate || registrationDeadline <= registrationOpens) {
       return "Registration Deadline must be after the Registration Opens date.";
+    }
+
+    if (faculty.length > 0 && !coordinatorId) {
+      return "Please select a Project Coordinator for this window.";
     }
 
     return null;
@@ -262,8 +273,12 @@ export const HodStartProjectWindowView: React.FC = () => {
       setPreviewOpen(false);
       setSuccessMessage(`Project window "${windowName}" started successfully.`);
       setTimeout(() => {
-        router.push("/hod/projects/tracks");
-      }, 900);
+        if (onSuccess) {
+          onSuccess();
+        } else {
+          router.push("/hod/projects");
+        }
+      }, 700);
     } catch (err: unknown) {
       setValidationError(err instanceof Error ? err.message : "Failed to start project window.");
       setPreviewOpen(false);
@@ -273,27 +288,27 @@ export const HodStartProjectWindowView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <HodProjectsTabBar />
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">
-          Initiate a new academic project cycle for{" "}
-          <span className="font-semibold text-slate-700">
-            {context?.departmentName || "your department"}
-          </span>
-          . Eligible students can form teams and submit ideas once registration opens.
-        </p>
-
-        <Button
-          variant="secondary"
-          size="sm"
-          className="shrink-0"
-          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-          onClick={() => router.push("/hod/projects/tracks")}
+    <div className="space-y-5 w-full">
+      <div className="pb-4 border-b border-slate-200 flex items-start gap-3">
+        <button
+          type="button"
+          onClick={() => (onBack ? onBack() : router.push("/hod/projects"))}
+          title="Back to Project Windows"
+          aria-label="Back to Project Windows"
+          className="mt-0.5 h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer shrink-0"
         >
-          Back to Tracks
-        </Button>
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 tracking-tight">Start New Project Window</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Initiate a new academic project cycle for{" "}
+            <span className="font-semibold text-slate-700">
+              {context?.departmentName || "your department"}
+            </span>
+            . Eligible students can form teams and submit ideas once registration opens.
+          </p>
+        </div>
       </div>
 
       {loadError && (

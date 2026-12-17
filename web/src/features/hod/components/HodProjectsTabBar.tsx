@@ -22,7 +22,7 @@ export const HodProjectsTabBar: React.FC = () => {
         }`}
       >
         <FolderGit2 className="h-3.5 w-3.5" />
-        <span>Student Projects</span>
+        <span>Project Windows</span>
       </Link>
       <Link
         href="/hod/projects/tracks"
@@ -33,7 +33,7 @@ export const HodProjectsTabBar: React.FC = () => {
         }`}
       >
         <Compass className="h-3.5 w-3.5" />
-        <span>Project Tracks</span>
+        <span>Track Settings</span>
       </Link>
     </div>
   );

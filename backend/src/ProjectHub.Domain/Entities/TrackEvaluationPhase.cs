@@ -15,9 +15,12 @@ public class TrackEvaluationPhase : BaseEntity, ITenantEntity
     public string Name { get; set; } = string.Empty;
     public PhaseEvaluatorType EvaluatorType { get; set; } = PhaseEvaluatorType.FacultyGuide;
 
+    public bool IsGraded { get; set; } = true;
     public bool RequiresDeliverable { get; set; } = false;
     public string? DeliverableLabel { get; set; }
     public string AllowedFileTypes { get; set; } = "pdf,ppt,pptx";
+    public string? DeliverablesJson { get; set; }
+    public DateTime? StartDateUtc { get; set; }
     public DateTime? DueDateUtc { get; set; }
 
     public AcademicTrack? AcademicTrack { get; set; }
