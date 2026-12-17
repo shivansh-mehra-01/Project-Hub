@@ -3270,6 +3270,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("LinksJson")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("PhaseId")
                         .HasColumnType("uuid");
 

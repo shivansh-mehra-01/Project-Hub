@@ -178,6 +178,7 @@ public class StudentPhase4Tests : IClassFixture<CustomWebApplicationFactory>
         {
             Content = JsonContent.Create(new CreateStudentTeamRequest
             {
+                TeamName = "Solar Telemetry",
                 Title = "Autonomous Solar Microgrid Telemetry",
                 Abstract = "Edge telemetric node monitoring solar battery dissipation."
             })

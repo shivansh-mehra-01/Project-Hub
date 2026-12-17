@@ -246,6 +246,7 @@ public class StudentPhase4_1Tests : IClassFixture<CustomWebApplicationFactory>
         {
             Content = JsonContent.Create(new CreateStudentTeamRequest
             {
+                TeamName = "Verification Team",
                 Title = "Attribution Verification Project",
                 Abstract = "Verifying creator persistence and leadership assignment."
             })
