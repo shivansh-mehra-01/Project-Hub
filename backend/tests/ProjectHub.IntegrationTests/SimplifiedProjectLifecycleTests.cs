@@ -326,8 +326,15 @@ public class SimplifiedProjectLifecycleTests : IClassFixture<CustomWebApplicatio
         var submitTeamRes = await _client.PostAsJsonAsync("/api/student/teams/current/submit", new SubmitTeamForApprovalRequest());
         Assert.Equal(HttpStatusCode.OK, submitTeamRes.StatusCode);
 
-        // 6. Coordinator approves Team directly (PendingCoordinator -> ActiveBuild)
+        // 6. Coordinator assigns a Faculty Guide and approves Team (PendingCoordinator -> ActiveBuild)
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", coordToken);
+        var assignGuideRes = await _client.PostAsJsonAsync($"/api/coordinator/teams/{roster.TeamId}/assign-guide", new
+        {
+            GuideUserId = coordId,
+            Reason = "Assigned guide before team approval"
+        });
+        Assert.Equal(HttpStatusCode.OK, assignGuideRes.StatusCode);
+
         var approveTeamRes = await _client.PostAsJsonAsync($"/api/coordinator/teams/{roster.TeamId}/approve", new { });
         Assert.Equal(HttpStatusCode.OK, approveTeamRes.StatusCode);
 
