@@ -32,7 +32,7 @@ import { CollabexLogo } from "@/components/brand/CollabexLogo";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { hydrateSessionUser } = useProjectHubStore();
+  const { hydrateSessionUser, isLoaded, isAuthenticated, currentPersona } = useProjectHubStore();
 
   // Mode: "login" | "otp" | "force-password-change"
   const [viewMode, setViewMode] = useState<"login" | "otp" | "force-password-change">("login");
@@ -158,29 +158,26 @@ export default function LoginPage() {
   };
 
   // Guard: Redirect immediately if already authenticated with active HttpOnly session
+  // Reuses ProjectHubStore's single /api/auth/session check instead of firing a duplicate request.
   useEffect(() => {
-    let active = true;
-    authApi
-      .session()
-      .then((res) => {
-        if (!active) return;
-        if (res.authenticated && res.user) {
-          setAuthSession(null, res.user);
-          navigateToWorkspace(res.user);
-        } else {
-          resetAuthFormState();
-          setIsCheckingSession(false);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        resetAuthFormState();
-        setIsCheckingSession(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!isLoaded) return;
+    if (isAuthenticated && currentPersona?.id) {
+      if (currentPersona.role === "SuperAdmin") {
+        router.replace("/admin");
+      } else if (currentPersona.role === "CollegeAdmin") {
+        router.replace("/college");
+      } else if (currentPersona.role === "HOD") {
+        router.replace("/hod");
+      } else if (currentPersona.role === "Faculty") {
+        router.replace(currentPersona.isProjectCoordinator ? "/coordinator" : "/faculty");
+      } else {
+        router.replace("/student");
+      }
+      return;
+    }
+    resetAuthFormState();
+    setIsCheckingSession(false);
+  }, [isLoaded, isAuthenticated, currentPersona, router]);
 
   // 30-Second Resend OTP Cooldown Timer
   useEffect(() => {
