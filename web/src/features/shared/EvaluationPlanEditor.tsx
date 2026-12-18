@@ -544,10 +544,34 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
     return `Due ${fmt(end!)}`;
   };
 
-  if (loading) {
+  const isSyncingInitialData = Boolean(
+    planQuery.data &&
+      phases.length === 0 &&
+      savedPhases.length === 0 &&
+      !isEditing &&
+      (planQuery.data.phases?.length ?? 0) > 0
+  );
+
+  if (loading || isSyncingInitialData) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
-        Loading stages &amp; evaluation plan...
+      <div className="space-y-4 animate-pulse">
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="h-5 w-24 rounded-full bg-emerald-100" />
+            <div className="h-5 w-16 rounded-full bg-slate-100" />
+            <div className="h-5 w-28 rounded-full bg-slate-100" />
+          </div>
+          <div className="h-8 w-24 rounded-lg bg-slate-200" />
+        </div>
+        {[1, 2].map((i) => (
+          <div key={i} className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="h-4 w-48 rounded bg-slate-200" />
+              <div className="h-5 w-20 rounded-full bg-slate-100" />
+            </div>
+            <div className="h-3 w-72 rounded bg-slate-100" />
+          </div>
+        ))}
       </div>
     );
   }
@@ -625,20 +649,20 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
     return (
       <div className="space-y-4">
         {/* Saved Plan Summary Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="success" size="sm">
-              <CheckCircle2 className="w-3 h-3 mr-1" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               Plan Saved
-            </Badge>
-            <Badge variant="neutral" size="sm">
+            </span>
+            <Badge variant="neutral" size="sm" className="whitespace-nowrap">
               {phases.length} {phases.length === 1 ? "Stage" : "Stages"}
             </Badge>
-            <Badge variant="success" size="sm">
+            <Badge variant="success" size="sm" className="whitespace-nowrap">
               Total: {totalMarks} Marks
             </Badge>
             {totalMarks > 0 && (
-              <span className="text-xs text-slate-600 hidden sm:inline">
+              <span className="text-xs text-slate-600 hidden sm:inline whitespace-nowrap">
                 Team: <strong className="text-slate-800">{teamMarks}</strong> • Individual:{" "}
                 <strong className="text-slate-800">{individualMarks}</strong>
               </span>
@@ -648,12 +672,12 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
           <Button
             variant="secondary"
             size="sm"
+            leftIcon={<Edit3 className="w-3.5 h-3.5" />}
             onClick={() => {
               setError(null);
               setIsEditing(true);
             }}
           >
-            <Edit3 className="w-3.5 h-3.5 mr-1" />
             Edit Plan
           </Button>
         </div>
