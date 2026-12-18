@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   ACCESS_COOKIE,
   clearAuthCookies,
@@ -14,14 +14,18 @@ export async function POST(req: NextRequest) {
 
   const accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
   if (accessToken) {
-    await fetch(`${getBackendApiUrl()}/api/auth/logout`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json",
-        ...getClientForwardingHeaders(req),
-      },
-    }).catch(() => null);
+    const forwardingHeaders = getClientForwardingHeaders(req);
+    const backendUrl = `${getBackendApiUrl()}/api/auth/logout`;
+    after(async () => {
+      await fetch(backendUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          ...forwardingHeaders,
+        },
+      }).catch(() => null);
+    });
   }
 
   const res = NextResponse.json({ success: true });

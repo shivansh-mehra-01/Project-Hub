@@ -237,15 +237,7 @@ public class AuthController : ControllerBase
 
         if (PasswordHelper.NeedsRehash(user.PasswordHash))
         {
-            try
-            {
-                user.PasswordHash = PasswordHelper.HashPassword(request.Password);
-                await _context.SaveChangesAsync(cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Non-blocking password rehash failed for user {UserId}.", user.Id);
-            }
+            user.PasswordHash = PasswordHelper.HashPassword(request.Password);
         }
 
         if (user.MfaEnabled && !string.IsNullOrWhiteSpace(user.MfaSecret))

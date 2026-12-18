@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { prefetchRouteData } from "@/lib/api/routePrefetch";
 import {
   Building2,
   CheckCircle2,
@@ -32,6 +34,7 @@ import { CollabexLogo } from "@/components/brand/CollabexLogo";
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { hydrateSessionUser, isLoaded, isAuthenticated, currentPersona } = useProjectHubStore();
 
   // Mode: "login" | "otp" | "force-password-change"
@@ -140,21 +143,18 @@ export default function LoginPage() {
 
   const navigateToWorkspace = (user: UserProfileDto) => {
     hydrateSessionUser(user);
+    let targetPath = "/student";
     if (user.role === "SuperAdmin") {
-      router.replace("/admin");
+      targetPath = "/admin";
     } else if (user.role === "CollegeAdmin") {
-      router.replace("/college");
+      targetPath = "/college";
     } else if (user.role === "HOD") {
-      router.replace("/hod");
+      targetPath = "/hod";
     } else if (user.role === "Faculty") {
-      if (user.isProjectCoordinator) {
-        router.replace("/coordinator");
-      } else {
-        router.replace("/faculty");
-      }
-    } else {
-      router.replace("/student");
+      targetPath = user.isProjectCoordinator ? "/coordinator" : "/faculty";
     }
+    prefetchRouteData(queryClient, targetPath);
+    router.replace(targetPath);
   };
 
   // Guard: Redirect immediately if already authenticated with active HttpOnly session

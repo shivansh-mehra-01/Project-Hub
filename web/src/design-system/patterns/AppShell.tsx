@@ -185,6 +185,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
   const [showCoordinatorWorkspaceMenu, setShowCoordinatorWorkspaceMenu] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState("Gandhi Nagar (Main)");
 
   // Drawer Escape key listener and body scroll lock
@@ -608,7 +609,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
         <div className="flex items-center gap-3">
           <div className="w-5 h-5 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin text-emerald-700" />
           <span className="text-xs text-slate-600 font-mono">
-            Restoring authenticated workspace...
+            {isLoggingOut ? "Signing out..." : "Restoring authenticated workspace..."}
           </span>
         </div>
       </div>
@@ -1295,6 +1296,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
         onClose={() => setShowLogoutModal(false)}
         isSuperAdmin={effectiveRole === "SuperAdmin"}
         onConfirm={() => {
+          setIsLoggingOut(true);
           setShowLogoutModal(false);
           logout();
           router.replace("/login");

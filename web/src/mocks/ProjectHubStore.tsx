@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AcademicSession,
   CourseProgram,
@@ -189,6 +190,7 @@ const EMPTY_PERSONA: UserPersona = {
 };
 
 export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [currentPersona, setCurrentPersona] = useState<UserPersona>(() => {
     const userProfile = getUserProfile();
     if (userProfile) {
@@ -683,6 +685,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
     authApi.logout().catch(() => null);
     clearAuthSession();
     clearSessionHint();
+    queryClient.clear();
     setIsLiveSession(false);
     setIsAuthenticated(false);
     setCurrentPersona(EMPTY_PERSONA);
@@ -691,7 +694,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
     setIndividualEvaluations([]);
     setExceptionAuditLogs([]);
     setAuditLogs([]);
-  }, []);
+  }, [queryClient]);
 
   // Multi-tab logout sync & global session-expired listener
   useEffect(() => {
