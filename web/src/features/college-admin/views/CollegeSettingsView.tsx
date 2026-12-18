@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useId } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import {
   Building2,
@@ -41,8 +42,7 @@ function toDateInputValue(iso?: string | null): string {
 }
 
 export const CollegeSettingsView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"general" | "academic" | "plan">("general");
 
   // Authoritative loaded settings
@@ -98,52 +98,37 @@ export const CollegeSettingsView: React.FC = () => {
     }
   };
 
-  const loadData = async () => {
-    setLoading(true);
-    setApiError(null);
-    try {
+  const settingsQuery = useQuery({
+    queryKey: ["college", "settings-bundle"],
+    queryFn: async () => {
       const [settingsRes, sessionsRes, activeSessionRes] = await Promise.all([
         collegeApi.getSettings(),
         collegeApi.getAcademicSessions().catch(() => [] as AcademicSessionDto[]),
         collegeApi.getActiveSession().catch(() => null),
       ]);
-      applySettings(settingsRes);
-      setSessions(sessionsRes || []);
-      applySession(activeSessionRes);
-    } catch (err: unknown) {
-      console.error("Settings API error:", err);
-      setApiError(getErrorMessage(err, "Failed to load institutional settings from backend."));
-    } finally {
-      setLoading(false);
-    }
-  };
+      return {
+        settings: settingsRes,
+        sessions: sessionsRes || [],
+        activeSession: activeSessionRes,
+      };
+    },
+  });
+
+  const loading = settingsQuery.isLoading;
+  const apiError = settingsQuery.error
+    ? getErrorMessage(settingsQuery.error, "Failed to load institutional settings from backend.")
+    : null;
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      collegeApi.getSettings(),
-      collegeApi.getAcademicSessions().catch(() => [] as AcademicSessionDto[]),
-      collegeApi.getActiveSession().catch(() => null),
-    ])
-      .then(([settingsRes, sessionsRes, activeSessionRes]) => {
-        if (!active) return;
-        applySettings(settingsRes);
-        setSessions(sessionsRes || []);
-        applySession(activeSessionRes);
-        setApiError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        console.error("Settings API error:", err);
-        setApiError(getErrorMessage(err, "Failed to load institutional settings from backend."));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!settingsQuery.data) return;
+    applySettings(settingsQuery.data.settings);
+    setSessions(settingsQuery.data.sessions);
+    applySession(settingsQuery.data.activeSession);
+  }, [settingsQuery.data]);
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "settings-bundle"] });
+  };
 
   const hasGeneralChanges =
     settings !== null &&

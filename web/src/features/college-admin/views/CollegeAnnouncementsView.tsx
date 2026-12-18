@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Search, Eye, RefreshCw } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { PageHeader } from "@/design-system/patterns/PageHeader";
@@ -18,9 +19,7 @@ import {
 } from "../components/AnnouncementDetailModal";
 
 export const CollegeAnnouncementsView: React.FC = () => {
-  const [announcements, setAnnouncements] = useState<CollegeAnnouncementDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
@@ -32,39 +31,25 @@ export const CollegeAnnouncementsView: React.FC = () => {
     title: "Announcements",
   });
 
-  const loadAnnouncements = useCallback(async () => {
-    setLoading(true);
-    setApiError(null);
-    try {
+  const announcementsQuery = useQuery({
+    queryKey: ["college", "announcements"],
+    queryFn: async () => {
       const items = await collegeApi.getAnnouncements();
-      setAnnouncements(Array.isArray(items) ? items : []);
-    } catch (err: unknown) {
-      setApiError(err instanceof Error ? err.message : "Failed to load platform announcements.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return Array.isArray(items) ? items : [];
+    },
+  });
 
-  useEffect(() => {
-    let active = true;
-    collegeApi
-      .getAnnouncements()
-      .then((items) => {
-        if (!active) return;
-        setAnnouncements(Array.isArray(items) ? items : []);
-        setApiError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setApiError(err instanceof Error ? err.message : "Failed to load platform announcements.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const announcements = announcementsQuery.data ?? [];
+  const loading = announcementsQuery.isLoading;
+  const apiError = announcementsQuery.error
+    ? announcementsQuery.error instanceof Error
+      ? announcementsQuery.error.message
+      : "Failed to load platform announcements."
+    : null;
+
+  const loadAnnouncements = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "announcements"] });
+  };
 
   const filteredAnnouncements = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();

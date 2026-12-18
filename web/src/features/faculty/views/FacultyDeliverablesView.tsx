@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { facultyApi } from "@/lib/api/facultyApi";
 import {
   ArtifactSlotDto,
@@ -32,9 +33,7 @@ interface AggregatedDeliverableItem {
 
 export const FacultyDeliverablesView: React.FC = () => {
   const router = useRouter();
-  const [items, setItems] = useState<AggregatedDeliverableItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const [slotFilter, setSlotFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -46,14 +45,10 @@ export const FacultyDeliverablesView: React.FC = () => {
     FinalThesis: "Final Capstone Thesis",
   };
 
-  const loadAllDeliverables = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      // 1. Fetch guided teams
+  const deliverablesQuery = useQuery({
+    queryKey: ["faculty", "all-deliverables"],
+    queryFn: async (): Promise<AggregatedDeliverableItem[]> => {
       const teams = await facultyApi.getMentoredTeams();
-
-      // 2. Fetch artifacts for each team in parallel
       const artifactPromises = teams.map(async (t) => {
         try {
           const arts = await facultyApi.getTeamArtifacts(t.teamId);
@@ -67,22 +62,22 @@ export const FacultyDeliverablesView: React.FC = () => {
           return [];
         }
       });
-
       const results = await Promise.all(artifactPromises);
-      const flattened = results.flat();
-      setItems(flattened);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load capstone deliverables.";
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      return results.flat();
+    },
+  });
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadAllDeliverables();
-  }, [loadAllDeliverables]);
+  const items = deliverablesQuery.data ?? [];
+  const isLoading = deliverablesQuery.isLoading;
+  const error = deliverablesQuery.error
+    ? deliverablesQuery.error instanceof Error
+      ? deliverablesQuery.error.message
+      : "Failed to load capstone deliverables."
+    : null;
+
+  const loadAllDeliverables = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["faculty", "all-deliverables"] });
+  };
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {

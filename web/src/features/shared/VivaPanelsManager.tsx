@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Clock, MapPin } from "lucide-react";
 import { Button } from "@/design-system/components/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/components/Card";
@@ -22,11 +23,7 @@ interface VivaPanelsManagerProps {
 }
 
 export const VivaPanelsManager: React.FC<VivaPanelsManagerProps> = ({ trackId }) => {
-  const [panels, setPanels] = useState<VivaPanelDto[]>([]);
-  const [teams, setTeams] = useState<ProjectProposalDto[]>([]);
-  const [faculty, setFaculty] = useState<DepartmentFacultyItem[]>([]);
-  const [loading, setLoading] = useState(true);
-
+  const queryClient = useQueryClient();
   const [isNewPanelModalOpen, setIsNewPanelModalOpen] = useState(false);
   const [newPanelName, setNewPanelName] = useState("");
   const [newPanelVenue, setNewPanelVenue] = useState("");
@@ -35,25 +32,30 @@ export const VivaPanelsManager: React.FC<VivaPanelsManagerProps> = ({ trackId })
   const [newSelectedTeamId, setNewSelectedTeamId] = useState("");
   const [schedulingPanel, setSchedulingPanel] = useState(false);
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
+  const panelsQuery = useQuery({
+    queryKey: ["shared", "viva-panels", trackId || "all"],
+    queryFn: async () => {
       const [panelsRes, teamsRes, facRes] = await Promise.all([
         coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
         coordinatorApi.getTeams(undefined, trackId || undefined).catch(() => [] as ProjectProposalDto[]),
         coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
       ]);
-      setPanels(panelsRes || []);
-      setTeams(teamsRes || []);
-      setFaculty(facRes || []);
-    } finally {
-      setLoading(false);
-    }
-  }, [trackId]);
+      return {
+        panels: panelsRes || [],
+        teams: teamsRes || [],
+        faculty: facRes || [],
+      };
+    },
+  });
 
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+  const panels = panelsQuery.data?.panels ?? [];
+  const teams = panelsQuery.data?.teams ?? [];
+  const faculty = panelsQuery.data?.faculty ?? [];
+  const loading = panelsQuery.isLoading;
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["shared", "viva-panels", trackId || "all"] });
+  };
 
   const handleSchedulePanel = async (e: React.FormEvent) => {
     e.preventDefault();

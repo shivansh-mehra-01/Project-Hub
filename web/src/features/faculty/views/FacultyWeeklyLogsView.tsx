@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { facultyApi } from "@/lib/api/facultyApi";
 import { ActionQueueItemDto } from "@/lib/api/types";
 import { WeeklyLogInspectionDrawer } from "../components/WeeklyLogInspectionDrawer";
@@ -20,31 +21,29 @@ import {
 
 export const FacultyWeeklyLogsView: React.FC = () => {
   const router = useRouter();
-  const [logItems, setLogItems] = useState<ActionQueueItemDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const [inspectingLog, setInspectingLog] = useState<ActionQueueItemDto | null>(null);
 
-  const loadLogs = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
+  const logsQuery = useQuery({
+    queryKey: ["faculty", "weekly-logs"],
+    queryFn: async () => {
       const queue = await facultyApi.getActionQueue();
-      const logsOnly = queue.items.filter((i) => i.type === "LogVerification");
-      setLogItems(logsOnly);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load weekly progress logs.";
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      return queue.items.filter((i) => i.type === "LogVerification");
+    },
+  });
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadLogs();
-  }, [loadLogs]);
+  const logItems = logsQuery.data ?? [];
+  const isLoading = logsQuery.isLoading;
+  const error = logsQuery.error
+    ? logsQuery.error instanceof Error
+      ? logsQuery.error.message
+      : "Failed to load weekly progress logs."
+    : null;
+
+  const loadLogs = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["faculty", "weekly-logs"] });
+  };
 
   const handleVerifyLog = async (
     logId: string,

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Award, ShieldAlert, Users } from "lucide-react";
 import { AssignedDefenseTeamDto } from "@/lib/api/types";
 import { facultyApi } from "@/lib/api/facultyApi";
@@ -9,36 +10,24 @@ import { Badge } from "@/design-system/components/Badge";
 import { TeamPhaseReviewPanel } from "@/features/faculty/components/TeamPhaseReviewPanel";
 
 export const FacultyEvaluationsView: React.FC = () => {
-  const [teams, setTeams] = useState<AssignedDefenseTeamDto[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
-  const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    let active = true;
-    facultyApi
-      .getAssignedDefenseTeams()
-      .then((data) => {
-        if (!active) return;
-        const list = Array.isArray(data) ? data : [];
-        setTeams(list);
-        if (list.length > 0) {
-          setSelectedTeamId(list[0].teamId);
-        }
-      })
-      .catch(() => {
-        if (active) setTeams([]);
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const defenseTeamsQuery = useQuery({
+    queryKey: ["faculty", "defense-teams"],
+    queryFn: () =>
+      facultyApi
+        .getAssignedDefenseTeams()
+        .then((data) => (Array.isArray(data) ? data : []))
+        .catch(() => [] as AssignedDefenseTeamDto[]),
+  });
+
+  const teams = defenseTeamsQuery.data ?? [];
+  const isLoading = defenseTeamsQuery.isLoading;
+  const activeSelectedTeamId = selectedTeamId || teams[0]?.teamId || "";
 
   const selectedTeam = useMemo(
-    () => teams.find((t) => t.teamId === selectedTeamId) || null,
-    [teams, selectedTeamId]
+    () => teams.find((t) => t.teamId === activeSelectedTeamId) || null,
+    [teams, activeSelectedTeamId]
   );
 
   if (isLoading) {
@@ -73,7 +62,7 @@ export const FacultyEvaluationsView: React.FC = () => {
           Assigned Teams ({teams.length})
         </div>
         {teams.map((t) => {
-          const isSelected = t.teamId === selectedTeamId;
+          const isSelected = t.teamId === activeSelectedTeamId;
           return (
             <button
               key={t.teamId}

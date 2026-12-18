@@ -88,3 +88,17 @@ export function validateCsrfOrigin(req: NextRequest): boolean {
   // Reject state-changing requests missing both Origin and Referer
   return false;
 }
+
+export function isJwtExpired(token: string, skewMs = 5000): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      exp?: number;
+    };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + skewMs;
+  } catch {
+    return true;
+  }
+}

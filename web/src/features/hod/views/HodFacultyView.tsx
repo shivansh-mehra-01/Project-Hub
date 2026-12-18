@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Users,
   Briefcase,
@@ -29,9 +30,7 @@ export const HodFacultyView: React.FC<{ embedded?: boolean }> = ({ embedded = fa
         }
   );
 
-  const [faculty, setFaculty] = useState<FacultyWorkloadDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
+  const queryClient = useQueryClient();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Stepper mutation tracking: facultyId being updated
@@ -50,28 +49,34 @@ export const HodFacultyView: React.FC<{ embedded?: boolean }> = ({ embedded = fa
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const loadFaculty = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLoadError(null);
+  const facultyQuery = useQuery({
+    queryKey: ["hod", "faculty"],
+    queryFn: async () => {
       const data = await hodApi.getFaculty();
-      setFaculty(Array.isArray(data) ? data : []);
-    } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        setLoadError({ status: err.status, message: err.message });
-      } else {
-        setLoadError({
-          message: err instanceof Error ? err.message : "Unable to load department faculty directory.",
-        });
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return Array.isArray(data) ? data : [];
+    },
+  });
 
-  useEffect(() => {
-    loadFaculty();
-  }, [loadFaculty]);
+  const faculty = facultyQuery.data ?? [];
+  const loading = facultyQuery.isLoading;
+  const loadError = facultyQuery.error
+    ? facultyQuery.error instanceof ApiError
+      ? { status: facultyQuery.error.status, message: facultyQuery.error.message }
+      : {
+          message:
+            facultyQuery.error instanceof Error
+              ? facultyQuery.error.message
+              : "Unable to load department faculty directory.",
+        }
+    : null;
+
+  const setFaculty = (updater: (prev: FacultyWorkloadDto[]) => FacultyWorkloadDto[]) => {
+    queryClient.setQueryData<FacultyWorkloadDto[]>(["hod", "faculty"], (prev) => updater(prev ?? []));
+  };
+
+  const loadFaculty = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["hod", "faculty"] });
+  };
 
   // Workload Summary Analytics (strictly verified from actual data)
   const summary = useMemo(() => {

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FolderGit2,
   AlertCircle,
@@ -16,82 +17,51 @@ import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageS
 import { Badge } from "@/design-system/components/Badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
-import { hodApi, HodDashboardDto, HodProjectDto, CollegeTrackDto } from "@/lib/api";
+import { hodApi } from "@/lib/api";
 import { HodMetricCard } from "../components/HodMetricCard";
 
 export const HodOverviewView: React.FC = () => {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   useDashboardHeader({
     title: "Overview",
   });
 
-  const [dashboard, setDashboard] = useState<HodDashboardDto | null>(null);
-  const [projects, setProjects] = useState<HodProjectDto[]>([]);
-  const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [dashRes, projRes, tracksRes] = await Promise.allSettled([
+  const overviewQuery = useQuery({
+    queryKey: ["hod", "overview"],
+    queryFn: async () => {
+      const [dashRes, tracksRes, projRes, facRes] = await Promise.allSettled([
         hodApi.getDashboard(),
-        hodApi.getProjects(),
         hodApi.getTracks(),
+        hodApi.getProjects(),
+        hodApi.getFaculty(),
       ]);
-
-      if (dashRes.status === "fulfilled" && dashRes.value) {
-        setDashboard(dashRes.value);
-      } else if (dashRes.status === "rejected") {
+      if (dashRes.status === "rejected") {
         throw dashRes.reason;
       }
-      if (projRes.status === "fulfilled" && projRes.value) {
-        setProjects(projRes.value);
-      }
-      if (tracksRes.status === "fulfilled" && tracksRes.value) {
-        setTracks(tracksRes.value);
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load department overview.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return {
+        dashboard: dashRes.status === "fulfilled" ? dashRes.value : null,
+        tracks: tracksRes.status === "fulfilled" && tracksRes.value ? tracksRes.value : [],
+        projects: projRes.status === "fulfilled" && projRes.value ? projRes.value : [],
+        faculty: facRes.status === "fulfilled" && facRes.value ? facRes.value : [],
+      };
+    },
+  });
 
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled([
-      hodApi.getDashboard(),
-      hodApi.getProjects(),
-      hodApi.getTracks(),
-    ])
-      .then(([dashRes, projRes, tracksRes]) => {
-        if (!active) return;
-        if (dashRes.status === "fulfilled" && dashRes.value) {
-          setDashboard(dashRes.value);
-        } else if (dashRes.status === "rejected") {
-          setError(
-            dashRes.reason instanceof Error
-              ? dashRes.reason.message
-              : "Failed to load department overview."
-          );
-        }
-        if (projRes.status === "fulfilled" && projRes.value) {
-          setProjects(projRes.value);
-        }
-        if (tracksRes.status === "fulfilled" && tracksRes.value) {
-          setTracks(tracksRes.value);
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const dashboard = overviewQuery.data?.dashboard ?? null;
+  const projects = overviewQuery.data?.projects ?? [];
+  const tracks = overviewQuery.data?.tracks ?? [];
+  const loading = overviewQuery.isLoading;
+  const error = overviewQuery.error
+    ? overviewQuery.error instanceof Error
+      ? overviewQuery.error.message
+      : "Failed to load department overview."
+    : null;
+
+  const loadData = () => {
+    void queryClient.invalidateQueries({ queryKey: ["hod", "overview"] });
+  };
 
   // Total pending decisions count
   const totalPendingDecisions = useMemo(() => {

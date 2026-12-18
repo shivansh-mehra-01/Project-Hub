@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Users,
   GraduationCap,
@@ -28,7 +29,7 @@ import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageS
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { collegeApi } from "@/lib/api/collegeApi";
-import { CollegeAnnouncementDto, CollegeOverviewDto } from "@/lib/api/types";
+import { CollegeAnnouncementDto } from "@/lib/api/types";
 import { ApiConnectionBanner } from "../components/ApiConnectionBanner";
 import {
   AnnouncementDetailModal,
@@ -38,12 +39,7 @@ import {
 } from "../components/AnnouncementDetailModal";
 
 export const CollegeOverviewView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [overview, setOverview] = useState<CollegeOverviewDto | null>(null);
-  const [announcements, setAnnouncements] = useState<CollegeAnnouncementDto[]>([]);
-  const [announcementsLoading, setAnnouncementsLoading] = useState(true);
-  const [announcementsError, setAnnouncementsError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<CollegeAnnouncementDto | null>(null);
 
@@ -51,78 +47,42 @@ export const CollegeOverviewView: React.FC = () => {
     title: "Overview",
   });
 
-  const loadAnnouncements = useCallback(async () => {
-    setAnnouncementsLoading(true);
-    setAnnouncementsError(null);
-    try {
+  const overviewQuery = useQuery({
+    queryKey: ["college", "overview"],
+    queryFn: () => collegeApi.getOverview(),
+  });
+
+  const announcementsQuery = useQuery({
+    queryKey: ["college", "announcements"],
+    queryFn: async () => {
       const items = await collegeApi.getAnnouncements();
-      setAnnouncements(Array.isArray(items) ? items : []);
-    } catch (err: unknown) {
-      setAnnouncementsError(
-        err instanceof Error ? err.message : "Failed to load platform announcements."
-      );
-    } finally {
-      setAnnouncementsLoading(false);
-    }
-  }, []);
+      return Array.isArray(items) ? items : [];
+    },
+  });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setApiError(null);
-    try {
-      const ovRes = await collegeApi.getOverview();
-      setOverview(ovRes);
-    } catch (err: unknown) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load live institutional metrics from Colabex backend."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const overview = overviewQuery.data ?? null;
+  const loading = overviewQuery.isLoading;
+  const apiError = overviewQuery.error
+    ? overviewQuery.error instanceof Error
+      ? overviewQuery.error.message
+      : "Failed to load live institutional metrics from Colabex backend."
+    : null;
 
-  useEffect(() => {
-    let active = true;
-    collegeApi
-      .getOverview()
-      .then((ovRes) => {
-        if (active) setOverview(ovRes);
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setApiError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load live institutional metrics from Colabex backend."
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+  const announcements = announcementsQuery.data ?? [];
+  const announcementsLoading = announcementsQuery.isLoading;
+  const announcementsError = announcementsQuery.error
+    ? announcementsQuery.error instanceof Error
+      ? announcementsQuery.error.message
+      : "Failed to load platform announcements."
+    : null;
 
-    collegeApi
-      .getAnnouncements()
-      .then((items) => {
-        if (active) setAnnouncements(Array.isArray(items) ? items : []);
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setAnnouncementsError(
-            err instanceof Error ? err.message : "Failed to load platform announcements."
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setAnnouncementsLoading(false);
-      });
+  const loadAnnouncements = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "announcements"] });
+  };
 
-    return () => {
-      active = false;
-    };
-  }, []);
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "overview"] });
+  };
 
   const departments = overview?.departmentSummaries ?? [];
   const actionItems = overview?.operationalActionItems ?? [];

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   Trash2,
@@ -188,39 +189,35 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   trackId,
   onSaved,
 }) => {
+  const queryClient = useQueryClient();
   const [phases, setPhases] = useState<EvaluationPhaseDto[]>([]);
   const [savedPhases, setSavedPhases] = useState<EvaluationPhaseDto[]>([]);
   const [isEditing, setIsEditing] = useState(false);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const planQuery = useQuery({
+    queryKey: ["track", "evaluation-plan", trackId],
+    queryFn: () => dynamicEvalApi.getTrackPlan(trackId),
+    enabled: Boolean(trackId),
+  });
+
+  const loading = planQuery.isLoading;
+
   useEffect(() => {
-    if (!trackId) return;
-    let active = true;
-    setLoading(true);
+    if (planQuery.error) {
+      setError((planQuery.error as Error)?.message || "Could not load stages & evaluation plan.");
+      return;
+    }
+    if (!planQuery.data) return;
     setError(null);
-    dynamicEvalApi
-      .getTrackPlan(trackId)
-      .then((plan) => {
-        if (!active) return;
-        const loaded = (plan.phases ?? []).map(normalizePhase);
-        setPhases(loaded);
-        setSavedPhases(loaded.map(normalizePhase));
-        setIsEditing(loaded.length === 0);
-        setExpandedIdx(loaded.length > 0 ? 0 : null);
-      })
-      .catch((err: unknown) => {
-        if (active) setError((err as Error)?.message || "Could not load stages & evaluation plan.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [trackId]);
+    const loaded = (planQuery.data.phases ?? []).map(normalizePhase);
+    setPhases(loaded);
+    setSavedPhases(loaded.map(normalizePhase));
+    setIsEditing(loaded.length === 0);
+    setExpandedIdx(loaded.length > 0 ? 0 : null);
+  }, [planQuery.data, planQuery.error]);
 
   const totalMarks = phases.reduce(
     (sum, p) =>
@@ -520,6 +517,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       });
       const isUpdating = savedPhases.length > 0;
       const saved = await dynamicEvalApi.saveTrackPlan(trackId, payload);
+      queryClient.setQueryData(["track", "evaluation-plan", trackId], saved);
       const normalized = (saved.phases ?? []).map(normalizePhase);
       setPhases(normalized);
       setSavedPhases(normalized.map(normalizePhase));

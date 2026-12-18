@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useContext } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Calendar,
@@ -18,7 +19,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CollabexLogo } from "@/components/brand/CollabexLogo";
-import { getAuthToken, hodApi, facultyApi } from "@/lib/api";
+import { authApi, hodApi, facultyApi } from "@/lib/api";
+import { prefetchRouteData } from "@/lib/api/routePrefetch";
 import { formatRoleLabel } from "../components/CommandPalette";
 import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import { RoleType } from "@/mocks/store-types";
@@ -135,6 +137,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { currentPersona, isAuthenticated, isLoaded, college, cycle, academicSessions, tenants, pilotRequests, teams, logout } =
     useProjectHubStore();
 
@@ -155,34 +158,24 @@ const AppShellInner: React.FC<AppShellProps> = ({
     currentPersona.role === "Faculty" && Boolean(currentPersona.isProjectCoordinator);
   const displayPersonaName = currentPersona?.name || "User";
 
-  const [realHodPendingCount, setRealHodPendingCount] = useState<number | null>(null);
-  const [realFacultyPendingCount, setRealFacultyPendingCount] = useState<number | null>(null);
+  const hodDashboardCountQuery = useQuery({
+    queryKey: ["shell", "hod-dashboard"],
+    queryFn: () => hodApi.getDashboard().catch(() => null),
+    enabled: isAuthenticated && effectiveRole === "HOD",
+  });
 
-  useEffect(() => {
-    if (effectiveRole === "HOD" && getAuthToken()) {
-      hodApi
-        .getDashboard()
-        .then((dash) => {
-          if (dash) {
-            const total =
-              (dash.pendingProposals || 0) +
-              (dash.pendingGradeUnlocks || 0) +
-              (dash.pendingExceptions || 0);
-            setRealHodPendingCount(total);
-          }
-        })
-        .catch(() => { });
-    } else if (effectiveRole === "Faculty" && getAuthToken()) {
-      facultyApi
-        .getActionQueue()
-        .then((queue) => {
-          if (queue) {
-            setRealFacultyPendingCount(queue.items?.length ?? 0);
-          }
-        })
-        .catch(() => { });
-    }
-  }, [effectiveRole, pathname]);
+  const facultyQueueCountQuery = useQuery({
+    queryKey: ["shell", "faculty-action-queue"],
+    queryFn: () => facultyApi.getActionQueue().catch(() => null),
+    enabled: isAuthenticated && effectiveRole === "Faculty",
+  });
+
+  const realHodPendingCount = hodDashboardCountQuery.data
+    ? (hodDashboardCountQuery.data.pendingProposals || 0) +
+      (hodDashboardCountQuery.data.pendingGradeUnlocks || 0) +
+      (hodDashboardCountQuery.data.pendingExceptions || 0)
+    : null;
+  const realFacultyPendingCount = facultyQueueCountQuery.data?.items?.length ?? null;
 
   const pendingHODCount = realHodPendingCount ?? 0;
 
@@ -452,6 +445,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
         prefetch={true}
         aria-current={isActive ? "page" : undefined}
         title={isSidebarCollapsed ? item.label : undefined}
+        onMouseEnter={() => prefetchRouteData(queryClient, item.href)}
+        onFocus={() => prefetchRouteData(queryClient, item.href)}
         className={cn(
           "group flex items-center text-[13px] font-medium rounded-xl transition-all duration-150 relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
           isSidebarCollapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2",
@@ -522,6 +517,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
         href={item.href}
         prefetch={true}
         aria-current={isActive ? "page" : undefined}
+        onMouseEnter={() => prefetchRouteData(queryClient, item.href)}
+        onFocus={() => prefetchRouteData(queryClient, item.href)}
         onClick={() => setIsMobileDrawerOpen(false)}
         className={cn(
           "group flex items-center gap-3 px-3 py-2.5 min-h-[44px] text-[13px] font-medium rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
@@ -561,22 +558,29 @@ const AppShellInner: React.FC<AppShellProps> = ({
   };
 
   // Back-Forward Cache (bfcache) protection:
-  // If page is restored from bfcache or navigated back/forward without a valid token,
-  // immediately purge memory state and hard-replace to /login.
+  // If a protected page is restored from bfcache, re-verify the HttpOnly session in the background.
   useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
-      const token = getAuthToken();
-      if ((event.persisted || !token) && !token) {
-        logout();
-        window.location.replace("/login");
-      }
+      if (!event.persisted || PUBLIC_ROUTES.includes(pathname)) return;
+      authApi
+        .session()
+        .then((res) => {
+          if (!res.authenticated) {
+            logout();
+            window.location.replace("/login");
+          }
+        })
+        .catch(() => {
+          logout();
+          window.location.replace("/login");
+        });
     };
 
     window.addEventListener("pageshow", handlePageShow);
     return () => {
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, [logout]);
+  }, [logout, pathname]);
 
   const isPublicRoute = PUBLIC_ROUTES.includes(pathname);
 

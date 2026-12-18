@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Search,
   GraduationCap,
@@ -17,7 +18,7 @@ import { Button } from "@/design-system/components/Button";
 import { Badge } from "@/design-system/components/Badge";
 import { EmptyState } from "@/design-system/patterns/EmptyState";
 import { hodApi } from "@/lib/api/hodApi";
-import { HodAcademicContextDto, HodDepartmentStudentDto } from "@/lib/api/types";
+import { HodDepartmentStudentDto } from "@/lib/api/types";
 
 export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   useDashboardHeader(
@@ -29,10 +30,8 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
         }
   );
 
-  const [students, setStudents] = useState<HodDepartmentStudentDto[]>([]);
-  const [context, setContext] = useState<HodAcademicContextDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [actionError, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -51,26 +50,29 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
     setTimeout(() => setToast(null), 3500);
   };
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const studentsQuery = useQuery({
+    queryKey: ["hod", "students-and-context"],
+    queryFn: async () => {
       const [studentsData, ctxData] = await Promise.all([
         hodApi.getStudents(),
         hodApi.getAcademicContext().catch(() => null),
       ]);
-      setStudents(studentsData);
-      setContext(ctxData);
-    } catch (err: any) {
-      setError(err?.message || "Failed to load department students.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return { students: studentsData, context: ctxData };
+    },
+  });
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const students = studentsQuery.data?.students ?? [];
+  const context = studentsQuery.data?.context ?? null;
+  const loading = studentsQuery.isLoading;
+  const error =
+    actionError ||
+    (studentsQuery.error
+      ? (studentsQuery.error as Error)?.message || "Failed to load department students."
+      : null);
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["hod", "students-and-context"] });
+  };
 
   const semesterOptions = useMemo(() => {
     const nums = context?.availableSemesters?.map((s) => s.semesterNumber) ?? [1, 2, 3, 4, 5, 6, 7, 8];

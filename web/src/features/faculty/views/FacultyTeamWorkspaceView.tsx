@@ -1,15 +1,12 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { facultyApi } from "@/lib/api/facultyApi";
 import {
   ArtifactSlotDto,
-  ClosureReadinessDto,
   ProjectMilestoneDto,
-  ProjectProposalDto,
-  ProjectReportSubmissionDto,
-  SupervisedTeamDetailDto,
   WeeklyLogDto,
 } from "@/lib/api/types";
 import { DeliverableVaultTable } from "../components/DeliverableVaultTable";
@@ -51,14 +48,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   teamId,
 }) => {
   const router = useRouter();
-  const [team, setTeam] = useState<ProjectProposalDto | null>(null);
-  const [supervisedDetail, setSupervisedDetail] = useState<SupervisedTeamDetailDto | null>(null);
-  const [artifacts, setArtifacts] = useState<ArtifactSlotDto[]>([]);
-  const [submission, setSubmission] = useState<ProjectReportSubmissionDto | null>(null);
-  const [closureReadiness, setClosureReadiness] = useState<ClosureReadinessDto | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isUnauthorized, setIsUnauthorized] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<
     "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal" | "phases" | "chat"
@@ -100,89 +90,54 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
     type: "endorse",
   });
 
-  const applyWorkspaceData = useCallback(
-    async (targetTeamId: string) => {
+  const workspaceQuery = useQuery({
+    queryKey: ["faculty", "team-workspace", teamId],
+    queryFn: async () => {
       const teams = await facultyApi.getMentoredTeams();
-      const targetTeam = teams.find((t) => t.teamId === targetTeamId);
+      const targetTeam = teams.find((t) => t.teamId === teamId);
       if (!targetTeam) {
-        setIsUnauthorized(true);
-        return;
+        return { unauthorized: true as const, team: null, artifacts: [], supervisedDetail: null, submission: null, closureReadiness: null };
       }
-      setTeam(targetTeam);
 
       const [arts, detail, sub, readiness] = await Promise.all([
-        facultyApi.getTeamArtifacts(targetTeamId),
-        facultyApi.getSupervisedTeamDetail(targetTeamId).catch(() => null),
-        facultyApi.getTeamSubmission(targetTeamId).catch(() => null),
-        facultyApi.getClosureReadiness(targetTeamId).catch(() => null),
+        facultyApi.getTeamArtifacts(teamId),
+        facultyApi.getSupervisedTeamDetail(teamId).catch(() => null),
+        facultyApi.getTeamSubmission(teamId).catch(() => null),
+        facultyApi.getClosureReadiness(teamId).catch(() => null),
       ]);
-      setArtifacts(arts);
-      setSupervisedDetail(detail);
-      setSubmission(sub);
-      setClosureReadiness(readiness);
+      return {
+        unauthorized: false as const,
+        team: targetTeam,
+        artifacts: arts,
+        supervisedDetail: detail,
+        submission: sub,
+        closureReadiness: readiness,
+      };
     },
-    []
-  );
+    enabled: Boolean(teamId),
+  });
 
-  const loadWorkspace = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    setIsUnauthorized(false);
-    try {
-      await applyWorkspaceData(teamId);
-    } catch (err: unknown) {
-      const errorObj = err as { status?: number; message?: string };
-      if (errorObj?.status === 403 || errorObj?.status === 404) {
-        setIsUnauthorized(true);
-      } else {
-        const msg = err instanceof Error ? err.message : "Failed to load project workspace.";
-        setError(msg);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [teamId, applyWorkspaceData]);
+  const queryErrorObj = workspaceQuery.error as { status?: number; message?: string } | null;
+  const isUnauthorized =
+    workspaceQuery.data?.unauthorized === true ||
+    queryErrorObj?.status === 403 ||
+    queryErrorObj?.status === 404;
+  const team = workspaceQuery.data?.team ?? null;
+  const artifacts = workspaceQuery.data?.artifacts ?? [];
+  const supervisedDetail = workspaceQuery.data?.supervisedDetail ?? null;
+  const submission = workspaceQuery.data?.submission ?? null;
+  const closureReadiness = workspaceQuery.data?.closureReadiness ?? null;
+  const isLoading = workspaceQuery.isLoading;
+  const error =
+    !isUnauthorized && workspaceQuery.error
+      ? workspaceQuery.error instanceof Error
+        ? workspaceQuery.error.message
+        : "Failed to load project workspace."
+      : null;
 
-  useEffect(() => {
-    let active = true;
-    facultyApi
-      .getMentoredTeams()
-      .then(async (teams) => {
-        if (!active) return;
-        const targetTeam = teams.find((t) => t.teamId === teamId);
-        if (!targetTeam) {
-          setIsUnauthorized(true);
-          return;
-        }
-        setTeam(targetTeam);
-        const [arts, detail, sub, readiness] = await Promise.all([
-          facultyApi.getTeamArtifacts(teamId),
-          facultyApi.getSupervisedTeamDetail(teamId).catch(() => null),
-          facultyApi.getTeamSubmission(teamId).catch(() => null),
-          facultyApi.getClosureReadiness(teamId).catch(() => null),
-        ]);
-        if (!active) return;
-        setArtifacts(arts);
-        setSupervisedDetail(detail);
-        setSubmission(sub);
-        setClosureReadiness(readiness);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        const errorObj = err as { status?: number; message?: string };
-        if (errorObj?.status === 403 || errorObj?.status === 404) {
-          setIsUnauthorized(true);
-        } else {
-          setError(err instanceof Error ? err.message : "Failed to load project workspace.");
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [teamId]);
+  const loadWorkspace = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["faculty", "team-workspace", teamId] });
+  };
 
   const handleConfirmMilestoneReview = async () => {
     if (!milestoneReviewTarget) return;
@@ -345,8 +300,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
         "success"
       );
       // Reload artifacts
-      const arts = await facultyApi.getTeamArtifacts(teamId);
-      setArtifacts(arts);
+      await queryClient.invalidateQueries({ queryKey: ["faculty", "team-workspace", teamId] });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to submit artifact review.";
       showToast(msg, "error");

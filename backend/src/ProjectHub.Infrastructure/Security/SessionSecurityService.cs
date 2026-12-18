@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ProjectHub.Application.Interfaces;
@@ -10,14 +11,16 @@ namespace ProjectHub.Infrastructure.Security;
 
 /// <summary>
 /// Validates access token sessions, security stamps, and user active state.
-/// Uses Redis revocation cache when configured and falls back to authoritative database checks.
+/// Uses Redis revocation cache + short-lived in-memory validation cache when running against PostgreSQL.
 /// </summary>
 public class SessionSecurityService : ISessionSecurityService
 {
+    private static readonly TimeSpan ValidationCacheTtl = TimeSpan.FromSeconds(15);
     private readonly ProjectHubDbContext _context;
     private readonly ITenantContext? _tenantContext;
     private readonly IHostEnvironment _environment;
     private readonly IConnectionMultiplexer? _redis;
+    private readonly IMemoryCache? _memoryCache;
     private readonly ILogger<SessionSecurityService> _logger;
 
     public SessionSecurityService(
@@ -25,13 +28,15 @@ public class SessionSecurityService : ISessionSecurityService
         IHostEnvironment environment,
         ILogger<SessionSecurityService> logger,
         IConnectionMultiplexer? redis = null,
-        ITenantContext? tenantContext = null)
+        ITenantContext? tenantContext = null,
+        IMemoryCache? memoryCache = null)
     {
         _context = context;
         _environment = environment;
         _logger = logger;
         _redis = redis;
         _tenantContext = tenantContext;
+        _memoryCache = memoryCache;
     }
 
     public async Task<(bool IsValid, string? FailureReason)> ValidateAccessTokenAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
@@ -59,6 +64,20 @@ public class SessionSecurityService : ISessionSecurityService
 
         if (!string.IsNullOrWhiteSpace(sid))
         {
+            var tokenRole = principal.FindFirst("role")?.Value ?? principal.FindFirst(ClaimTypes.Role)?.Value;
+            var tokenCoord = principal.FindFirst("is_coordinator")?.Value ?? string.Empty;
+            var canUseMemoryCache = _memoryCache != null && _context.Database.IsNpgsql();
+            var cacheKey = $"auth_valid:v1:{sid}:{userId:N}:{tokenStamp}:{tokenRole}:{tokenCoord}";
+
+            if (canUseMemoryCache &&
+                !_memoryCache!.TryGetValue($"auth_revoked_sid:{sid}", out _) &&
+                !_memoryCache.TryGetValue($"auth_revoked_user:{userId:N}", out _) &&
+                _memoryCache.TryGetValue(cacheKey, out bool cachedValid) &&
+                cachedValid)
+            {
+                return (true, null);
+            }
+
             // Run Redis revocation check and single joined User+Session DB query in parallel
             Task<bool> redisRevokedTask = Task.FromResult(false);
             if (_redis is { IsConnected: true })
@@ -119,16 +138,26 @@ public class SessionSecurityService : ISessionSecurityService
                 return (false, "Session is invalid or revoked.");
             }
 
-            var tokenRole = principal.FindFirst("role")?.Value ?? principal.FindFirst(ClaimTypes.Role)?.Value;
-            if (!string.Equals(tokenRole, sessionUser.Role.ToString(), StringComparison.OrdinalIgnoreCase))
+            var tokenRoleCheck = principal.FindFirst("role")?.Value ?? principal.FindFirst(ClaimTypes.Role)?.Value;
+            if (!string.Equals(tokenRoleCheck, sessionUser.Role.ToString(), StringComparison.OrdinalIgnoreCase))
             {
                 return (false, "User role has changed. Please refresh your session.");
             }
 
-            var tokenCoord = principal.FindFirst("is_coordinator")?.Value;
-            if (bool.TryParse(tokenCoord, out var isCoordClaim) && isCoordClaim != sessionUser.IsProjectCoordinator)
+            var tokenCoordCheck = principal.FindFirst("is_coordinator")?.Value;
+            if (bool.TryParse(tokenCoordCheck, out var isCoordClaim) && isCoordClaim != sessionUser.IsProjectCoordinator)
             {
                 return (false, "Coordinator authorization has changed. Please refresh your session.");
+            }
+
+            if (canUseMemoryCache)
+            {
+                var maxTtl = sessionUser.ExpiresAtUtc - DateTime.UtcNow;
+                if (maxTtl > TimeSpan.Zero)
+                {
+                    var effectiveTtl = maxTtl < ValidationCacheTtl ? maxTtl : ValidationCacheTtl;
+                    _memoryCache!.Set(cacheKey, true, effectiveTtl);
+                }
             }
 
             return (true, null);
@@ -192,6 +221,8 @@ public class SessionSecurityService : ISessionSecurityService
 
     public async Task MarkSessionActiveAsync(string sessionId, Guid userId, DateTime expiresAtUtc, CancellationToken cancellationToken = default)
     {
+        _memoryCache?.Remove($"auth_revoked_sid:{sessionId}");
+        _memoryCache?.Remove($"auth_revoked_user:{userId:N}");
         if (_redis is { IsConnected: true })
         {
             try
@@ -242,7 +273,13 @@ public class SessionSecurityService : ISessionSecurityService
             s.IsRevoked = true;
             s.RevokedAtUtc = now;
             s.RevocationReason = reason;
+            _memoryCache?.Set($"auth_revoked_sid:{s.Id}", true, TimeSpan.FromMinutes(2));
             await CacheRevokedSessionAsync(s.Id, reason);
+        }
+
+        if (exceptSessionId == null)
+        {
+            _memoryCache?.Set($"auth_revoked_user:{userId:N}", true, TimeSpan.FromMinutes(2));
         }
 
         var sessionIds = sessions.Select(s => s.Id).ToList();
@@ -272,6 +309,7 @@ public class SessionSecurityService : ISessionSecurityService
             s.IsRevoked = true;
             s.RevokedAtUtc = now;
             s.RevocationReason = reason;
+            _memoryCache?.Set($"auth_revoked_sid:{s.Id}", true, TimeSpan.FromMinutes(2));
             await CacheRevokedSessionAsync(s.Id, reason);
         }
 
@@ -288,6 +326,7 @@ public class SessionSecurityService : ISessionSecurityService
 
     private async Task CacheRevokedSessionAsync(string sessionId, string reason)
     {
+        _memoryCache?.Set($"auth_revoked_sid:{sessionId}", true, TimeSpan.FromMinutes(2));
         if (_redis is { IsConnected: true })
         {
             try

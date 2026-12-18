@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useRef, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -38,8 +40,8 @@ import { VivaPanelsManager } from "@/features/shared/VivaPanelsManager";
 import { WindowTeamsTable } from "@/features/shared/WindowTeamsTable";
 import { HodWindowWorkspaceHeader, WindowInnerTab } from "@/features/hod/components/HodWindowWorkspaceHeader";
 import { dynamicEvalApi, BatchTeamProgressDto } from "@/lib/api/dynamicEvalApi";
-import { coordinatorApi, getUserProfile, authApi } from "@/lib/api";
-import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, UserProfileDto, VivaPanelDto } from "@/lib/api/types";
+import { coordinatorApi } from "@/lib/api";
+import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, VivaPanelDto } from "@/lib/api/types";
 import { showToast } from "@/lib/toast";
 
 interface DepartmentFacultyItem {
@@ -55,8 +57,9 @@ export const CoordinatorView: React.FC = () => {
   useDashboardHeader({ title: "Coordinator" });
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const { currentPersona } = useProjectHubStore();
 
-  const [profile, setProfile] = useState<UserProfileDto | null>(() => getUserProfile());
   const paramTab = searchParams?.get("tab");
   const activeSubTab: "projects" | "teams" | "ideas" | "progress" | "panels" | "reports" =
     paramTab === "teams" || paramTab === "ideas" || paramTab === "progress" || paramTab === "panels" || paramTab === "reports"
@@ -66,20 +69,11 @@ export const CoordinatorView: React.FC = () => {
     router.replace(`/coordinator?tab=${tab}`, { scroll: false });
   };
 
-  const [assignedTracks, setAssignedTracks] = useState<CollegeTrackDto[]>([]);
   const [selectedWindowId, setSelectedWindowId] = useState<string | null>(null);
   const [windowInnerTab, setWindowInnerTab] = useState<WindowInnerTab>("teams");
 
   const [progressTrackId, setProgressTrackId] = useState("");
-  const [batchProgress, setBatchProgress] = useState<BatchTeamProgressDto[]>([]);
-  const [batchLoading, setBatchLoading] = useState(false);
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
-
-  const [teams, setTeams] = useState<ProjectProposalDto[]>([]);
-  const [projectIdeas, setProjectIdeas] = useState<ProjectIdeaItemDto[]>([]);
-  const [faculty, setFaculty] = useState<DepartmentFacultyItem[]>([]);
-  const [panels, setPanels] = useState<VivaPanelDto[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // Add Approved Idea (Single & Bulk Excel) & Idea Revision modals
   const [isAddIdeaOpen, setIsAddIdeaOpen] = useState(false);
@@ -113,7 +107,6 @@ export const CoordinatorView: React.FC = () => {
   const [returnRemarks, setReturnRemarks] = useState("");
 
   // Teams & Approvals Filters & Detail Drawer
-  const [teamsError, setTeamsError] = useState<string | null>(null);
   const [teamSearch, setTeamSearch] = useState("");
   const [teamFilter, setTeamFilter] = useState<"all" | "pending" | "needs_guide">("pending");
   const [teamTrackFilter, setTeamTrackFilter] = useState("all");
@@ -141,60 +134,43 @@ export const CoordinatorView: React.FC = () => {
   // Export Marksheet
   const [downloadingMarksheet, setDownloadingMarksheet] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    setTeamsError(null);
-    try {
+  const coordinatorQuery = useQuery({
+    queryKey: ["coordinator", "workspace-all"],
+    queryFn: async () => {
       const [tracksRes, teamsRes, ideasRes, facRes, panelsRes] = await Promise.all([
         coordinatorApi.getTracks().catch(() => [] as CollegeTrackDto[]),
-        coordinatorApi.getTeams().catch((err) => {
-          setTeamsError(err instanceof Error ? err.message : "Failed to load teams.");
-          return [] as ProjectProposalDto[];
-        }),
+        coordinatorApi.getTeams(),
         coordinatorApi.getProjectIdeas().catch(() => [] as ProjectIdeaItemDto[]),
         coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
         coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
       ]);
-      setAssignedTracks(tracksRes || []);
-      setTeams(teamsRes || []);
-      setProjectIdeas(ideasRes || []);
-      setFaculty(facRes || []);
-      setPanels(panelsRes || []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return {
+        assignedTracks: tracksRes || [],
+        teams: teamsRes || [],
+        projectIdeas: ideasRes || [],
+        faculty: facRes || [],
+        panels: panelsRes || [],
+      };
+    },
+  });
 
-  useEffect(() => {
-    let active = true;
-    if (!profile) {
-      authApi.session().then((res) => {
-        if (active && res.authenticated && res.user) setProfile(res.user);
-      }).catch(() => {});
-    }
-    Promise.all([
-      coordinatorApi.getTracks().catch(() => [] as CollegeTrackDto[]),
-      coordinatorApi.getTeams().catch(() => [] as ProjectProposalDto[]),
-      coordinatorApi.getProjectIdeas().catch(() => [] as ProjectIdeaItemDto[]),
-      coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
-      coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
-    ])
-      .then(([tracksRes, teamsRes, ideasRes, facRes, panelsRes]) => {
-        if (!active) return;
-        setAssignedTracks(tracksRes || []);
-        setTeams(teamsRes || []);
-        setProjectIdeas(ideasRes || []);
-        setFaculty(facRes || []);
-        setPanels(panelsRes || []);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [profile]);
+  const assignedTracks = coordinatorQuery.data?.assignedTracks ?? [];
+  const teams = coordinatorQuery.data?.teams ?? [];
+  const projectIdeas = coordinatorQuery.data?.projectIdeas ?? [];
+  const faculty = coordinatorQuery.data?.faculty ?? [];
+  const panels = coordinatorQuery.data?.panels ?? [];
+  const loading = coordinatorQuery.isLoading;
+  const teamsError = coordinatorQuery.error
+    ? coordinatorQuery.error instanceof Error
+      ? coordinatorQuery.error.message
+      : "Failed to load teams."
+    : null;
 
-  const departmentId = profile?.departmentId || "";
+  const loadAll = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["coordinator", "workspace-all"] });
+  };
+
+  const departmentId = currentPersona?.departmentId || "";
 
   const openGuideModal = (team: ProjectProposalDto) => {
     setGuideModalTeam(team);
@@ -572,25 +548,14 @@ export const CoordinatorView: React.FC = () => {
 
   const effectiveProgressTrackId = progressTrackId || availableTracks[0]?.id || "";
 
-  useEffect(() => {
-    if (activeSubTab !== "progress" || !effectiveProgressTrackId) return;
-    let active = true;
-    setBatchLoading(true);
-    dynamicEvalApi
-      .getBatchProgress(effectiveProgressTrackId)
-      .then((res) => {
-        if (active) setBatchProgress(res || []);
-      })
-      .catch(() => {
-        if (active) setBatchProgress([]);
-      })
-      .finally(() => {
-        if (active) setBatchLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [activeSubTab, effectiveProgressTrackId]);
+  const batchProgressQuery = useQuery({
+    queryKey: ["coordinator", "batch-progress", effectiveProgressTrackId],
+    queryFn: () => dynamicEvalApi.getBatchProgress(effectiveProgressTrackId).catch(() => [] as BatchTeamProgressDto[]),
+    enabled: activeSubTab === "progress" && Boolean(effectiveProgressTrackId),
+  });
+
+  const batchProgress = batchProgressQuery.data ?? [];
+  const batchLoading = batchProgressQuery.isLoading;
 
   return (
     <div className="space-y-5">

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Download, Lock, Save, Send } from "lucide-react";
 import { Card, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
@@ -26,37 +27,37 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
   members,
   onlyEvaluatorType,
 }) => {
-  const [phases, setPhases] = useState<TeamPhaseStatusDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [scoreInputs, setScoreInputs] = useState<Record<string, number>>({});
   const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
   const [submittingAction, setSubmittingAction] = useState<{ phaseId: string; lock: boolean } | null>(null);
   const [reviewingAction, setReviewingAction] = useState<{ id: string; action: "approve" | "revision" | "unlock" } | null>(null);
   const [revNoteMap, setRevNoteMap] = useState<Record<string, string>>({});
 
-  const loadPhases = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await dynamicEvalApi.getTeamPhases(teamId);
-      setPhases(data || []);
-      const initScores: Record<string, number> = {};
-      for (const p of data || []) {
-        for (const s of p.scores) {
-          const key = `${p.phaseId}:${s.criterionId}:${s.studentUserId || "TEAM"}`;
-          initScores[key] = s.score;
-        }
-      }
-      setScoreInputs(initScores);
-    } catch {
-      setPhases([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [teamId]);
+  const phasesQuery = useQuery({
+    queryKey: ["team", "dynamic-phases", teamId],
+    queryFn: () => dynamicEvalApi.getTeamPhases(teamId).catch(() => [] as TeamPhaseStatusDto[]),
+    enabled: Boolean(teamId),
+  });
+
+  const phases = phasesQuery.data ?? [];
+  const loading = phasesQuery.isLoading;
 
   useEffect(() => {
-    void loadPhases();
-  }, [loadPhases]);
+    if (!phasesQuery.data) return;
+    const initScores: Record<string, number> = {};
+    for (const p of phasesQuery.data) {
+      for (const s of p.scores) {
+        const key = `${p.phaseId}:${s.criterionId}:${s.studentUserId || "TEAM"}`;
+        initScores[key] = s.score;
+      }
+    }
+    setScoreInputs(initScores);
+  }, [phasesQuery.data]);
+
+  const loadPhases = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["team", "dynamic-phases", teamId] });
+  };
 
   const handleReviewSubmission = async (submissionId: string, approve: boolean) => {
     const note = revNoteMap[submissionId]?.trim();

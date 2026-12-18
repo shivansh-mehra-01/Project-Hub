@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -32,9 +33,7 @@ export const ProjectBankManager: React.FC<ProjectBankManagerProps> = ({
   trackId,
   defaultAuthorLabel = "Department",
 }) => {
-  const [projectIdeas, setProjectIdeas] = useState<ProjectIdeaItemDto[]>([]);
-  const [loading, setLoading] = useState(true);
-
+  const queryClient = useQueryClient();
   const [isAddIdeaOpen, setIsAddIdeaOpen] = useState(false);
   const [newIdeaTitle, setNewIdeaTitle] = useState("");
   const [newIdeaProblem, setNewIdeaProblem] = useState("");
@@ -54,21 +53,17 @@ export const ProjectBankManager: React.FC<ProjectBankManagerProps> = ({
   const [revisionIdea, setRevisionIdea] = useState<ProjectIdeaItemDto | null>(null);
   const [revisionRemarks, setRevisionRemarks] = useState("");
 
-  const loadIdeas = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await coordinatorApi.getProjectIdeas(trackId || undefined);
-      setProjectIdeas(res || []);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not load project bank.", "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [trackId]);
+  const ideasQuery = useQuery({
+    queryKey: ["shared", "project-ideas", trackId || "all"],
+    queryFn: () => coordinatorApi.getProjectIdeas(trackId || undefined).then((res) => res || []),
+  });
 
-  useEffect(() => {
-    void loadIdeas();
-  }, [loadIdeas]);
+  const projectIdeas = ideasQuery.data ?? [];
+  const loading = ideasQuery.isLoading;
+
+  const loadIdeas = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["shared", "project-ideas", trackId || "all"] });
+  };
 
   const handleAddApprovedIdea = async (e: React.FormEvent) => {
     e.preventDefault();

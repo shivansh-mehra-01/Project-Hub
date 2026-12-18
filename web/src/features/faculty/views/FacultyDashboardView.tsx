@@ -1,15 +1,13 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import { facultyApi } from "@/lib/api/facultyApi";
 import {
-  ActionQueueDto,
   ActionQueueItemDto,
-  AssignedDefenseTeamDto,
-  ProjectProposalDto,
 } from "@/lib/api/types";
-import { getUserProfile, authApi } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 import { ActionQueueTable } from "../components/ActionQueueTable";
 import { WeeklyLogInspectionDrawer } from "../components/WeeklyLogInspectionDrawer";
@@ -42,29 +40,8 @@ import {
 
 export const FacultyDashboardView: React.FC = () => {
   const router = useRouter();
-  const [profile, setProfile] = useState(() => getUserProfile());
-
-  useEffect(() => {
-    if (profile) return;
-    let active = true;
-    authApi
-      .session()
-      .then((res) => {
-        if (active && res.authenticated && res.user) {
-          setProfile(res.user);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [profile]);
-
-  const [actionQueue, setActionQueue] = useState<ActionQueueDto | null>(null);
-  const [mentoredTeams, setMentoredTeams] = useState<ProjectProposalDto[]>([]);
-  const [defenseTeams, setDefenseTeams] = useState<AssignedDefenseTeamDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const { currentPersona } = useProjectHubStore();
 
   // Drawers and modals
   const [inspectingLog, setInspectingLog] = useState<ActionQueueItemDto | null>(null);
@@ -82,40 +59,40 @@ export const FacultyDashboardView: React.FC = () => {
     teamCode: "",
   });
 
-  const loadDashboardData = useCallback(async () => {
-    try {
+  const dashboardQuery = useQuery({
+    queryKey: ["faculty", "dashboard-all"],
+    queryFn: async () => {
       const [queueRes, teamsRes, defenseRes] = await Promise.allSettled([
         facultyApi.getActionQueue(),
         facultyApi.getMentoredTeams(),
         facultyApi.getAssignedDefenseTeams(),
       ]);
 
-      if (queueRes.status === "fulfilled") {
-        setActionQueue(queueRes.value);
-      } else {
+      if (queueRes.status === "rejected") {
         throw queueRes.reason;
       }
 
-      if (teamsRes.status === "fulfilled") {
-        setMentoredTeams(teamsRes.value);
-      }
+      return {
+        actionQueue: queueRes.value,
+        mentoredTeams: teamsRes.status === "fulfilled" ? teamsRes.value : [],
+        defenseTeams: defenseRes.status === "fulfilled" ? defenseRes.value : [],
+      };
+    },
+  });
 
-      if (defenseRes.status === "fulfilled") {
-        setDefenseTeams(defenseRes.value);
-      }
-      setError(null);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load faculty dashboard data.";
-      setError(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const actionQueue = dashboardQuery.data?.actionQueue ?? null;
+  const mentoredTeams = dashboardQuery.data?.mentoredTeams ?? [];
+  const defenseTeams = dashboardQuery.data?.defenseTeams ?? [];
+  const isLoading = dashboardQuery.isLoading;
+  const error = dashboardQuery.error
+    ? dashboardQuery.error instanceof Error
+      ? dashboardQuery.error.message
+      : "Failed to load faculty dashboard data."
+    : null;
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDashboardData();
-  }, [loadDashboardData]);
+  const loadDashboardData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["faculty", "dashboard-all"] });
+  };
 
   const handleVerifyLog = async (
     logId: string,
@@ -168,8 +145,8 @@ export const FacultyDashboardView: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
-        title={`Welcome back, ${profile?.fullName || "Faculty"}`}
-        description={profile?.departmentName || "Faculty & Guide Mentorship Console"}
+        title={`Welcome back, ${currentPersona?.name || "Faculty"}`}
+        description="Faculty & Guide Mentorship Console"
       />
 
       <PageErrorState error={error} onRetry={loadDashboardData} />

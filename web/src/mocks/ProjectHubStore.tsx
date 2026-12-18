@@ -145,6 +145,41 @@ interface ProjectHubStoreContextType {
 
 const ProjectHubStoreContext = createContext<ProjectHubStoreContextType | null>(null);
 
+const SESSION_HINT_KEY = "collabex_session_hint_v1";
+
+function readSessionHint(): UserPersona | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_HINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserPersona;
+    if (parsed && parsed.id && parsed.role) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed session hint
+  }
+  return null;
+}
+
+function writeSessionHint(persona: UserPersona): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(SESSION_HINT_KEY, JSON.stringify(persona));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearSessionHint(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const EMPTY_PERSONA: UserPersona = {
   id: "",
   name: "",
@@ -213,9 +248,19 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
   const [isHydrating, setIsHydrating] = useState<boolean>(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Clean legacy demo/prototype localStorage keys and hydrate HttpOnly BFF session on startup
+  // Clean legacy demo/prototype localStorage keys and hydrate HttpOnly BFF session on startup.
+  // If a non-sensitive session hint exists in sessionStorage, bootstrap immediately (0ms)
+  // while verifying the authoritative HttpOnly cookie session in the background.
   useEffect(() => {
     let active = true;
+    const hint = readSessionHint();
+    if (hint) {
+      setCurrentPersona(hint);
+      setIsAuthenticated(true);
+      setIsLiveSession(true);
+      setIsLoaded(true);
+    }
+
     try {
       const legacyKeys = [
         "projecthub_jwt_token",
@@ -248,7 +293,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
         if (!active) return;
         if (res.authenticated && res.user) {
           const userProfile = res.user;
-          setCurrentPersona({
+          const nextPersona: UserPersona = {
             id: userProfile.id,
             name: userProfile.fullName,
             email: userProfile.email,
@@ -258,18 +303,24 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
             isProjectCoordinator: userProfile.isProjectCoordinator,
             enrollmentNumber: userProfile.enrollmentOrEmployeeCode,
             employeeId: userProfile.enrollmentOrEmployeeCode,
-          });
+          };
+          setCurrentPersona(nextPersona);
+          writeSessionHint(nextPersona);
           setIsAuthenticated(true);
           setIsLiveSession(true);
         } else {
+          clearSessionHint();
           setIsAuthenticated(false);
           setIsLiveSession(false);
+          setCurrentPersona(EMPTY_PERSONA);
         }
       })
       .catch(() => {
         if (!active) return;
+        clearSessionHint();
         setIsAuthenticated(false);
         setIsLiveSession(false);
+        setCurrentPersona(EMPTY_PERSONA);
       })
       .finally(() => {
         if (active) setIsLoaded(true);
@@ -631,6 +682,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
   const logout = React.useCallback(() => {
     authApi.logout().catch(() => null);
     clearAuthSession();
+    clearSessionHint();
     setIsLiveSession(false);
     setIsAuthenticated(false);
     setCurrentPersona(EMPTY_PERSONA);
@@ -688,7 +740,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
       isProjectCoordinator?: boolean;
       enrollmentOrEmployeeCode?: string;
     }) => {
-      setCurrentPersona({
+      const nextPersona: UserPersona = {
         id: userProfile.id,
         name: userProfile.fullName,
         email: userProfile.email,
@@ -698,7 +750,9 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
         isProjectCoordinator: userProfile.isProjectCoordinator,
         enrollmentNumber: userProfile.enrollmentOrEmployeeCode,
         employeeId: userProfile.enrollmentOrEmployeeCode,
-      });
+      };
+      setCurrentPersona(nextPersona);
+      writeSessionHint(nextPersona);
       setIsAuthenticated(true);
       setIsLiveSession(true);
     },

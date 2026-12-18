@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   History,
@@ -21,10 +22,8 @@ import { SlideOverDrawer } from "@/design-system/components/SlideOverDrawer";
 import { Select } from "@/design-system/components/Select";
 import { collegeApi } from "@/lib/api/collegeApi";
 import {
-  DepartmentDto,
   HodAssignmentHistoryDto,
   HodManagementDto,
-  CollegeStaffDto,
 } from "@/lib/api/types";
 import { ApiConnectionBanner } from "../components/ApiConnectionBanner";
 import {
@@ -34,11 +33,7 @@ import {
 } from "./hodAppointmentHelpers";
 
 export const HodManagementView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [hods, setHods] = useState<HodManagementDto[]>([]);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const [facultyList, setFacultyList] = useState<CollegeStaffDto[]>([]);
+  const queryClient = useQueryClient();
   const [historyList, setHistoryList] = useState<HodAssignmentHistoryDto[]>([]);
 
   // Filtering & Pagination State
@@ -65,29 +60,46 @@ export const HodManagementView: React.FC = () => {
     title: "Department Leadership",
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setApiError(null);
+  const hodMgmtQuery = useQuery({
+    queryKey: ["college", "hod-management"],
+    queryFn: async () => {
       const [hodRes, deptRes, staffRes] = await Promise.all([
         collegeApi.getHods(),
         collegeApi.getDepartments(),
         collegeApi.getStaffUsers({ role: "Faculty" }),
       ]);
+      return {
+        hods: hodRes || [],
+        departments: deptRes || [],
+        facultyList: staffRes || [],
+      };
+    },
+  });
 
-      setHods(hodRes || []);
-      setDepartments(deptRes || []);
-      setFacultyList(staffRes || []);
-    } catch (err: unknown) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : "Failed to connect to backend service. Leadership data unavailable."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const hods = hodMgmtQuery.data?.hods ?? [];
+  const departments = hodMgmtQuery.data?.departments ?? [];
+  const facultyList = hodMgmtQuery.data?.facultyList ?? [];
+  const loading = hodMgmtQuery.isLoading;
+  const apiError = hodMgmtQuery.error
+    ? hodMgmtQuery.error instanceof Error
+      ? hodMgmtQuery.error.message
+      : "Failed to connect to backend service. Leadership data unavailable."
+    : null;
+
+  const setHods = (updater: (prev: HodManagementDto[]) => HodManagementDto[]) => {
+    queryClient.setQueryData(
+      ["college", "hod-management"],
+      (old: { hods: HodManagementDto[]; departments: typeof departments; facultyList: typeof facultyList } | undefined) => ({
+        hods: updater(old?.hods ?? []),
+        departments: old?.departments ?? [],
+        facultyList: old?.facultyList ?? [],
+      })
+    );
+  };
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "hod-management"] });
+  };
 
   const loadHistory = async () => {
     try {
@@ -98,35 +110,6 @@ export const HodManagementView: React.FC = () => {
     }
     setShowHistoryDrawer(true);
   };
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      collegeApi.getHods(),
-      collegeApi.getDepartments(),
-      collegeApi.getStaffUsers({ role: "Faculty" }),
-    ])
-      .then(([hodRes, deptRes, staffRes]) => {
-        if (!active) return;
-        setHods(hodRes || []);
-        setDepartments(deptRes || []);
-        setFacultyList(staffRes || []);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : "Failed to connect to backend service. Leadership data unavailable."
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const currentDepartmentHod = hods.find((h) => h.departmentId === targetDepartmentId);
   const hasExistingHod = Boolean(currentDepartmentHod?.hodUserId && currentDepartmentHod?.hodName);

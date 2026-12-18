@@ -44,6 +44,10 @@ builder.Services.AddControllers()
 
 // 3. Application & Infrastructure Layers
 builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 var configuredDpPath = builder.Configuration["DataProtection:KeysPath"];
 var effectiveDpPath = !string.IsNullOrWhiteSpace(configuredDpPath)
     ? configuredDpPath
@@ -362,6 +366,7 @@ app.Use(async (context, next) =>
 
 // 8. Middleware Pipeline
 app.UseForwardedHeaders();
+app.UseResponseCompression();
 
 if (!app.Environment.IsDevelopment())
 {

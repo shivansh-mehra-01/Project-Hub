@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -56,10 +57,7 @@ import {
 } from "./staffDirectoryHelpers";
 
 export const StaffDirectoryView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [users, setUsers] = useState<CollegeStaffDto[]>([]);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("All");
   const [departmentFilter, setDepartmentFilter] = useState<string>("All");
@@ -124,56 +122,40 @@ export const StaffDirectoryView: React.FC = () => {
     title: "Faculty & Staff",
   });
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setApiError(null);
+  const staffQuery = useQuery({
+    queryKey: ["college", "staff-directory"],
+    queryFn: async () => {
       const [userRes, deptRes] = await Promise.all([
         collegeApi.getStaffUsers(),
         collegeApi.getDepartments(),
       ]);
-
       const collegeStaff = (userRes || []).filter((u) => u.role !== "SuperAdmin");
-      setUsers(collegeStaff);
-      setDepartments(deptRes || []);
-    } catch (err: unknown) {
-      console.error("Failed to load staff directory:", err);
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to connect to backend service. Staff accounts unavailable.";
-      setApiError(message);
-    } finally {
-      setLoading(false);
-    }
+      return { users: collegeStaff, departments: deptRes || [] };
+    },
+  });
+
+  const users = staffQuery.data?.users ?? [];
+  const departments = staffQuery.data?.departments ?? [];
+  const loading = staffQuery.isLoading;
+  const apiError = staffQuery.error
+    ? staffQuery.error instanceof Error
+      ? staffQuery.error.message
+      : "Failed to connect to backend service. Staff accounts unavailable."
+    : null;
+
+  const setUsers = (updater: (prev: CollegeStaffDto[]) => CollegeStaffDto[]) => {
+    queryClient.setQueryData<{ users: CollegeStaffDto[]; departments: DepartmentDto[] }>(
+      ["college", "staff-directory"],
+      (old) => ({
+        users: updater(old?.users ?? []),
+        departments: old?.departments ?? [],
+      })
+    );
   };
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([collegeApi.getStaffUsers(), collegeApi.getDepartments()])
-      .then(([userRes, deptRes]) => {
-        if (!active) return;
-        const collegeStaff = (userRes || []).filter((u) => u.role !== "SuperAdmin");
-        setUsers(collegeStaff);
-        setDepartments(deptRes || []);
-        setApiError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        console.error("Failed to load staff directory:", err);
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Failed to connect to backend service. Staff accounts unavailable.";
-        setApiError(message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "staff-directory"] });
+  };
 
   const handleOpenAddUser = () => {
     setNewName("");

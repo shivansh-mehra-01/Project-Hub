@@ -3,6 +3,7 @@ import {
   ACCESS_COOKIE,
   clearAuthCookies,
   getBackendApiUrl,
+  isJwtExpired,
   REFRESH_COOKIE,
   setAuthCookies,
   validateCsrfOrigin,
@@ -25,13 +26,38 @@ async function handleProxy(
 
   const accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  const clientForwardingHeaders = getClientForwardingHeaders(req);
 
-  const forwardHeaders = new Headers(getClientForwardingHeaders(req));
+  const forwardHeaders = new Headers(clientForwardingHeaders);
   const contentType = req.headers.get("content-type");
   if (contentType) forwardHeaders.set("Content-Type", contentType);
   const accept = req.headers.get("accept");
   if (accept) forwardHeaders.set("Accept", accept);
-  if (accessToken) forwardHeaders.set("Authorization", `Bearer ${accessToken}`);
+
+  let updatedTokens: { token: string; refreshToken: string } | null = null;
+  let refreshWasRace = false;
+
+  if ((!accessToken || isJwtExpired(accessToken)) && refreshToken) {
+    const preRefreshResult = await executeSingleFlightRefresh(
+      refreshToken,
+      getBackendApiUrl(),
+      clientForwardingHeaders
+    );
+    if (preRefreshResult.ok && preRefreshResult.data?.token && preRefreshResult.data?.refreshToken) {
+      updatedTokens = {
+        token: preRefreshResult.data.token,
+        refreshToken: preRefreshResult.data.refreshToken,
+      };
+      forwardHeaders.set("Authorization", `Bearer ${preRefreshResult.data.token}`);
+    } else if (preRefreshResult.isRace) {
+      refreshWasRace = true;
+      if (accessToken) forwardHeaders.set("Authorization", `Bearer ${accessToken}`);
+    } else if (accessToken) {
+      forwardHeaders.set("Authorization", `Bearer ${accessToken}`);
+    }
+  } else if (accessToken) {
+    forwardHeaders.set("Authorization", `Bearer ${accessToken}`);
+  }
 
   const method = req.method.toUpperCase();
   const bodyBuffer =
@@ -43,14 +69,11 @@ async function handleProxy(
     body: bodyBuffer,
   });
 
-  let updatedTokens: { token: string; refreshToken: string } | null = null;
-  let refreshWasRace = false;
-
-  if (backendRes.status === 401 && refreshToken) {
+  if (backendRes.status === 401 && refreshToken && !updatedTokens) {
     const refreshResult = await executeSingleFlightRefresh(
       refreshToken,
       getBackendApiUrl(),
-      getClientForwardingHeaders(req)
+      clientForwardingHeaders
     );
 
     if (refreshResult.ok && refreshResult.data?.token && refreshResult.data?.refreshToken) {

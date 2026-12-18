@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -79,9 +80,7 @@ function levelBadgeColor(level: string) {
 }
 
 export const CoursesAndBranchesView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [programs, setPrograms] = useState<CourseProgramDto[]>([]);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
+  const queryClient = useQueryClient();
   const [selectedProgramId, setSelectedProgramId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -133,83 +132,64 @@ export const CoursesAndBranchesView: React.FC = () => {
     title: "Programs & Branches",
   });
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
+  const coursesQuery = useQuery({
+    queryKey: ["college", "courses-and-branches"],
+    queryFn: async () => {
       const [progRes, deptRes] = await Promise.allSettled([
         collegeApi.getCoursePrograms(),
         collegeApi.getDepartments(),
       ]);
+      const hasRejection = progRes.status === "rejected" || deptRes.status === "rejected";
+      return {
+        programs: progRes.status === "fulfilled" && progRes.value?.length ? progRes.value : [],
+        departments: deptRes.status === "fulfilled" && deptRes.value?.length ? deptRes.value : [],
+        errorMsg: hasRejection
+          ? "Unable to reach the Colabex central API server. Displaying cached academic structure."
+          : null,
+      };
+    },
+  });
 
-      if (progRes.status === "rejected" || deptRes.status === "rejected") {
-        setApiError("Unable to reach the Colabex central API server. Displaying cached academic structure.");
-      } else {
-        setApiError(null);
-      }
-
-      let progs: CourseProgramDto[] = [];
-      let depts: DepartmentDto[] = [];
-
-      if (progRes.status === "fulfilled" && progRes.value?.length) {
-        progs = progRes.value;
-      }
-
-      if (deptRes.status === "fulfilled" && deptRes.value?.length) {
-        depts = deptRes.value;
-      }
-
-      setPrograms(progs);
-      setDepartments(depts);
-
-      if (progs.length > 0) {
-        setSelectedProgramId((prev) =>
-          prev && progs.some((p) => p.id === prev) ? prev : progs[0].id
-        );
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const programs = coursesQuery.data?.programs ?? [];
+  const departments = coursesQuery.data?.departments ?? [];
+  const loading = coursesQuery.isLoading;
 
   useEffect(() => {
-    let active = true;
-    Promise.allSettled([
-      collegeApi.getCoursePrograms(),
-      collegeApi.getDepartments(),
-    ])
-      .then(([progRes, deptRes]) => {
-        if (!active) return;
-        if (progRes.status === "rejected" || deptRes.status === "rejected") {
-          setApiError(
-            "Unable to reach the Colabex central API server. Displaying cached academic structure."
-          );
-        } else {
-          setApiError(null);
-        }
+    if (coursesQuery.data?.errorMsg !== undefined) {
+      setApiError(coursesQuery.data.errorMsg);
+    }
+    if (programs.length > 0) {
+      setSelectedProgramId((prev) =>
+        prev && programs.some((p) => p.id === prev) ? prev : programs[0].id
+      );
+    }
+  }, [coursesQuery.data?.errorMsg, programs]);
 
-        const progs =
-          progRes.status === "fulfilled" && progRes.value?.length ? progRes.value : [];
-        const depts =
-          deptRes.status === "fulfilled" && deptRes.value?.length ? deptRes.value : [];
-
-        setPrograms(progs);
-        setDepartments(depts);
-
-        if (progs.length > 0) {
-          setSelectedProgramId((prev) =>
-            prev && progs.some((p) => p.id === prev) ? prev : progs[0].id
-          );
-        }
+  const setPrograms = (updater: (prev: CourseProgramDto[]) => CourseProgramDto[]) => {
+    queryClient.setQueryData<{ programs: CourseProgramDto[]; departments: DepartmentDto[]; errorMsg: string | null }>(
+      ["college", "courses-and-branches"],
+      (old) => ({
+        programs: updater(old?.programs ?? []),
+        departments: old?.departments ?? [],
+        errorMsg: old?.errorMsg ?? null,
       })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    );
+  };
+
+  const setDepartments = (updater: (prev: DepartmentDto[]) => DepartmentDto[]) => {
+    queryClient.setQueryData<{ programs: CourseProgramDto[]; departments: DepartmentDto[]; errorMsg: string | null }>(
+      ["college", "courses-and-branches"],
+      (old) => ({
+        programs: old?.programs ?? [],
+        departments: updater(old?.departments ?? []),
+        errorMsg: old?.errorMsg ?? null,
+      })
+    );
+  };
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "courses-and-branches"] });
+  };
 
   const selectedProgram = programs.find((p) => p.id === selectedProgramId) || programs[0];
 

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
   Search,
@@ -45,11 +46,7 @@ type StudentRow = CollegeStaffDto & {
 };
 
 export const StudentManagementView: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [students, setStudents] = useState<StudentRow[]>([]);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const [programs, setPrograms] = useState<CourseProgramDto[]>([]);
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -106,79 +103,55 @@ export const StudentManagementView: React.FC = () => {
 
   // Roster Import History Modal State
   const [showImportHistoryModal, setShowImportHistoryModal] = useState(false);
-  const [importHistory, setImportHistory] = useState<RosterImportHistoryDto[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   useDashboardHeader({
     title: "Students & Enrollment",
   });
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setApiError(null);
+  const studentsQuery = useQuery({
+    queryKey: ["college", "students-management"],
+    queryFn: async () => {
       const [studentRes, deptRes, progRes, historyRes] = await Promise.all([
         collegeApi.getStudents(),
         collegeApi.getDepartments(),
         collegeApi.getCoursePrograms(),
         collegeApi.getRosterImportHistory().catch(() => [] as RosterImportHistoryDto[]),
       ]);
-
-      setStudents(
-        (studentRes || []).map((s) => ({
+      return {
+        students: (studentRes || []).map((s) => ({
           ...s,
-          status: s.isActive ? (s.isActivated ? "Active" : "Pending") : "Inactive",
-        }))
-      );
-      setDepartments(deptRes || []);
-      setPrograms(progRes || []);
-      setImportHistory(historyRes || []);
-    } catch (err: unknown) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : "Failed to connect to backend service. Student directory unavailable."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+          status: (s.isActive ? (s.isActivated ? "Active" : "Pending") : "Inactive") as StudentRow["status"],
+        })) as StudentRow[],
+        departments: deptRes || [],
+        programs: progRes || [],
+        importHistory: historyRes || [],
+      };
+    },
+  });
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      collegeApi.getStudents(),
-      collegeApi.getDepartments(),
-      collegeApi.getCoursePrograms(),
-      collegeApi.getRosterImportHistory().catch(() => [] as RosterImportHistoryDto[]),
-    ])
-      .then(([studentRes, deptRes, progRes, historyRes]) => {
-        if (!active) return;
-        setStudents(
-          (studentRes || []).map((s) => ({
-            ...s,
-            status: s.isActive ? (s.isActivated ? "Active" : "Pending") : "Inactive",
-          }))
-        );
-        setDepartments(deptRes || []);
-        setPrograms(progRes || []);
-        setImportHistory(historyRes || []);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : "Failed to connect to backend service. Student directory unavailable."
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const students: StudentRow[] = studentsQuery.data?.students ?? [];
+  const departments = studentsQuery.data?.departments ?? [];
+  const programs = studentsQuery.data?.programs ?? [];
+  const importHistory = studentsQuery.data?.importHistory ?? [];
+  const loading = studentsQuery.isLoading;
+  const apiError = studentsQuery.error
+    ? studentsQuery.error instanceof Error
+      ? studentsQuery.error.message
+      : "Failed to connect to backend service. Student directory unavailable."
+    : null;
+
+  const setImportHistory = (next: RosterImportHistoryDto[]) => {
+    queryClient.setQueryData(
+      ["college", "students-management"],
+      (old: { students: StudentRow[]; departments: DepartmentDto[]; programs: CourseProgramDto[]; importHistory: RosterImportHistoryDto[] } | undefined) =>
+        old ? { ...old, importHistory: next } : old
+    );
+  };
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["college", "students-management"] });
+  };
 
   const handleOpenProgressionModal = async () => {
     setShowProgressionModal(true);

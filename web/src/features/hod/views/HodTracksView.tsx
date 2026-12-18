@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Compass,
   Plus,
@@ -28,7 +29,6 @@ import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import {
   hodApi,
   CollegeTrackDto,
-  HodAcademicContextDto,
   ParticipationMode,
   AcademicTrackStatus,
 } from "@/lib/api";
@@ -97,11 +97,8 @@ export const HodTracksView: React.FC = () => {
     breadcrumb: "HOD Console • Project Tracks",
   });
 
-  const [tracks, setTracks] = useState<CollegeTrackDto[]>([]);
-  const [context, setContext] = useState<HodAcademicContextDto | null>(null);
-  const [facultyList, setFacultyList] = useState<Array<{ facultyId: string; fullName: string }>>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [actionError, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -117,28 +114,31 @@ export const HodTracksView: React.FC = () => {
     setTimeout(() => setToast(null), 3500);
   };
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const tracksQuery = useQuery({
+    queryKey: ["hod", "tracks-and-context"],
+    queryFn: async () => {
       const [tracksData, ctxData, facData] = await Promise.all([
         hodApi.getTracks(),
         hodApi.getAcademicContext().catch(() => null),
         hodApi.getFaculty().catch(() => []),
       ]);
-      setTracks(tracksData);
-      setContext(ctxData);
-      setFacultyList(facData);
-    } catch (err: any) {
-      setError(err?.message || "Failed to load department project tracks.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return { tracks: tracksData, context: ctxData, facultyList: facData };
+    },
+  });
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const tracks = tracksQuery.data?.tracks ?? [];
+  const context = tracksQuery.data?.context ?? null;
+  const facultyList = tracksQuery.data?.facultyList ?? [];
+  const loading = tracksQuery.isLoading;
+  const error =
+    actionError ||
+    (tracksQuery.error
+      ? (tracksQuery.error as Error)?.message || "Failed to load department project tracks."
+      : null);
+
+  const loadData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["hod", "tracks-and-context"] });
+  };
 
   const openCreateWizard = () => {
     const activeSession = context?.availableSessions?.find((s) => s.isActive) ?? context?.availableSessions?.[0];
