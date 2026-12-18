@@ -151,6 +151,41 @@ public class TeamChatController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("activity")]
+    public async Task<ActionResult<TeamChatActivityDto>> GetActivity(
+        Guid teamId,
+        CancellationToken cancellationToken)
+    {
+        var (team, _, _, error) = await ResolveAuthorizedTeamAsync(teamId, cancellationToken);
+        if (error != null) return (ActionResult)error;
+
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+
+        var groupLastRaw = await _context.TeamMessages
+            .AsNoTracking()
+            .Where(m => m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted
+                        && m.RecipientUserId == null && m.SenderUserId != callerId)
+            .MaxAsync(m => (DateTime?)m.SentAtUtc, cancellationToken);
+
+        var directLastRaw = await _context.TeamMessages
+            .AsNoTracking()
+            .Where(m => m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted
+                        && m.RecipientUserId == callerId && m.SenderUserId != callerId)
+            .GroupBy(m => m.SenderUserId)
+            .Select(g => new { SenderUserId = g.Key, LastSentAtUtc = g.Max(x => x.SentAtUtc) })
+            .ToListAsync(cancellationToken);
+
+        var groupLast = groupLastRaw.HasValue
+            ? DateTime.SpecifyKind(groupLastRaw.Value, DateTimeKind.Utc)
+            : (DateTime?)null;
+        var directLast = directLastRaw.ToDictionary(
+            x => x.SenderUserId,
+            x => DateTime.SpecifyKind(x.LastSentAtUtc, DateTimeKind.Utc));
+
+        return Ok(new TeamChatActivityDto(groupLast, directLast));
+    }
+
     [HttpGet]
     public async Task<ActionResult<List<TeamChatMessageDto>>> GetMessages(
         Guid teamId,
@@ -249,6 +284,8 @@ public class TeamChatController : ControllerBase
         {
             EventType = "TeamChatMessage",
             TeamId = team.Id,
+            RequestId = callerId,
+            Status = request.RecipientUserId.HasValue ? "DM" : "GROUP",
             OccurredAtUtc = entity.SentAtUtc
         };
         if (request.RecipientUserId.HasValue)
@@ -332,6 +369,8 @@ public class TeamChatController : ControllerBase
         {
             EventType = "TeamChatMessage",
             TeamId = team.Id,
+            RequestId = callerId,
+            Status = recipientUserId.HasValue ? "DM" : "GROUP",
             OccurredAtUtc = entity.SentAtUtc
         };
         if (recipientUserId.HasValue)
@@ -463,3 +502,8 @@ public record TeamChatMessageDto(
 );
 
 public record SendTeamChatMessageRequest(string Message, Guid? RecipientUserId = null);
+
+public record TeamChatActivityDto(
+    DateTime? GroupLastSentAtUtc,
+    Dictionary<Guid, DateTime> DirectLastSentAtBySender
+);

@@ -1552,6 +1552,28 @@ public class StudentController : ControllerBase
         }
 
         await _context.SaveChangesAsync();
+
+        try
+        {
+            var recipientIds = await _context.TeamMembers
+                .Where(m => m.CollegeId == team.CollegeId && m.ProjectTeamId == team.Id && m.IsActive && !m.IsDeleted)
+                .Select(m => m.UserId)
+                .ToListAsync();
+            if (team.GuideUserId.HasValue)
+                recipientIds.Add(team.GuideUserId.Value);
+
+            var distinctIds = recipientIds.Distinct().ToList();
+            if (distinctIds.Count > 0)
+            {
+                await _realtimeNotifier.NotifyUsersAsync(team.CollegeId, distinctIds, new ProjectHub.Api.Hubs.TeamFormationRealtimeEvent
+                {
+                    EventType = "WeeklyLogUpdated",
+                    TeamId = team.Id
+                });
+            }
+        }
+        catch { /* non-blocking realtime broadcast */ }
+
         return Ok(new { success = true, weekNumber = request.WeekNumber, status = "SubmittedPendingVerification" });
     }
 

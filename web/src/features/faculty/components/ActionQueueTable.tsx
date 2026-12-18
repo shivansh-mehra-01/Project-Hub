@@ -43,15 +43,13 @@ export const ActionQueueTable: React.FC<ActionQueueTableProps> = ({
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs">
+    <div className="w-full overflow-hidden">
+      <table className="w-full table-fixed text-left text-xs">
         <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#64748B] uppercase font-semibold text-[11px] tracking-wider">
           <tr>
-            <th className="py-3 px-4">Action Item</th>
-            <th className="py-3 px-4">Team</th>
-            <th className="py-3 px-4">Project Title</th>
-            <th className="py-3 px-4">Submitted</th>
-            <th className="py-3 px-4 text-right">Action</th>
+            <th className="py-2.5 px-4">Item &amp; Project</th>
+            <th className="py-2.5 px-3 w-32 hidden sm:table-cell">Submitted</th>
+            <th className="py-2.5 px-4 w-36 text-right">Action</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#E2E8F0]">
@@ -62,36 +60,28 @@ export const ActionQueueTable: React.FC<ActionQueueTableProps> = ({
                 key={item.itemId}
                 className="hover:bg-slate-50/80 transition-colors group"
               >
-                <td className="py-3 px-4 whitespace-nowrap">
-                  <div className="flex items-center gap-2">
-                    {isLog ? (
-                      <span className="p-1.5 rounded-md bg-blue-50 text-blue-700">
-                        <Calendar className="w-3.5 h-3.5" />
-                      </span>
-                    ) : (
-                      <span className="p-1.5 rounded-md bg-amber-50 text-amber-700">
-                        <FileText className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                    <span className="font-medium text-[#0F172A]">
-                      {isLog ? "Weekly Log" : "New Proposal"}
+                <td className="py-3 px-4 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                        isLog ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {isLog ? <Calendar className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                      {isLog ? "Weekly Log" : "Proposal"}
                     </span>
+                    <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                      {item.teamCode || "TEAM"}
+                    </Badge>
                   </div>
-                </td>
-                <td className="py-3 px-4 whitespace-nowrap">
-                  <Badge variant="neutral" className="font-mono text-[11px]">
-                    {item.teamCode || "TEAM"}
-                  </Badge>
-                </td>
-                <td className="py-3 px-4 max-w-xs">
-                  <p className="truncate font-medium text-[#0F172A]" title={item.teamTitle}>
+                  <p className="truncate font-semibold text-[#0F172A]" title={item.teamTitle}>
                     {item.teamTitle}
                   </p>
                   <p className="truncate text-[11px] text-[#64748B]" title={item.description}>
                     {item.description}
                   </p>
                 </td>
-                <td className="py-3 px-4 text-[#64748B] whitespace-nowrap">
+                <td className="py-3 px-3 text-[11px] text-[#64748B] whitespace-nowrap hidden sm:table-cell">
                   {new Date(item.submittedAtUtc).toLocaleDateString(undefined, {
                     month: "short",
                     day: "numeric",
@@ -116,7 +106,7 @@ export const ActionQueueTable: React.FC<ActionQueueTableProps> = ({
                       onClick={() => onInspectProposal(item)}
                       rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                     >
-                      Review Proposal
+                      Review
                     </Button>
                   )}
                 </td>

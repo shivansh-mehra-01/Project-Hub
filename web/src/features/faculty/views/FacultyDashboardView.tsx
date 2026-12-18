@@ -164,58 +164,58 @@ export const FacultyDashboardView: React.FC = () => {
             <button
               type="button"
               onClick={() => router.push("/faculty/teams")}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-emerald-200 hover:shadow-md cursor-pointer"
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-300 hover:shadow-md cursor-pointer"
             >
               <div className="flex items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
                   <Users className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-[#64748B]">Mentored Teams</p>
+                  <p className="text-xs font-semibold text-slate-600">Mentored Teams</p>
                   <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#0F172A]">
                     {isLoading ? "—" : mentoredTeams.length}
                   </p>
-                  <p className="text-[11px] text-slate-400">Assigned student teams</p>
+                  <p className="text-[11px] text-slate-600">Assigned student teams</p>
                 </div>
               </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#047857]" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#047857]" />
             </button>
 
             <button
               type="button"
               onClick={() => router.push("/faculty/proposals")}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-emerald-200 hover:shadow-md cursor-pointer"
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-300 hover:shadow-md cursor-pointer"
             >
               <div className="flex items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
                   <FileText className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-[#64748B]">Pending Proposals</p>
+                  <p className="text-xs font-semibold text-slate-600">Pending Proposals</p>
                   <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#0F172A]">
                     {isLoading ? "—" : pendingProposalsCount}
                   </p>
-                  <p className="text-[11px] text-slate-400">Awaiting endorsement</p>
+                  <p className="text-[11px] text-slate-600">Awaiting endorsement</p>
                 </div>
               </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#047857]" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#047857]" />
             </button>
 
             <button
               type="button"
               onClick={() => router.push("/faculty/teams")}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-emerald-200 hover:shadow-md cursor-pointer"
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-300 hover:shadow-md cursor-pointer"
             >
               <div className="flex items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
                   <TrendingUp className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-[#64748B]">Active Projects</p>
+                  <p className="text-xs font-semibold text-slate-600">Active Projects</p>
                   <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#0F172A]">
                     {isLoading ? "—" : activeCount}
                   </p>
-                  <p className="text-[11px] text-slate-400">Under your mentorship</p>
+                  <p className="text-[11px] text-slate-600">Under your mentorship</p>
                 </div>
               </div>
             </button>
@@ -223,18 +223,18 @@ export const FacultyDashboardView: React.FC = () => {
             <button
               type="button"
               onClick={() => router.push("/faculty/teams")}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-emerald-200 hover:shadow-md cursor-pointer"
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-300 hover:shadow-md cursor-pointer"
             >
               <div className="flex items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
                   <CheckCircle2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-[#64748B]">Completed Projects</p>
+                  <p className="text-xs font-semibold text-slate-600">Completed Projects</p>
                   <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#0F172A]">
                     {isLoading ? "—" : completedCount}
                   </p>
-                  <p className="text-[11px] text-slate-400">Successfully delivered</p>
+                  <p className="text-[11px] text-slate-600">Successfully delivered</p>
                 </div>
               </div>
             </button>
@@ -318,11 +318,11 @@ export const FacultyDashboardView: React.FC = () => {
                               <p className="text-xs font-semibold text-[#0F172A]">
                                 Project assigned to you
                               </p>
-                              <p className="text-[11px] text-[#64748B]">{team.teamCode}</p>
+                              <p className="text-[11px] text-slate-600 font-mono">{team.teamCode}</p>
                             </div>
                           </div>
-                          <span className="shrink-0 text-[11px] font-medium text-slate-400">
-                            {team.status}
+                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {String(team.status || "").replace(/([a-z])([A-Z])/g, "$1 $2")}
                           </span>
                         </div>
 
@@ -333,12 +333,12 @@ export const FacultyDashboardView: React.FC = () => {
                               <p className="text-xs font-semibold text-[#0F172A]">
                                 Team active &amp; collaborating
                               </p>
-                              <p className="text-[11px] text-[#64748B]">
-                                {team.memberCount} Students • {team.domainTag || "General"}
+                              <p className="text-[11px] text-slate-600">
+                                {team.memberCount} {team.memberCount === 1 ? "Student" : "Students"} • {team.domainTag || "General"}
                               </p>
                             </div>
                           </div>
-                          <span className="shrink-0 text-[11px] font-medium text-slate-400">
+                          <span className="shrink-0 rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
                             {team.sdgCode || "Active"}
                           </span>
                         </div>
@@ -350,7 +350,7 @@ export const FacultyDashboardView: React.FC = () => {
                               <p className="text-xs font-semibold text-[#0F172A]">
                                 Workspace &amp; artifacts ready
                               </p>
-                              <p className="line-clamp-1 text-[11px] text-[#64748B]">
+                              <p className="line-clamp-1 text-[11px] text-slate-700">
                                 {team.title}
                               </p>
                             </div>

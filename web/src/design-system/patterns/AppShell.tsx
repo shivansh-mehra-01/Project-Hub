@@ -26,6 +26,7 @@ import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import { RoleType } from "@/mocks/store-types";
 import { getSidebarNav, getBreadcrumbs, PUBLIC_ROUTES, RouteGuard, SidebarNavItem } from "@/navigation";
 import { LogoutConfirmationModal, PendingActionsDrawer } from "@/features/platform/shared/GlobalPlatformModals";
+import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 
 export const getAvatarInitials = (name: string): string => {
   const cleaned = name.replace(/^(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.|Er\.)\s+/i, "").trim();
@@ -157,6 +158,18 @@ const AppShellInner: React.FC<AppShellProps> = ({
   const isCoordinatorUser =
     currentPersona.role === "Faculty" && Boolean(currentPersona.isProjectCoordinator);
   const displayPersonaName = currentPersona?.name || "User";
+
+  // Global real-time sync: mark all React Query caches stale on any SignalR update
+  useTeamFormationRealtime(
+    (evt) => {
+      if (evt.eventType === "TeamChatMessage") return;
+      void queryClient.invalidateQueries();
+    },
+    () => {
+      void queryClient.invalidateQueries();
+    },
+    isAuthenticated
+  );
 
   const hodDashboardCountQuery = useQuery({
     queryKey: ["shell", "hod-dashboard"],

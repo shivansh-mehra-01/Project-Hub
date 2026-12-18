@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using ProjectHub.Api.Authorization;
+using ProjectHub.Api.Hubs;
 using ProjectHub.Application.Common.Models;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
@@ -19,11 +20,40 @@ public class FacultyController : ControllerBase
 {
     private readonly ProjectHubDbContext _context;
     private readonly ITenantContext _tenantContext;
+    private readonly ITeamRealtimeNotifier _realtimeNotifier;
 
-    public FacultyController(ProjectHubDbContext context, ITenantContext tenantContext)
+    public FacultyController(
+        ProjectHubDbContext context,
+        ITenantContext tenantContext,
+        ITeamRealtimeNotifier realtimeNotifier)
     {
         _context = context;
         _tenantContext = tenantContext;
+        _realtimeNotifier = realtimeNotifier;
+    }
+
+    private async Task NotifyWeeklyLogUpdatedAsync(Guid collegeId, ProjectTeam team)
+    {
+        try
+        {
+            var recipientIds = await _context.TeamMembers
+                .Where(m => m.CollegeId == collegeId && m.ProjectTeamId == team.Id && m.IsActive && !m.IsDeleted)
+                .Select(m => m.UserId)
+                .ToListAsync();
+            if (team.GuideUserId.HasValue)
+                recipientIds.Add(team.GuideUserId.Value);
+
+            var distinctIds = recipientIds.Distinct().ToList();
+            if (distinctIds.Count > 0)
+            {
+                await _realtimeNotifier.NotifyUsersAsync(collegeId, distinctIds, new TeamFormationRealtimeEvent
+                {
+                    EventType = "WeeklyLogUpdated",
+                    TeamId = team.Id
+                });
+            }
+        }
+        catch { /* non-blocking realtime broadcast */ }
     }
 
     private async Task<UserAccount?> ResolveCurrentUserAsync()
@@ -176,6 +206,7 @@ public class FacultyController : ControllerBase
             log.MentorRemarks = request.Remarks.Trim();
 
             await _context.SaveChangesAsync();
+            await NotifyWeeklyLogUpdatedAsync(collegeId, log.ProjectTeam);
             return Ok(new
             {
                 success = true,
@@ -192,6 +223,7 @@ public class FacultyController : ControllerBase
         log.MentorRemarks = request.Remarks?.Trim();
 
         await _context.SaveChangesAsync();
+        await NotifyWeeklyLogUpdatedAsync(collegeId, log.ProjectTeam);
         return Ok(new
         {
             success = true,

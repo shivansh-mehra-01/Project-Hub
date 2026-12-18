@@ -121,6 +121,35 @@ export function TeamChatPanel({
   const [sending, setSending] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [unreadCountByKey, setUnreadCountByKey] = useState<Record<string, number>>({});
+  const [seenAtByKey, setSeenAtByKey] = useState<Record<string, string>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem(`collabex-chat-seen:${teamId}`);
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const markConversationSeen = (key: string, ts?: string) => {
+    const seenIso = ts || new Date().toISOString();
+    setUnreadCountByKey((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setSeenAtByKey((prev) => {
+      const next = { ...prev, [key]: seenIso };
+      try {
+        window.localStorage.setItem(`collabex-chat-seen:${teamId}`, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -138,6 +167,18 @@ export function TeamChatPanel({
   const participants = participantsQuery.data || [];
   const selectedRecipient = participants.find((p) => p.userId === selectedRecipientId) ?? null;
 
+  const activityQuery = useQuery({
+    queryKey: ["team-chat-activity", teamId],
+    queryFn: () =>
+      apiClient.get<{
+        groupLastSentAtUtc: string | null;
+        directLastSentAtBySender: Record<string, string>;
+      }>(`/api/teams/${teamId}/chat/activity`),
+    enabled: Boolean(teamId && guideName),
+    retry: 1,
+    refetchInterval: 10000,
+  });
+
   const chatQuery = useQuery({
     queryKey: ["team-chat", teamId, selectedRecipientId],
     queryFn: () => {
@@ -149,15 +190,61 @@ export function TeamChatPanel({
     refetchInterval: 8000,
   });
 
+  // Mark currently open conversation as seen whenever switched or new messages load
+  useEffect(() => {
+    if (!teamId || !guideName) return;
+    const activeKey = selectedRecipientId ?? "GROUP";
+    const msgs = chatQuery.data;
+    const latestTs = msgs && msgs.length > 0 ? msgs[msgs.length - 1].sentAtUtc : new Date().toISOString();
+    markConversationSeen(activeKey, latestTs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamId, guideName, selectedRecipientId, chatQuery.data?.length]);
+
   useTeamFormationRealtime(
     (evt) => {
       if (evt.eventType === "TeamChatMessage" && evt.teamId === teamId) {
-        queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+        void queryClient.refetchQueries({ queryKey: ["team-chat", teamId, selectedRecipientId], type: "active" });
+        void queryClient.invalidateQueries({ queryKey: ["team-chat-activity", teamId] });
+
+        if (evt.status === "DM" && evt.requestId) {
+          if (selectedRecipientId === evt.requestId) {
+            markConversationSeen(evt.requestId, evt.occurredAtUtc);
+          } else {
+            setUnreadCountByKey((prev) => ({
+              ...prev,
+              [evt.requestId!]: (prev[evt.requestId!] || 0) + 1,
+            }));
+          }
+        } else if (evt.status === "GROUP") {
+          if (selectedRecipientId === null) {
+            markConversationSeen("GROUP", evt.occurredAtUtc);
+          } else {
+            setUnreadCountByKey((prev) => ({
+              ...prev,
+              GROUP: (prev.GROUP || 0) + 1,
+            }));
+          }
+        }
       }
     },
     undefined,
     Boolean(teamId && guideName)
   );
+
+  const parseUtcMs = (iso?: string | null): number => {
+    if (!iso) return 0;
+    const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const ms = new Date(normalized).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  };
+
+  const isConversationUnread = (key: string, lastSentAtUtc?: string | null): boolean => {
+    if ((unreadCountByKey[key] ?? 0) > 0) return true;
+    if (!lastSentAtUtc) return false;
+    const seenIso = seenAtByKey[key];
+    if (!seenIso) return true;
+    return parseUtcMs(lastSentAtUtc) > parseUtcMs(seenIso);
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -210,15 +297,16 @@ export function TeamChatPanel({
 
     setSending(true);
     try {
+      let created: TeamChatMessage;
       if (selectedFile) {
         const fd = new FormData();
         fd.append("file", selectedFile);
         if (text) fd.append("message", text);
         if (selectedRecipientId) fd.append("recipientUserId", selectedRecipientId);
-        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat/upload`, fd);
+        created = await apiClient.postFormData<TeamChatMessage>(`/api/teams/${teamId}/chat/upload`, fd);
         setSelectedFile(null);
       } else {
-        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat`, {
+        created = await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat`, {
           message: text,
           recipientUserId: selectedRecipientId,
         });
@@ -226,7 +314,10 @@ export function TeamChatPanel({
       setDraft("");
       setEmojiOpen(false);
       setPlusOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ["team-chat", teamId] });
+      queryClient.setQueryData<TeamChatMessage[]>(["team-chat", teamId, selectedRecipientId], (old = []) =>
+        old.some((m) => m.id === created.id) ? old : [...old, created]
+      );
+      markConversationSeen(selectedRecipientId ?? "GROUP", created.sentAtUtc);
       inputRef.current?.focus();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not send message.", "error");
@@ -339,9 +430,13 @@ export function TeamChatPanel({
                   Everyone &amp; {guideName}
                 </p>
               </div>
-              {selectedRecipientId === null && (
+              {selectedRecipientId === null ? (
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#047857]" />
-              )}
+              ) : isConversationUnread("GROUP", activityQuery.data?.groupLastSentAtUtc) ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#047857] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {unreadCountByKey.GROUP ? unreadCountByKey.GROUP : "New"}
+                </span>
+              ) : null}
             </button>
           </div>
 
@@ -389,9 +484,16 @@ export function TeamChatPanel({
                           {getShortRoleLabel(p.roleLabel)}
                         </span>
                       </div>
-                      {active && (
+                      {active ? (
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#047857]" />
-                      )}
+                      ) : isConversationUnread(
+                          p.userId,
+                          activityQuery.data?.directLastSentAtBySender?.[p.userId]
+                        ) ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#047857] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {unreadCountByKey[p.userId] ? unreadCountByKey[p.userId] : "New"}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}

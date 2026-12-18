@@ -362,41 +362,104 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   }
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Workspace Breadcrumbs & Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <button
-              onClick={() => router.push("/faculty/teams")}
-              className="text-xs text-[#64748B] hover:text-[#0F172A] flex items-center gap-1 font-medium transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> My Teams
-            </button>
-            <span className="text-xs text-slate-300">/</span>
-            <span className="text-xs font-mono font-semibold text-[#0F172A]">
-              {team?.teamCode || "Loading..."}
-            </span>
+    <div className="space-y-5 pb-12">
+      {/* Sticky Workspace Header, Team Meta Ribbon & Tabs */}
+      <div className="sticky top-0 z-20 -mx-2 px-2 pt-1 pb-2 bg-[#F8FAFC]/95 backdrop-blur-xs space-y-3">
+        {/* Workspace Breadcrumbs & Top Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <button
+                onClick={() => router.push("/faculty/teams")}
+                className="text-xs text-slate-700 hover:text-slate-950 flex items-center gap-1 font-semibold transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> My Teams
+              </button>
+              <span className="text-xs text-slate-400">/</span>
+              <span className="text-xs font-mono font-bold text-[#0F172A]">
+                {team?.teamCode || "Loading..."}
+              </span>
+            </div>
+            <h1 className="text-xl font-bold text-[#0F172A] tracking-tight">
+              {team?.title || "Project Team Workspace"}
+            </h1>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Dedicated academic supervision, capstone vault governance, and formulation reviews
+            </p>
           </div>
-          <h1 className="text-xl font-bold text-[#0F172A] tracking-tight">
-            {team?.title || "Project Team Workspace"}
-          </h1>
-          <p className="text-xs text-[#64748B] mt-0.5">
-            Dedicated academic supervision, capstone vault governance, and formulation reviews
-          </p>
+
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={loadWorkspace}
+              isLoading={isLoading}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Refresh Workspace
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={loadWorkspace}
-            isLoading={isLoading}
-            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-          >
-            Refresh Workspace
-          </Button>
-        </div>
+        {/* Team Meta Ribbon */}
+        {team && (
+          <div className="px-4 py-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {team.teamName?.trim() && (
+                <span className="text-sm font-bold text-slate-900">
+                  {team.teamName.trim()}
+                </span>
+              )}
+              <Badge variant="neutral" className="font-mono text-xs font-semibold px-2.5 py-1">
+                {team.teamCode}
+              </Badge>
+              <Badge variant={team.status === "ActiveBuild" ? "success" : team.status === "AtRisk" ? "danger" : "warning"} dot>
+                {team.status === "ActiveBuild"
+                  ? "In Progress"
+                  : team.status === "PendingGuide"
+                    ? "With Guide"
+                    : team.status === "PendingCoordinator"
+                      ? "With Coordinator"
+                      : team.status === "PendingHOD"
+                        ? "With HOD"
+                        : team.status === "ReadyForViva"
+                          ? "Ready for Viva"
+                          : team.status}
+              </Badge>
+              {team.domainTag && (
+                <span className="text-xs text-slate-700 font-medium bg-slate-100 px-2.5 py-0.5 rounded-full">
+                  {team.domainTag}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-4 text-xs text-slate-700 font-medium">
+              {team.sdgCode && (
+                <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)}>
+                  {team.sdgCode}
+                </Badge>
+              )}
+              <span className="flex items-center gap-1">
+                <Users className="w-3.5 h-3.5" />
+                {team.memberCount} Students
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <TabBar
+          ariaLabel="Faculty team workspace sections"
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          className="bg-white/80 rounded-t-xl px-1 [&_[role=tab]]:font-semibold [&_[role=tab]]:text-slate-700 [&_[role=tab]:hover]:text-slate-950 [&_[role=tab][aria-selected=true]]:text-[#047857] [&_[role=tab][aria-selected=true]]:bg-emerald-50"
+          tabs={[
+            { id: "overview", label: "Overview & Team" },
+            { id: "phases", label: "Reviews & Grading" },
+            { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
+            { id: "chat", label: "Team Chat" },
+          ]}
+        />
       </div>
 
       {error && (
@@ -410,65 +473,6 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
           </Button>
         </div>
       )}
-
-      {/* Team Meta Ribbon */}
-      {team && (
-        <div className="p-4 rounded-xl bg-white border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {team.teamName?.trim() && (
-              <span className="text-sm font-bold text-slate-900">
-                {team.teamName.trim()}
-              </span>
-            )}
-            <Badge variant="neutral" className="font-mono text-xs font-semibold px-2.5 py-1">
-              {team.teamCode}
-            </Badge>
-            <Badge variant={team.status === "ActiveBuild" ? "success" : team.status === "AtRisk" ? "danger" : "warning"} dot>
-              {team.status === "ActiveBuild"
-                ? "In Progress"
-                : team.status === "PendingGuide"
-                  ? "With Guide"
-                  : team.status === "PendingCoordinator"
-                    ? "With Coordinator"
-                    : team.status === "PendingHOD"
-                      ? "With HOD"
-                      : team.status === "ReadyForViva"
-                        ? "Ready for Viva"
-                        : team.status}
-            </Badge>
-            {team.domainTag && (
-              <span className="text-xs text-[#64748B] font-medium bg-slate-100 px-2.5 py-0.5 rounded-full">
-                {team.domainTag}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-4 text-xs text-[#64748B]">
-            {team.sdgCode && (
-              <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)}>
-                {team.sdgCode}
-              </Badge>
-            )}
-            <span className="flex items-center gap-1">
-              <Users className="w-3.5 h-3.5" />
-              {team.memberCount} Students
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Tabs */}
-      <TabBar
-        ariaLabel="Faculty team workspace sections"
-        activeTab={activeTab}
-        onChange={setActiveTab}
-        tabs={[
-          { id: "overview", label: "Overview & Team" },
-          { id: "phases", label: "Reviews & Grading" },
-          { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
-          { id: "chat", label: "Team Chat" },
-        ]}
-      />
 
       {activeTab === "phases" && team && (
         <div className="space-y-6">

@@ -38,7 +38,7 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
   const isAtRisk = team.status === "AtRisk";
 
   return (
-    <Card className="hover:border-emerald-300 hover:shadow-sm transition-all duration-200">
+    <Card className="border-slate-200/90 bg-white shadow-xs hover:border-emerald-400 hover:shadow-md transition-all duration-200">
       <div className="p-4 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -78,10 +78,10 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
           </div>
 
           <div>
-            <h3 className="font-semibold text-sm text-[#0F172A] leading-snug" title={team.title}>
+            <h3 className="font-bold text-sm text-[#0F172A] leading-snug" title={team.title}>
               {team.title}
             </h3>
-            <p className="text-xs text-[#64748B] line-clamp-2 mt-0.5">
+            <p className="text-xs text-slate-700 line-clamp-2 mt-1 leading-relaxed">
               {team.abstract || "No project abstract provided."}
             </p>
           </div>
@@ -102,10 +102,10 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#F1F5F9] pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#64748B] lg:flex-col lg:items-end lg:gap-1">
-            <span className="flex items-center gap-1 font-medium">
-              <Users className="w-3.5 h-3.5" />
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-700 lg:flex-col lg:items-end lg:gap-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
+              <Users className="w-3.5 h-3.5 text-slate-600" />
               {team.memberCount} {team.memberCount === 1 ? "Student" : "Students"}
             </span>
             {team.similarityScorePct !== undefined && team.similarityScorePct !== null && (
@@ -123,7 +123,7 @@ export const MentoredTeamCard: React.FC<MentoredTeamCardProps> = ({
 
           <Button
             size="sm"
-            variant="secondary"
+            variant="primary"
             onClick={() => onOpenWorkspace(team.teamId)}
             rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
           >
