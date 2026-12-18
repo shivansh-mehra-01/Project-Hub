@@ -41,6 +41,7 @@ import { WindowTeamsTable } from "@/features/shared/WindowTeamsTable";
 import { HodWindowWorkspaceHeader, WindowInnerTab } from "@/features/hod/components/HodWindowWorkspaceHeader";
 import { dynamicEvalApi, BatchTeamProgressDto } from "@/lib/api/dynamicEvalApi";
 import { coordinatorApi } from "@/lib/api";
+import { prefetchWindowData } from "@/lib/api/routePrefetch";
 import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, VivaPanelDto } from "@/lib/api/types";
 import { showToast } from "@/lib/toast";
 
@@ -659,7 +660,21 @@ export const CoordinatorView: React.FC = () => {
                 Select an assigned project window to manage its teams, evaluation plan, project bank, and viva panels.
               </p>
             </div>
-            {assignedTracks.length === 0 ? (
+            {loading ? (
+              <div className="space-y-3">
+                {[1, 2].map((i) => (
+                  <Card key={i} className="p-4 sm:px-5 animate-pulse">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-2 flex-1">
+                        <div className="h-4 w-56 rounded bg-slate-200" />
+                        <div className="h-3 w-40 rounded bg-slate-100" />
+                      </div>
+                      <div className="h-8 w-20 rounded-lg bg-slate-200" />
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : assignedTracks.length === 0 ? (
               <Card className="p-8">
                 <EmptyState
                   title="No Project Windows Assigned"
@@ -675,6 +690,7 @@ export const CoordinatorView: React.FC = () => {
                   return (
                     <Card
                       key={tr.id}
+                      onMouseEnter={() => prefetchWindowData(queryClient, tr.id)}
                       className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-emerald-300 transition-colors"
                     >
                       <div className="space-y-1">

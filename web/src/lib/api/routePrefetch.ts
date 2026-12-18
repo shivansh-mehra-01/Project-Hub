@@ -1,9 +1,37 @@
 import { QueryClient } from "@tanstack/react-query";
 import { collegeApi } from "./collegeApi";
 import { coordinatorApi } from "./coordinatorApi";
+import { dynamicEvalApi } from "./dynamicEvalApi";
 import { facultyApi } from "./facultyApi";
 import { hodApi } from "./hodApi";
 import { studentApi } from "./studentApi";
+
+export function prefetchWindowData(queryClient: QueryClient, trackId: string): void {
+  if (!trackId) return;
+  void queryClient.prefetchQuery({
+    queryKey: ["track", "evaluation-plan", trackId],
+    queryFn: () => dynamicEvalApi.getTrackPlan(trackId),
+  });
+  void queryClient.prefetchQuery({
+    queryKey: ["shared", "project-ideas", trackId],
+    queryFn: () => coordinatorApi.getProjectIdeas(trackId).then((res) => res || []),
+  });
+  void queryClient.prefetchQuery({
+    queryKey: ["shared", "viva-panels", trackId],
+    queryFn: async () => {
+      const [panelsRes, teamsRes, facRes] = await Promise.all([
+        coordinatorApi.getPanels().catch(() => []),
+        coordinatorApi.getTeams(undefined, trackId).catch(() => []),
+        coordinatorApi.getFaculty().catch(() => []),
+      ]);
+      return {
+        panels: panelsRes || [],
+        teams: teamsRes || [],
+        faculty: facRes || [],
+      };
+    },
+  });
+}
 
 export function prefetchRouteData(queryClient: QueryClient, href: string): void {
   const path = href.split("?")[0];

@@ -445,8 +445,14 @@ const AppShellInner: React.FC<AppShellProps> = ({
         prefetch={true}
         aria-current={isActive ? "page" : undefined}
         title={isSidebarCollapsed ? item.label : undefined}
-        onMouseEnter={() => prefetchRouteData(queryClient, item.href)}
-        onFocus={() => prefetchRouteData(queryClient, item.href)}
+        onMouseEnter={() => {
+          router.prefetch(item.href);
+          prefetchRouteData(queryClient, item.href);
+        }}
+        onFocus={() => {
+          router.prefetch(item.href);
+          prefetchRouteData(queryClient, item.href);
+        }}
         className={cn(
           "group flex items-center text-[13px] font-medium rounded-xl transition-all duration-150 relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
           isSidebarCollapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2",
@@ -517,8 +523,14 @@ const AppShellInner: React.FC<AppShellProps> = ({
         href={item.href}
         prefetch={true}
         aria-current={isActive ? "page" : undefined}
-        onMouseEnter={() => prefetchRouteData(queryClient, item.href)}
-        onFocus={() => prefetchRouteData(queryClient, item.href)}
+        onMouseEnter={() => {
+          router.prefetch(item.href);
+          prefetchRouteData(queryClient, item.href);
+        }}
+        onFocus={() => {
+          router.prefetch(item.href);
+          prefetchRouteData(queryClient, item.href);
+        }}
         onClick={() => setIsMobileDrawerOpen(false)}
         className={cn(
           "group flex items-center gap-3 px-3 py-2.5 min-h-[44px] text-[13px] font-medium rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400",
