@@ -26,6 +26,7 @@ export const HodOverviewView: React.FC = () => {
   const queryClient = useQueryClient();
   const [selectedPipelineStageId, setSelectedPipelineStageId] = useState<string | null>(null);
   const [hoveredStatusLabel, setHoveredStatusLabel] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] = useState<string>("ALL");
 
   useDashboardHeader({
     title: "Overview",
@@ -44,30 +45,50 @@ export const HodOverviewView: React.FC = () => {
         throw dashRes.reason;
       }
       const tracksList = tracksRes.status === "fulfilled" && tracksRes.value ? tracksRes.value : [];
-      const firstOpenTrack = tracksList.find(
-        (t) => (t.status ?? (t.isActive ? "Open" : "Closed")) === "Open"
-      ) ?? tracksList[0];
-      const evalAnalytics = firstOpenTrack
-        ? await evaluationWorkflowApi.getTrackAnalytics(firstOpenTrack.id).catch(() => null)
-        : null;
 
       return {
         dashboard: dashRes.status === "fulfilled" ? dashRes.value : null,
         tracks: tracksList,
         projects: projRes.status === "fulfilled" && projRes.value ? projRes.value : [],
         faculty: facRes.status === "fulfilled" && facRes.value ? facRes.value : [],
-        evalAnalytics,
-        primaryTrack: firstOpenTrack ?? null,
       };
     },
   });
 
   const dashboard = overviewQuery.data?.dashboard ?? null;
-  const projects = overviewQuery.data?.projects ?? [];
+  const allProjects = overviewQuery.data?.projects ?? [];
   const tracks = overviewQuery.data?.tracks ?? [];
   const faculty = overviewQuery.data?.faculty ?? [];
-  const evalAnalytics = overviewQuery.data?.evalAnalytics ?? null;
-  const primaryTrack = overviewQuery.data?.primaryTrack ?? null;
+
+  const firstOpenTrack = useMemo(
+    () =>
+      tracks.find((t) => (t.status ?? (t.isActive ? "Open" : "Closed")) === "Open") ??
+      tracks[0] ??
+      null,
+    [tracks]
+  );
+
+  const selectedTrack = useMemo(
+    () =>
+      selectedTrackId === "ALL"
+        ? null
+        : tracks.find((t) => t.id === selectedTrackId) ?? null,
+    [tracks, selectedTrackId]
+  );
+
+  const primaryTrack = selectedTrack ?? firstOpenTrack;
+
+  const trackAnalyticsQuery = useQuery({
+    queryKey: ["hod", "overview-track-analytics", primaryTrack?.id],
+    queryFn: () => evaluationWorkflowApi.getTrackAnalytics(primaryTrack!.id).catch(() => null),
+    enabled: Boolean(primaryTrack?.id),
+  });
+  const evalAnalytics = trackAnalyticsQuery.data ?? null;
+
+  const projects = useMemo(() => {
+    if (!selectedTrack) return allProjects;
+    return allProjects.filter((p) => p.academicTrackId === selectedTrack.id);
+  }, [allProjects, selectedTrack]);
   const loading = overviewQuery.isLoading;
   const error = overviewQuery.error
     ? overviewQuery.error instanceof Error
@@ -282,12 +303,73 @@ export const HodOverviewView: React.FC = () => {
 
       <PageErrorState error={error} onRetry={() => void loadData()} />
 
+      {/* Project Window / Semester Filter Bar */}
+      {tracks.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
+          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Window:
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTrackId("ALL");
+              setSelectedPipelineStageId(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+              selectedTrackId === "ALL"
+                ? "bg-[#047857] text-white shadow-2xs"
+                : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            All Windows
+            <span
+              className={`rounded-full px-1.5 py-0 text-[10px] ${
+                selectedTrackId === "ALL" ? "bg-emerald-700 text-emerald-50" : "bg-white text-slate-600"
+              }`}
+            >
+              {allProjects.length}
+            </span>
+          </button>
+
+          {tracks.map((t) => {
+            const isOpen = (t.status ?? (t.isActive ? "Open" : "Closed")) === "Open";
+            const active = selectedTrackId === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTrackId(t.id);
+                  setSelectedPipelineStageId(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-[#047857] text-white shadow-2xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-300 hover:bg-white"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    active ? "bg-emerald-200" : isOpen ? "bg-[#047857]" : "bg-slate-400"
+                  }`}
+                />
+                <span>{t.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* 4 Clean KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <HodMetricCard
           label="Active Projects"
-          value={dashboard?.activeBuildTeams ?? projects.filter((p) => p.status === "ActiveBuild").length}
-          subtitle={`Of ${dashboard?.totalTeams ?? projects.length} total teams`}
+          value={
+            selectedTrack
+              ? projects.filter((p) => p.status === "ActiveBuild").length
+              : dashboard?.activeBuildTeams ?? projects.filter((p) => p.status === "ActiveBuild").length
+          }
+          subtitle={`Of ${selectedTrack ? projects.length : dashboard?.totalTeams ?? projects.length} total teams`}
           icon={FolderGit2}
           variant="emerald"
           onClick={() => router.push("/hod/projects?status=ActiveBuild")}
@@ -313,10 +395,20 @@ export const HodOverviewView: React.FC = () => {
 
         <HodMetricCard
           label="Teams Without Guide"
-          value={dashboard?.projectsWithoutGuide ?? projects.filter((p) => !p.guideUserId).length}
+          value={
+            selectedTrack
+              ? projects.filter((p) => !p.guideUserId).length
+              : dashboard?.projectsWithoutGuide ?? projects.filter((p) => !p.guideUserId).length
+          }
           subtitle="Awaiting guide assignment"
           icon={Clock}
-          variant={(dashboard?.projectsWithoutGuide ?? 0) > 0 ? "amber" : "neutral"}
+          variant={
+            (selectedTrack
+              ? projects.filter((p) => !p.guideUserId).length
+              : dashboard?.projectsWithoutGuide ?? 0) > 0
+              ? "amber"
+              : "neutral"
+          }
           onClick={() => router.push("/hod/projects?onlyWithoutGuide=true")}
         />
       </div>
