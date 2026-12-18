@@ -14,6 +14,7 @@ using Xunit;
 
 namespace ProjectHub.IntegrationTests;
 
+[Collection("PostgresIntegration")]
 public class RlsEmailOutboxWorkerTests
 {
     private const string AdminConnStr = "Host=localhost;Port=5432;Database=projecthub_db;Username=postgres;Password=postgres";

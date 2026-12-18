@@ -9,6 +9,7 @@ using Xunit;
 
 namespace ProjectHub.IntegrationTests;
 
+[Collection("PostgresIntegration")]
 public class PostgreSqlConcurrencyTests : IDisposable
 {
     private const string ConnectionString = "Host=localhost;Port=5432;Database=projecthub_db;Username=postgres;Password=postgres;Include Error Detail=true";

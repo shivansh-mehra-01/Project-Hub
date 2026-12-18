@@ -13,6 +13,7 @@ namespace ProjectHub.IntegrationTests;
 /// Real PostgreSQL Row-Level Security (RLS) verification using a non-superuser, non-owner role.
 /// Proves that FORCE ROW LEVEL SECURITY blocks cross-tenant reads and writes at the database engine level.
 /// </summary>
+[Collection("PostgresIntegration")]
 public class PostgreSqlRlsSecurityTests
 {
     private const string AdminConnStr = "Host=localhost;Port=5432;Database=projecthub_db;Username=postgres;Password=postgres";
