@@ -21,10 +21,7 @@ export const HodPeopleView: React.FC<HodPeopleViewProps> = ({ defaultTab = "stud
 
   useDashboardHeader({
     title: "Students & Faculty",
-    breadcrumb:
-      activeTab === "students"
-        ? "HOD Console • Students & Faculty • Students"
-        : "HOD Console • Students & Faculty • Faculty & Guides",
+    breadcrumb: activeTab === "students" ? "Students" : "Faculty & Guides",
   });
 
   const handleTabChange = (tab: "students" | "faculty") => {

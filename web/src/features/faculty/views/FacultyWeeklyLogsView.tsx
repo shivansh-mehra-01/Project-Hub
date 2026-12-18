@@ -95,7 +95,7 @@ export const FacultyWeeklyLogsView: React.FC = () => {
           {isLoading ? (
             <div className="space-y-3 p-4">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-14 bg-slate-100 rounded-lg animate-pulse border border-slate-200" />
+                <div key={i} className="h-14 skeleton-shimmer rounded-lg border border-slate-200" />
               ))}
             </div>
           ) : logItems.length > 0 ? (

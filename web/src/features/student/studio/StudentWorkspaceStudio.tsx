@@ -23,6 +23,7 @@ import {
 import { studentApi } from "@/lib/api/studentApi";
 import { dynamicEvalApi } from "@/lib/api/dynamicEvalApi";
 import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
+import { useTeamChatUnreadCount } from "@/features/shared/useTeamChatUnreadCount";
 import { showToast } from "@/lib/toast";
 import { StudioShell } from "./StudioShell";
 import { PageHeader } from "@/design-system/patterns/PageHeader";
@@ -134,6 +135,10 @@ export function StudentWorkspaceStudio() {
   const dashboard = dashboardQuery.data;
   const workspace = workspaceQuery.data;
   const invitations = invitationsQuery.data || [];
+  const chatUnreadCount = useTeamChatUnreadCount(
+    workspace?.teamId,
+    Boolean(workspace?.teamId && workspace?.guideName)
+  );
 
   const EXECUTION_STATUSES = new Set([
     "ActiveBuild",
@@ -390,6 +395,7 @@ export function StudentWorkspaceStudio() {
                 id: t.id,
                 label: t.label,
                 icon: <Icon className="h-3.5 w-3.5" />,
+                count: t.id === "chat" && chatUnreadCount > 0 ? chatUnreadCount : undefined,
               };
             })}
           />

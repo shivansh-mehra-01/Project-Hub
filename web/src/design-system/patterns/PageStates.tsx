@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, AlertTriangle, Info, Loader2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Info } from "lucide-react";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
+import { Skeleton } from "../components/Skeleton";
 import { cn } from "@/lib/utils";
 
 export interface PageLoadingStateProps {
@@ -18,13 +19,42 @@ export const PageLoadingState: React.FC<PageLoadingStateProps> = ({
   <div
     role="status"
     aria-live="polite"
-    className={cn(
-      "min-h-[240px] flex flex-col items-center justify-center gap-3 rounded-xl border border-[#E2E8F0] bg-white p-8 text-center",
-      className
-    )}
+    aria-label={message}
+    className={cn("space-y-5 animate-tab-enter", className)}
   >
-    <Loader2 className="h-5 w-5 animate-spin text-emerald-600" strokeWidth={2} />
-    <p className="text-xs font-medium text-[#475569]">{message}</p>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-2">
+        <Skeleton className="h-6 w-56" />
+        <Skeleton className="h-3.5 w-80 max-w-full" />
+      </div>
+      <Skeleton className="h-9 w-28 rounded-lg" />
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {[1, 2, 3, 4].map((i) => (
+        <div key={i} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-7 w-14" />
+          <Skeleton className="h-3 w-32" />
+        </div>
+      ))}
+    </div>
+
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="h-7 w-24 rounded-lg" />
+      </div>
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3.5">
+          <div className="space-y-1.5 flex-1">
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+          <Skeleton className="h-7 w-20 rounded-full shrink-0" />
+        </div>
+      ))}
+    </div>
   </div>
 );
 

@@ -169,7 +169,7 @@ export const FacultyProposalsView: React.FC = () => {
         isLoading ? (
           <div className="space-y-4">
             {[1, 2].map((i) => (
-              <div key={i} className="h-36 bg-slate-100 rounded-xl animate-pulse border border-slate-200" />
+              <div key={i} className="h-36 skeleton-shimmer rounded-xl border border-slate-200" />
             ))}
           </div>
         ) : guideRequests.length > 0 ? (
@@ -255,7 +255,7 @@ export const FacultyProposalsView: React.FC = () => {
       {statusFilter !== "GuideRequests" && (isLoading ? (
         <div className="space-y-4">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-44 bg-slate-100 rounded-xl animate-pulse border border-slate-200" />
+            <div key={i} className="h-44 skeleton-shimmer rounded-xl border border-slate-200" />
           ))}
         </div>
       ) : filteredProposals.length > 0 ? (

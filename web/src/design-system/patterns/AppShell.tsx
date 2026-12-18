@@ -159,6 +159,14 @@ const AppShellInner: React.FC<AppShellProps> = ({
     currentPersona.role === "Faculty" && Boolean(currentPersona.isProjectCoordinator);
   const displayPersonaName = currentPersona?.name || "User";
 
+  const authProfileQuery = useQuery({
+    queryKey: ["auth", "me-profile"],
+    queryFn: () => authApi.getProfile().catch(() => null),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+  const displayAvatarUrl = authProfileQuery.data?.avatarUrl || currentPersona?.avatarUrl || null;
+
   // Global real-time sync: mark all React Query caches stale on any SignalR update
   useTeamFormationRealtime(
     (evt) => {
@@ -896,9 +904,18 @@ const AppShellInner: React.FC<AppShellProps> = ({
           >
             <div
               suppressHydrationWarning
-              className="w-8 h-8 rounded-full bg-brand-primary/20 border border-brand-primary/40 flex items-center justify-center text-emerald-400 font-bold text-xs shrink-0"
+              className="w-8 h-8 rounded-full bg-brand-primary/20 border border-brand-primary/40 flex items-center justify-center text-emerald-400 font-bold text-xs shrink-0 overflow-hidden"
             >
-              {getAvatarInitials(displayPersonaName)}
+              {displayAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={displayAvatarUrl}
+                  alt={displayPersonaName}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                getAvatarInitials(displayPersonaName)
+              )}
             </div>
             {!isSidebarCollapsed && (
               <div className="min-w-0 flex-1">
@@ -1187,9 +1204,18 @@ const AppShellInner: React.FC<AppShellProps> = ({
               </div>
               <div
                 suppressHydrationWarning
-                className="w-7 h-7 rounded-full bg-brand-primary/20 border border-brand-primary/40 flex items-center justify-center text-emerald-400 font-bold text-xs font-mono shrink-0"
+                className="w-7 h-7 rounded-full bg-brand-primary/20 border border-brand-primary/40 flex items-center justify-center text-emerald-400 font-bold text-xs font-mono shrink-0 overflow-hidden"
               >
-                {getAvatarInitials(displayPersonaName)}
+                {displayAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={displayAvatarUrl}
+                    alt={displayPersonaName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  getAvatarInitials(displayPersonaName)
+                )}
               </div>
             </Link>
 

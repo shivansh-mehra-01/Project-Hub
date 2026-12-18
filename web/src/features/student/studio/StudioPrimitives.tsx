@@ -216,7 +216,7 @@ export function StudioErrorBanner({
 }
 
 export function StudioSkeleton({ className = "h-24 w-full" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-xl bg-[#E2E8F0]/70 ${className}`} />;
+  return <div aria-hidden="true" className={`skeleton-shimmer rounded-xl ${className}`} />;
 }
 
 export function formatStatusLabel(status?: string | null): string {

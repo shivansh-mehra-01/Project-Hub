@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { PlatformProfileView } from "@/features/platform/profile/PlatformProfileView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "My Profile | Colabex Super Admin",
@@ -9,11 +10,7 @@ export const metadata = {
 export default function PlatformProfilePage() {
   return (
     <Suspense
-      fallback={
-        <div className="p-8 text-center text-slate-500 text-sm">
-          Loading My Profile...
-        </div>
-      }
+      fallback={<PageLoadingState message="Loading My Profile..." />}
     >
       <PlatformProfileView />
     </Suspense>

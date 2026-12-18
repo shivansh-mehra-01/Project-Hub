@@ -73,6 +73,7 @@ export interface UserProfileDto {
   gitHubHandle?: string;
   jiraKey?: string;
   phoneNumber?: string | null;
+  avatarUrl?: string | null;
   mustChangePassword?: boolean;
 }
 
@@ -997,6 +998,7 @@ export interface AssignedDefenseTeamMemberDto {
   phoneNumber?: string;
   gitHubHandle?: string;
   departmentName?: string;
+  avatarUrl?: string;
 }
 
 export interface AssignedDefenseTeamDto {
@@ -1043,6 +1045,7 @@ export interface TeamMemberDto {
   phoneNumber?: string;
   gitHubHandle?: string;
   departmentName?: string;
+  avatarUrl?: string;
 }
 
 export interface SprintTaskDto {

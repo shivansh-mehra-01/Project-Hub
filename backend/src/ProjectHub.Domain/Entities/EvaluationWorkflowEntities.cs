@@ -389,7 +389,7 @@ public class TeamRequirementOverride : BaseEntity, ITenantEntity
 
     public Guid UpdatedByUserId { get; set; }
     public string UpdatedByRole { get; set; } = string.Empty;
-    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public new DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public ProjectTeam? ProjectTeam { get; set; }
     public EvaluationStageConfig? StageConfig { get; set; }

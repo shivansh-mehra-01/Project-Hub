@@ -200,6 +200,7 @@ public class SupervisionController : ControllerBase
                 PhoneNumber = m.User?.PhoneNumber,
                 GitHubHandle = m.User?.GitHubHandle,
                 DepartmentName = m.User?.Department?.Name,
+                AvatarUrl = ProjectHub.Application.Common.UserPreferencesHelper.ExtractAvatarUrl(m.User?.ConsolePreferencesJson),
                 Skills = string.IsNullOrWhiteSpace(m.User?.SkillsCsv)
                     ? new List<string>()
                     : m.User!.SkillsCsv!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()

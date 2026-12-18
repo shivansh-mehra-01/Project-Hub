@@ -703,7 +703,13 @@ public class EvaluationWorkflowController : ControllerBase
         if (submission?.ProjectTeam == null || submission.Requirement == null || submission.StageConfig == null)
             return NotFound(new { message = "Submission not found." });
 
-        if (!await _auth.CanReviewTeamRequirementAsync(collegeId, submission.ProjectTeam, submission.Requirement.ReviewerRole, callerId, ct))
+        // Strict role guard: ManualMarks requirements can only be reviewed/scored by HOD, Coordinator, or Authorized Evaluator (never plain Guide).
+        var effectiveReviewerRole = submission.Requirement.EvaluationMethod == RequirementEvaluationMethod.ManualMarks
+                                    && submission.Requirement.ReviewerRole == EvaluationReviewerRole.FacultyGuide
+            ? EvaluationReviewerRole.HodOrCoordinator
+            : submission.Requirement.ReviewerRole;
+
+        if (!await _auth.CanReviewTeamRequirementAsync(collegeId, submission.ProjectTeam, effectiveReviewerRole, callerId, ct))
             return Forbid();
 
         var decision = request.Decision.Trim().ToLowerInvariant();
@@ -1678,10 +1684,20 @@ public class EvaluationWorkflowController : ControllerBase
         if (version == null)
             return Ok(new TeamEvaluationJourneyDto { TeamId = team.Id, TeamCode = team.TeamCode, ProjectTitle = team.Title, AcademicTrackId = track.Id, TrackName = track.Name });
 
-        var progresses = await _engine.RecalculateTeamProgressAsync(collegeId, team.Id, version, plan.RoundingPolicy, ct);
-        await _context.SaveChangesAsync(ct);
+        var publishedStageIds = version.Stages.Where(s => !s.IsDeleted).Select(s => s.Id).ToList();
+        var progresses = await _context.TeamStageProgresses
+            .AsNoTracking()
+            .Where(p => p.CollegeId == collegeId && p.ProjectTeamId == team.Id && !p.IsDeleted && publishedStageIds.Contains(p.StageConfigId))
+            .ToListAsync(ct);
+
+        if (progresses.Count < publishedStageIds.Count)
+        {
+            progresses = await _engine.RecalculateTeamProgressAsync(collegeId, team.Id, version, plan.RoundingPolicy, ct);
+            await _context.SaveChangesAsync(ct);
+        }
 
         var submissions = await _context.RequirementSubmissions
+            .AsNoTracking()
             .Include(s => s.SubmittedByUser)
             .Include(s => s.ReviewedByUser)
             .Include(s => s.Versions).ThenInclude(v => v.SubmittedByUser)
@@ -1689,26 +1705,31 @@ public class EvaluationWorkflowController : ControllerBase
             .ToListAsync(ct);
 
         var selections = await _context.TeamArtifactSelections
+            .AsNoTracking()
             .Where(s => s.CollegeId == collegeId && s.ProjectTeamId == team.Id && !s.IsDeleted)
             .ToListAsync(ct);
 
         var adjustments = await _context.EvaluationAdjustmentRequests
+            .AsNoTracking()
             .Include(a => a.RequestedByUser)
             .Where(a => a.CollegeId == collegeId && a.ProjectTeamId == team.Id && !a.IsDeleted)
             .ToListAsync(ct);
 
         var evalRecords = await _context.TeamStageEvaluationRecords
+            .AsNoTracking()
             .Include(r => r.StudentUser)
             .Include(r => r.EvaluatorUser)
             .Where(r => r.CollegeId == collegeId && r.ProjectTeamId == team.Id && !r.IsDeleted)
             .ToListAsync(ct);
 
         var schedules = await _context.EvaluationScheduleEntries
+            .AsNoTracking()
             .Where(s => s.CollegeId == collegeId && s.AcademicTrackId == track.Id &&
                         (s.ProjectTeamId == team.Id || s.ProjectTeamId == null) && !s.IsDeleted)
             .ToListAsync(ct);
 
         var reqOverrides = await _context.TeamRequirementOverrides
+            .AsNoTracking()
             .Where(o => o.CollegeId == collegeId && o.ProjectTeamId == team.Id && !o.IsDeleted)
             .ToListAsync(ct);
 

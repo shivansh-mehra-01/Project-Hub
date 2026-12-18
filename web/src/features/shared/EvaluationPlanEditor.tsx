@@ -28,6 +28,7 @@ import {
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { Input } from "@/design-system/components/Input";
+import { PlanBuilderSkeleton } from "@/design-system/components/Skeleton";
 import { TeamPhaseReviewPanel } from "@/features/faculty/components/TeamPhaseReviewPanel";
 import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 import {
@@ -249,7 +250,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       showToast("Draft saved.", "success");
       onSaved?.(updated);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not save draft.", "error");
     } finally {
       setSaving(false);
@@ -288,7 +289,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       showToast("Evaluation plan published.", "success");
       onSaved?.(published);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not publish plan.", "error");
     } finally {
       setPublishing(false);
@@ -317,7 +318,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       setAmendmentModalOpen(false);
       showToast("Amendment draft created.", "success");
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not create amendment.", "error");
     }
   };
@@ -500,7 +501,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
       await loadPlan();
       await loadAnalyticsAndAudit();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not publish results.", "error");
     }
   };
@@ -573,12 +574,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   };
 
   if (loading) {
-    return (
-      <div className="p-6 bg-white border border-slate-200 rounded-xl space-y-4 animate-pulse">
-        <div className="h-7 w-1/3 bg-slate-200 rounded" />
-        <div className="h-64 bg-slate-100 rounded-lg" />
-      </div>
-    );
+    return <PlanBuilderSkeleton />;
   }
 
   return (

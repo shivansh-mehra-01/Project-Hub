@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { SecurityAuditView } from "@/features/platform/security-audit/SecurityAuditView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Security & Audit | Colabex Super Admin",
@@ -9,11 +10,7 @@ export const metadata = {
 export default function SecurityAuditPage() {
   return (
     <Suspense
-      fallback={
-        <div className="p-8 text-center text-slate-500 text-sm">
-          Loading Security & Audit console...
-        </div>
-      }
+      fallback={<PageLoadingState message="Loading Security & Audit console..." />}
     >
       <SecurityAuditView />
     </Suspense>

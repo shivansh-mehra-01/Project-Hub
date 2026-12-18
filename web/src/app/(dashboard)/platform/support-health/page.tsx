@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { SupportHealthView } from "@/features/platform/support-health/SupportHealthView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Support & Health | Colabex Super Admin",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function PlatformSupportHealthPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading support &amp; health...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading support & health..." />}>
       <SupportHealthView />
     </Suspense>
   );

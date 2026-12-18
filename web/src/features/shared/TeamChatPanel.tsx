@@ -1,18 +1,26 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Emoji, EmojiStyle, Theme, type EmojiClickData } from "emoji-picker-react";
+
+const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 import {
   CheckCheck,
   Download,
   FileText,
+  FolderOpen,
   GraduationCap,
+  Image as ImageIcon,
   Lock,
   MessageSquare,
   Paperclip,
   Pin,
   PinOff,
   Plus,
+  Reply,
+  Search,
   Send,
   ShieldCheck,
   Smile,
@@ -30,6 +38,7 @@ export interface TeamChatParticipant {
   userId: string;
   fullName: string;
   roleLabel: string;
+  avatarUrl?: string | null;
 }
 
 export interface TeamChatMessage {
@@ -48,14 +57,8 @@ export interface TeamChatMessage {
   attachmentFileName?: string | null;
   attachmentContentType?: string | null;
   attachmentSizeBytes?: number | null;
+  senderAvatarUrl?: string | null;
 }
-
-const QUICK_EMOJIS = [
-  "👍", "👏", "🔥", "✅", "🚀",
-  "💡", "🎯", "📄", "💻", "🔧",
-  "⚠️", "❓", "🙏", "😊", "🎉",
-  "✨", "👀", "📌", "⏰", "💯",
-];
 
 const QUICK_STARTERS = [
   "Hi! We've started working on our deliverables 🚀",
@@ -76,15 +79,58 @@ function getShortRoleLabel(roleLabel: string): string {
 }
 
 function getAvatarTone(roleLabel: string): string {
-  if (roleLabel === "Faculty Guide") return "bg-emerald-100 text-[#047857]";
-  if (roleLabel === "Team Lead") return "bg-amber-100 text-amber-800";
-  return "bg-slate-200/80 text-slate-700";
+  if (roleLabel === "Faculty Guide") return "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xs";
+  if (roleLabel === "Team Lead") return "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-xs";
+  return "bg-gradient-to-br from-slate-600 to-slate-800 text-white shadow-xs";
 }
 
 function getRolePillTone(roleLabel: string): string {
   if (roleLabel === "Faculty Guide") return "bg-emerald-50 text-[#047857] border-emerald-200/80";
   if (roleLabel === "Team Lead") return "bg-amber-50 text-amber-700 border-amber-200/80";
   return "bg-slate-100 text-slate-600 border-slate-200/80";
+}
+
+const EMOJI_SPLIT_REGEX = /(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu;
+
+function emojiToUnified(emoji: string): string {
+  return Array.from(emoji)
+    .map((ch) => ch.codePointAt(0)?.toString(16))
+    .filter((cp): cp is string => Boolean(cp && cp !== "fe0f"))
+    .join("-");
+}
+
+function renderMessageWithAppleEmojis(text: string): React.ReactNode {
+  const trimmed = text.trim();
+  const nonEmojiText = trimmed.replace(EMOJI_SPLIT_REGEX, "").trim();
+  const isEmojiOnly = trimmed.length > 0 && nonEmojiText.length === 0;
+  const emojiSize = isEmojiOnly ? 32 : 18;
+  const parts = text.split(EMOJI_SPLIT_REGEX);
+
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (/\p{Extended_Pictographic}/u.test(part)) {
+      const unified = emojiToUnified(part);
+      return (
+        <span key={`${unified}-${idx}`} className="inline-flex align-middle mx-0.5">
+          <Emoji unified={unified} emojiStyle={EmojiStyle.APPLE} size={emojiSize} lazyLoad />
+        </span>
+      );
+    }
+    return <React.Fragment key={`txt-${idx}`}>{part}</React.Fragment>;
+  });
+}
+
+function isImageAttachment(msg: TeamChatMessage): boolean {
+  if (!msg.hasAttachment) return false;
+  if (msg.attachmentContentType?.toLowerCase().startsWith("image/")) return true;
+  const name = (msg.attachmentFileName || "").toLowerCase();
+  return /\.(png|jpe?g|webp|gif|bmp)$/.test(name);
+}
+
+function parseQuotedMessage(raw: string): { quoteSender: string; quoteText: string; body: string } | null {
+  const m = raw.match(/^>\s*\[Reply to ([^\]]+)\]:\s*(.+?)(?:\r?\n([\s\S]*))?$/);
+  if (!m) return null;
+  return { quoteSender: m[1].trim(), quoteText: m[2].trim(), body: (m[3] || "").trim() };
 }
 
 function getInitials(name: string): string {
@@ -121,6 +167,13 @@ export function TeamChatPanel({
   const [sending, setSending] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filesDrawerOpen, setFilesDrawerOpen] = useState(false);
+  const [filesFilter, setFilesFilter] = useState<"all" | "images" | "docs">("all");
+  const [replyingTo, setReplyingTo] = useState<TeamChatMessage | null>(null);
+  const [imagePreviewUrls, setImagePreviewUrls] = useState<Record<string, string>>({});
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; fileName: string; msg: TeamChatMessage } | null>(null);
   const [unreadCountByKey, setUnreadCountByKey] = useState<Record<string, number>>({});
   const [seenAtByKey, setSeenAtByKey] = useState<Record<string, string>>(() => {
     if (typeof window === "undefined") return {};
@@ -149,6 +202,11 @@ export function TeamChatPanel({
       }
       return next;
     });
+    if (typeof window !== "undefined") {
+      queueMicrotask(() => {
+        window.dispatchEvent(new Event("collabex-chat-seen-updated"));
+      });
+    }
   };
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -276,10 +334,50 @@ export function TeamChatPanel({
 
   const messages = chatQuery.data || [];
   const pinnedMessages = useMemo(() => messages.filter((m) => m.isPinned), [messages]);
+  const sharedFiles = useMemo(() => messages.filter((m) => m.hasAttachment), [messages]);
+  const filteredSharedFiles = useMemo(() => {
+    if (filesFilter === "images") return sharedFiles.filter(isImageAttachment);
+    if (filesFilter === "docs") return sharedFiles.filter((m) => !isImageAttachment(m));
+    return sharedFiles;
+  }, [sharedFiles, filesFilter]);
+
+  const displayedMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter(
+      (m) =>
+        m.message.toLowerCase().includes(q) ||
+        m.senderName.toLowerCase().includes(q) ||
+        (m.attachmentFileName || "").toLowerCase().includes(q)
+    );
+  }, [messages, searchQuery]);
+
+  // Lazy-fetch authenticated image attachment previews
+  useEffect(() => {
+    const imgMsgs = messages.filter((m) => isImageAttachment(m) && !imagePreviewUrls[m.id]);
+    if (imgMsgs.length === 0) return;
+    let cancelled = false;
+    for (const msg of imgMsgs) {
+      void apiClient
+        .getBlob(`/api/teams/${teamId}/chat/${msg.id}/attachment`)
+        .then((blob) => {
+          if (cancelled) return;
+          const url = URL.createObjectURL(blob);
+          setImagePreviewUrls((prev) => (prev[msg.id] ? prev : { ...prev, [msg.id]: url }));
+        })
+        .catch(() => {
+          // ignore preview errors; download button remains available
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, teamId]);
 
   const groupedMessages = useMemo(() => {
     const groups: { day: string; items: TeamChatMessage[] }[] = [];
-    for (const msg of messages) {
+    for (const msg of displayedMessages) {
       const day = formatDayLabel(msg.sentAtUtc);
       const last = groups[groups.length - 1];
       if (!last || last.day !== day) {
@@ -289,11 +387,19 @@ export function TeamChatPanel({
       }
     }
     return groups;
-  }, [messages]);
+  }, [displayedMessages]);
 
   const sendText = async (textToSend: string) => {
-    const text = textToSend.trim();
+    let text = textToSend.trim();
     if ((!text && !selectedFile) || sending) return;
+
+    if (replyingTo) {
+      const snippet = (replyingTo.message || replyingTo.attachmentFileName || "Attachment")
+        .replace(/\r?\n/g, " ")
+        .slice(0, 90);
+      const quoted = `> [Reply to ${replyingTo.senderName}]: ${snippet}`;
+      text = text ? `${quoted}\n${text}` : quoted;
+    }
 
     setSending(true);
     try {
@@ -312,6 +418,7 @@ export function TeamChatPanel({
         });
       }
       setDraft("");
+      setReplyingTo(null);
       setEmojiOpen(false);
       setPlusOpen(false);
       queryClient.setQueryData<TeamChatMessage[]>(["team-chat", teamId, selectedRecipientId], (old = []) =>
@@ -387,8 +494,8 @@ export function TeamChatPanel({
   return (
     <div className="flex h-[620px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {/* Desktop Conversations Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 md:flex lg:w-72">
-        <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3.5">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-emerald-100/90 bg-gradient-to-b from-slate-50 via-[#F8FAFC] to-emerald-50/40 md:flex lg:w-72">
+        <div className="flex items-center justify-between border-b border-slate-200/80 bg-white/60 backdrop-blur-xs px-4 py-3.5">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-[#047857]" />
             <span className="text-xs font-semibold tracking-tight text-[#0F172A]">
@@ -466,11 +573,16 @@ export function TeamChatPanel({
                       }`}
                     >
                       <div
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold overflow-hidden ${
                           active ? "bg-[#047857] text-white" : getAvatarTone(p.roleLabel)
                         }`}
                       >
-                        {getInitials(p.fullName)}
+                        {p.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.avatarUrl} alt={p.fullName} className="h-full w-full object-cover" />
+                        ) : (
+                          getInitials(p.fullName)
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-semibold">{p.fullName}</p>
@@ -506,15 +618,24 @@ export function TeamChatPanel({
       {/* Main Conversation Pane */}
       <div className="flex min-w-0 flex-1 flex-col bg-white">
         {/* Clean Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/90 bg-gradient-to-r from-white via-emerald-50/30 to-teal-50/35 px-5 py-3">
           <div className="flex items-center gap-3">
             {selectedRecipient ? (
               <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${getAvatarTone(
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold overflow-hidden ${getAvatarTone(
                   selectedRecipient.roleLabel
                 )}`}
               >
-                {getInitials(selectedRecipient.fullName)}
+                {selectedRecipient.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={selectedRecipient.avatarUrl}
+                    alt={selectedRecipient.fullName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  getInitials(selectedRecipient.fullName)
+                )}
               </div>
             ) : (
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
@@ -555,11 +676,72 @@ export function TeamChatPanel({
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-            <Lock className="h-3 w-3 text-[#047857]" />
-            <span>{selectedRecipient ? "Direct • Private" : "Team Private"}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title="Search messages"
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setSearchQuery("");
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                searchOpen
+                  ? "border-emerald-300 bg-emerald-50 text-[#047857]"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-[#047857]"
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Shared files"
+              onClick={() => setFilesDrawerOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-[#047857]"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Files</span>
+              {sharedFiles.length > 0 && (
+                <span className="rounded-full bg-emerald-100 px-1.5 py-0 text-[10px] font-bold text-[#047857]">
+                  {sharedFiles.length}
+                </span>
+              )}
+            </button>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1 text-[11px] font-medium text-[#047857]">
+              <Lock className="h-3 w-3" />
+              <span className="hidden sm:inline">{selectedRecipient ? "Direct • Private" : "Team Private"}</span>
+            </div>
           </div>
         </div>
+
+        {/* Inline Message Search Bar */}
+        {searchOpen && (
+          <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/90 px-5 py-2">
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <input
+              type="text"
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search messages, names, or filenames..."
+              className="flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
+            />
+            {searchQuery.trim() && (
+              <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                {displayedMessages.length} match{displayedMessages.length === 1 ? "" : "es"}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }}
+              className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Mobile Conversation Switcher */}
         {participants.length > 0 && (
@@ -626,7 +808,15 @@ export function TeamChatPanel({
       )}
 
       {/* Messages Canvas */}
-      <div className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-[#F1F5F9] to-[#E2E8F0]/45 px-5 py-4">
+      <div
+        className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        style={{
+          backgroundColor: "#F6F9F8",
+          backgroundImage:
+            "radial-gradient(rgba(16, 185, 129, 0.14) 0.75px, transparent 0.75px), linear-gradient(135deg, rgba(241, 245, 249, 0.85) 0%, rgba(236, 253, 245, 0.45) 100%)",
+          backgroundSize: "18px 18px, 100% 100%",
+        }}
+      >
         {chatQuery.isLoading ? (
           <div className="flex h-full items-center justify-center">
             <p className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-slate-500 shadow-2xs">
@@ -644,11 +834,20 @@ export function TeamChatPanel({
             {selectedRecipient ? (
               <>
                 <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-2xl text-sm font-bold shadow-sm ${getAvatarTone(
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl text-sm font-bold shadow-sm overflow-hidden ${getAvatarTone(
                     selectedRecipient.roleLabel
                   )}`}
                 >
-                  {getInitials(selectedRecipient.fullName)}
+                  {selectedRecipient.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selectedRecipient.avatarUrl}
+                      alt={selectedRecipient.fullName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    getInitials(selectedRecipient.fullName)
+                  )}
                 </div>
                 <p className="mt-3 text-sm font-semibold text-[#0F172A]">
                   Start a private chat with {selectedRecipient.fullName}
@@ -717,8 +916,24 @@ export function TeamChatPanel({
                   minute: "2-digit",
                 });
 
+                const parsedQuote = msg.message ? parseQuotedMessage(msg.message) : null;
+                const displayBody = parsedQuote ? parsedQuote.body : msg.message;
+                const isImg = isImageAttachment(msg);
+                const previewUrl = imagePreviewUrls[msg.id];
+
                 const actionButtons = (
                   <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      title="Reply"
+                      onClick={() => {
+                        setReplyingTo(msg);
+                        inputRef.current?.focus();
+                      }}
+                      className="rounded-lg bg-white/90 p-1 text-slate-500 shadow-2xs ring-1 ring-slate-200/80 hover:text-[#047857]"
+                    >
+                      <Reply className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       title={msg.isPinned ? "Unpin message" : "Pin message"}
@@ -740,24 +955,71 @@ export function TeamChatPanel({
                   </div>
                 );
 
-                const attachmentBlock = msg.hasAttachment && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadAttachment(msg)}
-                    className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] transition ${
+                const quoteBlock = parsedQuote && (
+                  <div
+                    className={`mb-1.5 rounded-lg border-l-2 px-2.5 py-1.5 text-[11px] ${
                       msg.isMine
-                        ? "bg-white/15 text-white hover:bg-white/25"
-                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        ? "border-emerald-200 bg-white/15 text-emerald-50"
+                        : "border-[#047857] bg-emerald-50/80 text-slate-700"
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate font-medium">
-                        {msg.attachmentFileName || "Attachment"}
+                    <div className={`font-semibold text-[10px] ${msg.isMine ? "text-emerald-100" : "text-[#047857]"}`}>
+                      {parsedQuote.quoteSender}
+                    </div>
+                    <div className="line-clamp-2 opacity-90">{parsedQuote.quoteText}</div>
+                  </div>
+                );
+
+                const attachmentBlock = msg.hasAttachment && (
+                  isImg && previewUrl ? (
+                    <div className="mt-1.5 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxImage({
+                            url: previewUrl,
+                            fileName: msg.attachmentFileName || "Image",
+                            msg,
+                          })
+                        }
+                        className="block overflow-hidden rounded-xl border border-white/20"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={previewUrl}
+                          alt={msg.attachmentFileName || "Shared image"}
+                          className="max-h-56 w-auto rounded-xl object-cover transition hover:opacity-95"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadAttachment(msg)}
+                        className={`inline-flex items-center gap-1 text-[10px] font-medium hover:underline ${
+                          msg.isMine ? "text-emerald-100" : "text-[#047857]"
+                        }`}
+                      >
+                        <Download className="h-3 w-3" /> {msg.attachmentFileName || "Download"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadAttachment(msg)}
+                      className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] transition ${
+                        msg.isMine
+                          ? "bg-white/15 text-white hover:bg-white/25"
+                          : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {isImg ? <ImageIcon className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
+                        <span className="truncate font-medium">
+                          {msg.attachmentFileName || "Attachment"}
+                        </span>
                       </span>
-                    </span>
-                    <Download className="h-3.5 w-3.5 shrink-0" />
-                  </button>
+                      <Download className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  )
                 );
 
                 if (msg.isMine) {
@@ -767,13 +1029,18 @@ export function TeamChatPanel({
                       className={`group flex items-center justify-end gap-2 ${isSameSenderAsPrev ? "mt-0.5" : "mt-2"}`}
                     >
                       {actionButtons}
-                      <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-[#047857] to-[#065F46] px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm">
+                      <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-gradient-to-br from-[#059669] via-[#047857] to-[#0D9488] px-4 py-2.5 text-xs leading-relaxed text-white shadow-md shadow-emerald-900/15">
                         {msg.isPinned && (
                           <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-amber-200">
                             <Pin className="h-2.5 w-2.5" /> Pinned
                           </div>
                         )}
-                        {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                        {quoteBlock}
+                        {displayBody && (
+                          <p className="whitespace-pre-wrap leading-relaxed">
+                            {renderMessageWithAppleEmojis(displayBody)}
+                          </p>
+                        )}
                         {attachmentBlock}
                         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-emerald-100/85">
                           <span>{timeStr}</span>
@@ -793,13 +1060,22 @@ export function TeamChatPanel({
                       <div className="w-7 shrink-0" />
                     ) : (
                       <div
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold shadow-2xs ${
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold shadow-2xs overflow-hidden ${
                           isGuide
                             ? "bg-emerald-100 text-[#047857] ring-1 ring-emerald-300"
                             : "bg-white text-slate-700 ring-1 ring-slate-200"
                         }`}
                       >
-                        {getInitials(msg.senderName)}
+                        {msg.senderAvatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={msg.senderAvatarUrl}
+                            alt={msg.senderName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          getInitials(msg.senderName)
+                        )}
                       </div>
                     )}
                     <div className="max-w-[75%]">
@@ -830,7 +1106,12 @@ export function TeamChatPanel({
                               <Pin className="h-2.5 w-2.5" /> Pinned
                             </div>
                           )}
-                          {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                          {quoteBlock}
+                        {displayBody && (
+                          <p className="whitespace-pre-wrap leading-relaxed">
+                            {renderMessageWithAppleEmojis(displayBody)}
+                          </p>
+                        )}
                           {attachmentBlock}
                           <div className="mt-1 text-right text-[10px] text-slate-400">
                             {timeStr}
@@ -847,6 +1128,29 @@ export function TeamChatPanel({
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* Replying-To Preview Bar */}
+      {replyingTo && (
+        <div className="flex items-center justify-between gap-2 border-t border-emerald-200 bg-emerald-50/70 px-4 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 border-l-2 border-[#047857] pl-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-[#047857]">
+                Replying to {replyingTo.senderName}
+              </p>
+              <p className="truncate text-[11px] text-slate-700">
+                {replyingTo.message || replyingTo.attachmentFileName || "Attachment"}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyingTo(null)}
+            className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-slate-800"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Selected Attachment Preview */}
       {selectedFile && (
@@ -959,22 +1263,17 @@ export function TeamChatPanel({
           </button>
 
           {emojiOpen && (
-            <div className="absolute bottom-12 left-0 z-30 w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
-              <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Quick Emojis
-              </p>
-              <div className="grid grid-cols-5 gap-1">
-                {QUICK_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => handleInsertEmoji(em)}
-                    className="flex h-9 w-full items-center justify-center rounded-lg text-base transition hover:bg-emerald-50"
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+            <div className="absolute bottom-12 left-0 z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <EmojiPicker
+                onEmojiClick={(emojiData: EmojiClickData) => handleInsertEmoji(emojiData.emoji)}
+                emojiStyle={EmojiStyle.APPLE}
+                theme={Theme.LIGHT}
+                searchPlaceholder="Search emojis..."
+                width={320}
+                height={380}
+                lazyLoadEmojis
+                previewConfig={{ showPreview: false }}
+              />
             </div>
           )}
         </div>
@@ -998,13 +1297,153 @@ export function TeamChatPanel({
         <button
           type="submit"
           disabled={sending || (!draft.trim() && !selectedFile)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#047857] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#059669] to-[#047857] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:from-[#047857] hover:to-[#065F46] disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Send className="h-3.5 w-3.5" />
           <span>Send</span>
         </button>
       </form>
       </div>
+
+      {/* Shared Files Drawer */}
+      {filesDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-xs"
+          onClick={() => setFilesDrawerOpen(false)}
+        >
+          <div
+            className="flex h-full w-full max-w-sm flex-col border-l border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Shared Files</h3>
+                <p className="text-[11px] text-slate-500">
+                  {sharedFiles.length} file{sharedFiles.length === 1 ? "" : "s"} in this conversation
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFilesDrawerOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 border-b border-slate-100 px-5 py-2.5 text-xs">
+              {(["all", "images", "docs"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFilesFilter(f)}
+                  className={`rounded-full px-3 py-1 font-semibold capitalize transition ${
+                    filesFilter === f
+                      ? "bg-[#047857] text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {filteredSharedFiles.length === 0 ? (
+                <div className="py-16 text-center text-xs text-slate-500">
+                  No shared files yet.
+                </div>
+              ) : (
+                filteredSharedFiles.map((fileMsg) => {
+                  const isImg = isImageAttachment(fileMsg);
+                  const preview = imagePreviewUrls[fileMsg.id];
+                  return (
+                    <div
+                      key={fileMsg.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {isImg && preview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={preview}
+                            alt={fileMsg.attachmentFileName || "Image"}
+                            onClick={() =>
+                              setLightboxImage({
+                                url: preview,
+                                fileName: fileMsg.attachmentFileName || "Image",
+                                msg: fileMsg,
+                              })
+                            }
+                            className="h-10 w-10 shrink-0 cursor-pointer rounded-lg object-cover border border-slate-200"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-[#047857]">
+                            {isImg ? <ImageIcon className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-900">
+                            {fileMsg.attachmentFileName || "Attachment"}
+                          </p>
+                          <p className="truncate text-[10px] text-slate-500">
+                            {fileMsg.senderName} • {formatDayLabel(fileMsg.sentAtUtc)}
+                            {fileMsg.attachmentSizeBytes
+                              ? ` • ${Math.max(1, Math.round(fileMsg.attachmentSizeBytes / 1024))} KB`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadAttachment(fileMsg)}
+                        className="shrink-0 rounded-lg border border-emerald-200 bg-white p-1.5 text-[#047857] hover:bg-emerald-50"
+                        title="Download"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-w-4xl space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-4 text-xs text-white">
+              <span className="truncate font-semibold">{lightboxImage.fileName}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAttachment(lightboxImage.msg)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.fileName}
+              className="max-h-[80vh] w-auto mx-auto rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

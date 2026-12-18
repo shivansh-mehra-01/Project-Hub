@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { FacultyTeamWorkspaceView } from "@/features/faculty/views/FacultyTeamWorkspaceView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Team Project Workspace | Colabex",
@@ -12,7 +13,7 @@ export default async function TeamWorkspacePage(props: {
   const params = await props.params;
 
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading project workspace...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading project workspace..." />}>
       <FacultyTeamWorkspaceView teamId={params.teamId} />
     </Suspense>
   );

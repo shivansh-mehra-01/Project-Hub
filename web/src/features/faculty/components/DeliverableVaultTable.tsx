@@ -44,7 +44,7 @@ export const DeliverableVaultTable: React.FC<DeliverableVaultTableProps> = ({
     return (
       <div className="space-y-3 p-4">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-14 bg-slate-100 animate-pulse rounded-lg border border-slate-200" />
+          <div key={i} className="h-14 skeleton-shimmer rounded-lg border border-slate-200" />
         ))}
       </div>
     );

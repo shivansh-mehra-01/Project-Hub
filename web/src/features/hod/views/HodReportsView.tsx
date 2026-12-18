@@ -186,7 +186,7 @@ export const HodReportsView: React.FC = () => {
 
   if (loading && !results) {
     return (
-      <div className="space-y-5 animate-pulse">
+      <div className="space-y-5 skeleton-shimmer rounded-2xl p-4">
         <div className="flex items-center justify-between">
           <div className="space-y-2">
             <div className="h-6 w-48 rounded bg-slate-200" />

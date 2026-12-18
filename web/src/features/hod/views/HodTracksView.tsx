@@ -93,8 +93,7 @@ const DEFAULT_FORM: TrackFormState = {
 
 export const HodTracksView: React.FC = () => {
   useDashboardHeader({
-    title: "Department Project Tracks",
-    breadcrumb: "HOD Console • Project Tracks",
+    title: "Project Tracks",
   });
 
   const queryClient = useQueryClient();

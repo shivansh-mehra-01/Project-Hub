@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Users,
   GraduationCap,
@@ -23,13 +22,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
-import { PageHeader } from "@/design-system/patterns/PageHeader";
-import { EmptyState } from "@/design-system/patterns/EmptyState";
-import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageStates";
-import { Badge } from "@/design-system/components/Badge";
-import { Button } from "@/design-system/components/Button";
 import { collegeApi } from "@/lib/api/collegeApi";
-import { CollegeAnnouncementDto } from "@/lib/api/types";
+import { CollegeAnnouncementDto, CollegeOverviewDto } from "@/lib/api/types";
 import { ApiConnectionBanner } from "../components/ApiConnectionBanner";
 import {
   AnnouncementDetailModal,
@@ -39,7 +33,12 @@ import {
 } from "../components/AnnouncementDetailModal";
 
 export const CollegeOverviewView: React.FC = () => {
-  const queryClient = useQueryClient();
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<CollegeOverviewDto | null>(null);
+  const [announcements, setAnnouncements] = useState<CollegeAnnouncementDto[]>([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true);
+  const [announcementsError, setAnnouncementsError] = useState<string | null>(null);
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<CollegeAnnouncementDto | null>(null);
 
@@ -47,42 +46,39 @@ export const CollegeOverviewView: React.FC = () => {
     title: "Overview",
   });
 
-  const overviewQuery = useQuery({
-    queryKey: ["college", "overview"],
-    queryFn: () => collegeApi.getOverview(),
-  });
-
-  const announcementsQuery = useQuery({
-    queryKey: ["college", "announcements"],
-    queryFn: async () => {
+  const loadAnnouncements = useCallback(async () => {
+    setAnnouncementsLoading(true);
+    setAnnouncementsError(null);
+    try {
       const items = await collegeApi.getAnnouncements();
-      return Array.isArray(items) ? items : [];
-    },
-  });
+      setAnnouncements(Array.isArray(items) ? items : []);
+    } catch (err: any) {
+      setAnnouncementsError(err?.message || "Failed to load platform announcements.");
+    } finally {
+      setAnnouncementsLoading(false);
+    }
+  }, []);
 
-  const overview = overviewQuery.data ?? null;
-  const loading = overviewQuery.isLoading;
-  const apiError = overviewQuery.error
-    ? overviewQuery.error instanceof Error
-      ? overviewQuery.error.message
-      : "Failed to load live institutional metrics from Colabex backend."
-    : null;
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setApiError(null);
+    try {
+      const ovRes = await collegeApi.getOverview();
+      setOverview(ovRes);
+    } catch (err: any) {
+      console.error("Failed to load college overview data:", err);
+      setApiError(
+        err?.message || "Failed to load live institutional metrics from Colabex backend."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const announcements = announcementsQuery.data ?? [];
-  const announcementsLoading = announcementsQuery.isLoading;
-  const announcementsError = announcementsQuery.error
-    ? announcementsQuery.error instanceof Error
-      ? announcementsQuery.error.message
-      : "Failed to load platform announcements."
-    : null;
-
-  const loadAnnouncements = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["college", "announcements"] });
-  };
-
-  const loadData = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["college", "overview"] });
-  };
+  useEffect(() => {
+    loadData();
+    loadAnnouncements();
+  }, [loadData, loadAnnouncements]);
 
   const departments = overview?.departmentSummaries ?? [];
   const actionItems = overview?.operationalActionItems ?? [];
@@ -96,41 +92,28 @@ export const CollegeOverviewView: React.FC = () => {
   const vacantDepartmentsCount = overview?.vacantDepartmentsCount ?? 0;
 
   return (
-    <div className="space-y-6 pb-8 font-sans">
-      <PageHeader
-        title={overview?.collegeName || "Institutional Overview"}
-        badge={
-          overview?.activeSession ? (
-            <Badge variant="success" size="sm" dot>
-              AY {overview.activeSession.label}
-            </Badge>
-          ) : overview ? (
-            <Badge variant="warning" size="sm">
-              Session Not Configured
-            </Badge>
-          ) : undefined
-        }
-        description={
-          overview?.currentSemesterLabel
-            ? `Active Term: ${overview.currentSemesterLabel}`
-            : "Campus executive metrics, department leadership, and institutional configuration."
-        }
-        actions={
-          <Link href="/college/settings">
-            <Button size="sm" variant="secondary">
-              College Settings
-            </Button>
-          </Link>
-        }
-      />
-
+    <div className="space-y-6 pb-8 font-sans bg-[#f8fafc]">
       {apiError && (
         <ApiConnectionBanner onRetry={loadData} message={apiError} isRetrying={loading} />
       )}
 
-      {/* Loading State */}
+      {/* Loading Skeleton */}
       {loading && !overview && (
-        <PageLoadingState message="Loading institutional overview..." />
+        <div className="space-y-6" aria-label="Loading institutional overview">
+          <div className="h-16 rounded-xl border border-slate-200 skeleton-shimmer" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-32 rounded-xl border border-slate-200 skeleton-shimmer"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 h-72 rounded-xl border border-slate-200 skeleton-shimmer" />
+            <div className="lg:col-span-5 h-72 rounded-xl border border-slate-200 skeleton-shimmer" />
+          </div>
+        </div>
       )}
 
       {overview && (
@@ -223,10 +206,10 @@ export const CollegeOverviewView: React.FC = () => {
                 </p>
               </div>
               <Link
-                href="/college/students"
+                href="/college/courses"
                 className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-900 inline-flex items-center gap-1"
               >
-                Manage Students <ArrowRight className="h-3 w-3" />
+                View Academic Structure <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
 
@@ -392,11 +375,10 @@ export const CollegeOverviewView: React.FC = () => {
                           </td>
                           <td className="p-2.5 text-right">
                             <span
-                              className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold ${
-                                dept.activeTrackCount > 0
-                                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                  : "bg-slate-100 text-slate-600 border border-slate-200"
-                              }`}
+                              className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold ${dept.activeTrackCount > 0
+                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                                }`}
                             >
                               {dept.activeTrackCount > 0
                                 ? `${dept.activeTrackCount} Active`
@@ -409,10 +391,15 @@ export const CollegeOverviewView: React.FC = () => {
                   </table>
                 </div>
               ) : (
-                <EmptyState
-                  title="No departments configured"
-                  description="No departments are configured for this institution yet."
-                />
+                <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-lg border border-dashed border-slate-200 space-y-2">
+                  <p>No departments configured for this institution yet.</p>
+                  <Link
+                    href="/college/courses"
+                    className="inline-flex items-center gap-1 font-semibold text-emerald-800 hover:text-emerald-900"
+                  >
+                    Configure Programs & Departments <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
               )}
 
               <div className="flex items-center justify-end pt-2 border-t border-slate-100 text-xs">
@@ -428,218 +415,213 @@ export const CollegeOverviewView: React.FC = () => {
             {/* Right (5 Cols): Institutional Identity + Operational Action Items */}
             <div className="lg:col-span-5 space-y-5">
               <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
-                  <h2 className="text-sm font-bold text-slate-900">Institutional Identity</h2>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="relative h-12 w-12 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center p-1 shrink-0">
-                  {overview.crestUrl ? (
-                    <Image
-                      src={overview.crestUrl}
-                      alt={`${overview.collegeName} Crest`}
-                      width={48}
-                      height={48}
-                      className="h-full w-full object-contain"
-                      unoptimized
-                    />
-                  ) : (
-                    <Building2 className="h-5 w-5 text-slate-400" strokeWidth={1.75} />
-                  )}
-                </div>
-                <div className="min-w-0 space-y-0.5">
-                  <h3
-                    className="text-xs font-bold text-slate-900 truncate"
-                    title={overview.collegeName}
-                  >
-                    {overview.collegeName}
-                  </h3>
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500">
-                    <MapPin className="h-3 w-3 text-slate-400 shrink-0" strokeWidth={1.75} />
-                    <span className="truncate" title={overview.campusAddress || undefined}>
-                      {overview.campusAddress || "Campus address not configured"}
-                    </span>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
+                    <h2 className="text-sm font-bold text-slate-900">Institutional Identity</h2>
                   </div>
                 </div>
-              </div>
 
-              <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-slate-50/40 text-xs">
-                <div className="grid grid-cols-2 divide-x divide-slate-100">
-                  <div className="p-2.5 space-y-0.5">
-                    <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Affiliated University
-                    </span>
-                    <span
-                      className="block font-semibold text-slate-900 text-xs truncate"
-                      title={overview.affiliatedUniversity || undefined}
+                <div className="flex items-center gap-3">
+                  <div className="relative h-12 w-12 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center p-1 shrink-0">
+                    {overview.crestUrl ? (
+                      <Image
+                        src={overview.crestUrl}
+                        alt={`${overview.collegeName} Crest`}
+                        width={48}
+                        height={48}
+                        className="h-full w-full object-contain"
+                        unoptimized
+                      />
+                    ) : (
+                      <Building2 className="h-5 w-5 text-slate-400" strokeWidth={1.75} />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3
+                      className="text-xs font-bold text-slate-900 truncate"
+                      title={overview.collegeName}
                     >
-                      {overview.affiliatedUniversity || "Not configured"}
-                    </span>
-                  </div>
-                  <div className="p-2.5 space-y-0.5">
-                    <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Campus Locations
-                    </span>
-                    <span className="block font-semibold text-slate-900 text-xs truncate">
-                      {overview.campusesSummary || "Not configured"}
-                    </span>
+                      {overview.collegeName}
+                    </h3>
+                    <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                      <MapPin className="h-3 w-3 text-slate-400 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate" title={overview.campusAddress || undefined}>
+                        {overview.campusAddress || "Campus address not configured"}
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 divide-x divide-slate-100">
-                  <div className="p-2.5 space-y-0.5">
-                    <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Institutional Domain
-                    </span>
-                    <span className="block font-semibold text-slate-900 text-xs truncate">
-                      {overview.ssoDomain || "Not configured"}
-                    </span>
-                  </div>
-                  <div className="p-2.5 space-y-0.5">
-                    <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Access Policy
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-slate-900 text-xs">
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                      {overview.strictSsoEnforced ? "Strict Domain SSO" : "Standard Login"}
-                    </span>
-                  </div>
-                </div>
-              </div>
 
-              <Link
-                href="/college/settings"
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors duration-200 ease-out cursor-pointer"
-              >
-                <span>Institutional Settings & Seal</span>
-                <ArrowRight className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
-              </Link>
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-slate-50/40 text-xs">
+                  <div className="grid grid-cols-2 divide-x divide-slate-100">
+                    <div className="p-2.5 space-y-0.5">
+                      <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Affiliated University
+                      </span>
+                      <span
+                        className="block font-semibold text-slate-900 text-xs truncate"
+                        title={overview.affiliatedUniversity || undefined}
+                      >
+                        {overview.affiliatedUniversity || "Not configured"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Campus Locations
+                      </span>
+                      <span className="block font-semibold text-slate-900 text-xs truncate">
+                        {overview.campusesSummary || "Not configured"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 divide-x divide-slate-100">
+                    <div className="p-2.5 space-y-0.5">
+                      <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Institutional Domain
+                      </span>
+                      <span className="block font-semibold text-slate-900 text-xs truncate">
+                        {overview.ssoDomain || "Not configured"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <span className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Access Policy
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-slate-900 text-xs">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                        {overview.strictSsoEnforced ? "Strict Domain SSO" : "Standard Login"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <Link
+                  href="/college/settings"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors duration-200 ease-out cursor-pointer"
+                >
+                  <span>Institutional Settings & Seal</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+                </Link>
               </div>
 
               {/* Operational Action Items */}
               <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Zap className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
-                  <h2 className="text-sm font-bold text-slate-900">Operational Action Items</h2>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <Zap className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
+                    <h2 className="text-sm font-bold text-slate-900">Operational Action Items</h2>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    {actionItems.length} Pending
+                  </span>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                  {actionItems.length} Pending
-                </span>
-              </div>
 
-              <div className="space-y-2.5">
-                {actionItems.length > 0 ? (
-                  actionItems.map((item) => {
-                    const isWarning = item.severity === "warning";
-                    return (
-                      <div
-                        key={item.key}
-                        className={`p-3 rounded-lg border flex items-start justify-between gap-3 ${
-                          isWarning
+                <div className="space-y-2.5">
+                  {actionItems.length > 0 ? (
+                    actionItems.map((item) => {
+                      const isWarning = item.severity === "warning";
+                      return (
+                        <div
+                          key={item.key}
+                          className={`p-3 rounded-lg border flex items-start justify-between gap-3 ${isWarning
                             ? "border-rose-200 bg-rose-50/50"
                             : "border-amber-200 bg-amber-50/40"
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <div
-                            className={`flex items-center gap-1.5 text-xs font-bold ${
-                              isWarning ? "text-rose-900" : "text-amber-900"
                             }`}
-                          >
-                            {isWarning ? (
-                              <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-                            ) : (
-                              <Info className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                            )}
-                            <span>{item.title}</span>
+                        >
+                          <div className="space-y-1">
+                            <div
+                              className={`flex items-center gap-1.5 text-xs font-bold ${isWarning ? "text-rose-900" : "text-amber-900"
+                                }`}
+                            >
+                              {isWarning ? (
+                                <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                              ) : (
+                                <Info className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              )}
+                              <span>{item.title}</span>
+                            </div>
+                            <p
+                              className={`text-[11px] leading-snug ${isWarning ? "text-rose-700" : "text-amber-800"
+                                }`}
+                            >
+                              {item.description}
+                            </p>
                           </div>
-                          <p
-                            className={`text-[11px] leading-snug ${
-                              isWarning ? "text-rose-700" : "text-amber-800"
-                            }`}
-                          >
-                            {item.description}
-                          </p>
-                        </div>
-                        <Link
-                          href={item.actionHref}
-                          className={`px-2.5 py-1 rounded text-white text-[11px] font-semibold shrink-0 cursor-pointer ${
-                            isWarning
+                          <Link
+                            href={item.actionHref}
+                            className={`px-2.5 py-1 rounded text-white text-[11px] font-semibold shrink-0 cursor-pointer ${isWarning
                               ? "bg-rose-600 hover:bg-rose-700"
                               : "bg-amber-700 hover:bg-amber-800"
-                          }`}
-                        >
-                          {item.actionLabel}
-                        </Link>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-center space-y-1">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600 mx-auto" />
-                    <span className="text-xs font-bold text-emerald-900 block">
-                      No administrative actions required.
-                    </span>
-                    <p className="text-[11px] text-emerald-700">
-                      Department leadership, academic session, and institution settings are configured.
-                    </p>
-                  </div>
-                )}
-              </div>
+                              }`}
+                          >
+                            {item.actionLabel}
+                          </Link>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-center space-y-1">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 mx-auto" />
+                      <span className="text-xs font-bold text-emerald-900 block">
+                        No administrative actions required.
+                      </span>
+                      <p className="text-[11px] text-emerald-700">
+                        Department leadership, academic session, and institution settings are configured.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
           {/* SECTION 4: GOVERNANCE AUDIT TRAIL */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
-                  <h2 className="text-sm font-bold text-slate-900">Governance Audit Trail</h2>
-                </div>
-                <Link
-                  href="/college/hods"
-                  className="text-xs font-semibold text-emerald-800 hover:text-emerald-900 transition-colors"
-                >
-                  Leadership History →
-                </Link>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-emerald-800" strokeWidth={1.75} />
+                <h2 className="text-sm font-bold text-slate-900">Governance Audit Trail</h2>
               </div>
-
-              {activities.length > 0 ? (
-                <div className="relative pl-5 space-y-3.5 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 text-xs">
-                  {activities.map((act, idx) => (
-                    <div key={idx} className="relative space-y-0.5">
-                      <div className="absolute -left-5 top-1.5 h-2 w-2 rounded-full bg-emerald-700 ring-2 ring-white" />
-                      <div className="font-semibold text-slate-900 leading-snug">{act.title}</div>
-                      <div className="flex items-center gap-2 flex-wrap text-[10px] text-slate-500">
-                        {act.actor && <span className="font-medium">{act.actor}</span>}
-                        {act.targetEntity && (
-                          <>
-                            <span className="text-slate-300">•</span>
-                            <span className="truncate max-w-xs">{act.targetEntity}</span>
-                          </>
-                        )}
-                        <span className="text-slate-300">•</span>
-                        <span
-                          className="tabular-nums text-slate-400"
-                          title={new Date(act.occurredAtUtc).toLocaleString()}
-                        >
-                          {act.timeAgo}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState
-                  title="No recent audit events"
-                  description="No recent institutional audit events recorded."
-                />
-              )}
+              <Link
+                href="/college/hods"
+                className="text-xs font-semibold text-emerald-800 hover:text-emerald-900 transition-colors"
+              >
+                Leadership History →
+              </Link>
             </div>
+
+            {activities.length > 0 ? (
+              <div className="relative pl-5 space-y-3.5 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 text-xs">
+                {activities.map((act, idx) => (
+                  <div key={idx} className="relative space-y-0.5">
+                    <div className="absolute -left-5 top-1.5 h-2 w-2 rounded-full bg-emerald-700 ring-2 ring-white" />
+                    <div className="font-semibold text-slate-900 leading-snug">{act.title}</div>
+                    <div className="flex items-center gap-2 flex-wrap text-[10px] text-slate-500">
+                      {act.actor && <span className="font-medium">{act.actor}</span>}
+                      {act.targetEntity && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span className="truncate max-w-xs">{act.targetEntity}</span>
+                        </>
+                      )}
+                      <span className="text-slate-300">•</span>
+                      <span
+                        className="tabular-nums text-slate-400"
+                        title={new Date(act.occurredAtUtc).toLocaleString()}
+                      >
+                        {act.timeAgo}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-xs text-slate-500">
+                No recent institutional audit events recorded.
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -679,18 +661,29 @@ export const CollegeOverviewView: React.FC = () => {
         </div>
 
         {announcementsError ? (
-          <PageErrorState error={announcementsError} onRetry={loadAnnouncements} />
+          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 flex items-center justify-between gap-3 text-xs">
+            <span className="text-rose-800 font-medium">{announcementsError}</span>
+            <button
+              type="button"
+              onClick={loadAnnouncements}
+              className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
         ) : announcementsLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3" aria-label="Loading platform announcements">
             {[0, 1, 2].map((idx) => (
-              <div key={idx} className="h-24 rounded-lg border border-slate-100 bg-slate-50 animate-pulse" />
+              <div key={idx} className="h-24 rounded-lg border border-slate-100 skeleton-shimmer" />
             ))}
           </div>
         ) : announcements.length === 0 ? (
-          <EmptyState
-            title="No platform announcements"
-            description="Published notices targeted to your college will appear here automatically."
-          />
+          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center space-y-1">
+            <p className="text-xs font-semibold text-slate-700">No platform announcements</p>
+            <p className="text-[11px] text-slate-500">
+              Published notices targeted to your college will appear here automatically.
+            </p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {announcements.slice(0, 3).map((item) => (

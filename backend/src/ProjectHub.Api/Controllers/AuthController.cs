@@ -1264,6 +1264,7 @@ public class AuthController : ControllerBase
             GitHubHandle = user.GitHubHandle,
             JiraKey = user.JiraKey,
             PhoneNumber = user.PhoneNumber,
+            AvatarUrl = ProjectHub.Application.Common.UserPreferencesHelper.ExtractAvatarUrl(user.ConsolePreferencesJson),
             MustChangePassword = user.PasswordChangedAtUtc == null
         };
     }

@@ -26,7 +26,7 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
       ? undefined
       : {
           title: "Department Students & Enrollment",
-          breadcrumb: "HOD Console • Students",
+          breadcrumb: "Students",
         }
   );
 

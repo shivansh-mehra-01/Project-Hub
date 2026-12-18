@@ -158,6 +158,8 @@ export function StudentProfileStudio() {
       showToast("Profile updated.", "success");
       queryClient.invalidateQueries({ queryKey: ["student", "profile"] });
       queryClient.invalidateQueries({ queryKey: ["student", "dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["auth", "me-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["team-chat-participants"] });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not save profile.", "error");
     } finally {

@@ -66,7 +66,7 @@ export const HodStartProjectWindowView: React.FC<HodStartProjectWindowViewProps>
 
   useDashboardHeader({
     title: onBack ? "Projects" : "Start Project Window",
-    breadcrumb: onBack ? undefined : "HOD Console • Projects • Start Project Window",
+    breadcrumb: onBack ? undefined : "Projects",
   });
 
   const [context, setContext] = useState<HodAcademicContextDto | null>(null);

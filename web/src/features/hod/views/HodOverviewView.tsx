@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
 import { PageHeader } from "@/design-system/patterns/PageHeader";
-import { PageErrorState, PageLoadingState } from "@/design-system/patterns/PageStates";
+import { PageErrorState } from "@/design-system/patterns/PageStates";
+import { HodOverviewSkeleton } from "@/design-system/components/Skeleton";
 import { Badge } from "@/design-system/components/Badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
@@ -34,6 +35,7 @@ export const HodOverviewView: React.FC = () => {
 
   const overviewQuery = useQuery({
     queryKey: ["hod", "overview"],
+    staleTime: 15_000,
     queryFn: async () => {
       const [dashRes, tracksRes, projRes, facRes] = await Promise.allSettled([
         hodApi.getDashboard(),
@@ -80,6 +82,7 @@ export const HodOverviewView: React.FC = () => {
 
   const trackAnalyticsQuery = useQuery({
     queryKey: ["hod", "overview-track-analytics", primaryTrack?.id],
+    staleTime: 15_000,
     queryFn: () => evaluationWorkflowApi.getTrackAnalytics(primaryTrack!.id).catch(() => null),
     enabled: Boolean(primaryTrack?.id),
   });
@@ -264,7 +267,7 @@ export const HodOverviewView: React.FC = () => {
   }, [evalAnalytics]);
 
   if (loading && !dashboard) {
-    return <PageLoadingState message="Loading department overview..." />;
+    return <HodOverviewSkeleton />;
   }
 
   return (

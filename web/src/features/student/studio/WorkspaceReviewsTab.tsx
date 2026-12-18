@@ -80,6 +80,7 @@ export function WorkspaceReviewsTab() {
   const { data: journey, isLoading, isError, refetch } = useQuery({
     queryKey: ["student", "evaluation-journey"],
     queryFn: () => evaluationWorkflowApi.getStudentJourney(),
+    staleTime: 15_000,
   });
 
   const refreshJourney = async () => {
@@ -129,7 +130,7 @@ export function WorkspaceReviewsTab() {
       showToast("URL submitted for review.", "success");
       await refreshJourney();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Submission failed.", "error");
     } finally {
       setUploadingKey(null);
@@ -151,7 +152,7 @@ export function WorkspaceReviewsTab() {
       showToast("Response submitted for review.", "success");
       await refreshJourney();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Submission failed.", "error");
     } finally {
       setUploadingKey(null);
@@ -173,7 +174,7 @@ export function WorkspaceReviewsTab() {
       showToast("Technical artifact selections saved for Guide approval.", "success");
       await refreshJourney();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not save artifact selections.", "error");
     } finally {
       setSavingSelectionGroupId(null);
@@ -202,7 +203,7 @@ export function WorkspaceReviewsTab() {
       setAdjAltTitle("");
       await refreshJourney();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg = err instanceof Error ? err.message : undefined;
       showToast(msg || "Could not submit adjustment request.", "error");
     } finally {
       setAdjSubmitting(false);

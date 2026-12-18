@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AnalyticsReportsView } from "@/features/platform/analytics/AnalyticsReportsView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Analytics & Adoption | Colabex Super Admin",
@@ -9,11 +10,7 @@ export const metadata = {
 export default function AnalyticsReportsPage() {
   return (
     <Suspense
-      fallback={
-        <div className="p-8 text-center text-slate-500 text-sm">
-          Loading Analytics &amp; Reports workspace...
-        </div>
-      }
+      fallback={<PageLoadingState message="Loading Analytics & Reports workspace..." />}
     >
       <AnalyticsReportsView />
     </Suspense>

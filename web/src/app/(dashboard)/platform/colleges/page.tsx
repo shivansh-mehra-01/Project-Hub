@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CollegesView } from "@/features/platform/colleges/CollegesView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Colleges | Colabex Super Admin",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function CollegesPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading colleges...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading colleges..." />}>
       <CollegesView />
     </Suspense>
   );

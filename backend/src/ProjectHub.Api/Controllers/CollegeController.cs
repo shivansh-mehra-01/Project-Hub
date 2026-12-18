@@ -3368,6 +3368,7 @@ public class CollegeController : ControllerBase
                 }
             }
 
+            if (dept == null) continue;
             var resolvedProgramId = matchedProg?.Id ?? dept.CourseProgramId ?? programs.FirstOrDefault()?.Id;
             if (resolvedProgramId.HasValue && matchedTerm != null)
             {

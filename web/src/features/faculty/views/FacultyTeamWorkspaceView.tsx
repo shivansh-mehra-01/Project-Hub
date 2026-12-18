@@ -12,6 +12,7 @@ import {
 import { DeliverableVaultTable } from "../components/DeliverableVaultTable";
 import { TeamPhaseReviewPanel } from "../components/TeamPhaseReviewPanel";
 import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
+import { useTeamChatUnreadCount } from "@/features/shared/useTeamChatUnreadCount";
 import {
   ProposalDecisionModal,
   ProposalDecisionType,
@@ -53,6 +54,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
   const [activeTab, setActiveTab] = useState<
     "overview" | "milestones" | "logs" | "deliverables" | "submission" | "proposal" | "phases" | "chat"
   >("overview");
+  const chatUnreadCount = useTeamChatUnreadCount(teamId, Boolean(teamId));
 
   // Milestone review modal state
   const [milestoneReviewTarget, setMilestoneReviewTarget] = useState<{
@@ -100,6 +102,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
     phoneNumber?: string;
     gitHubHandle?: string;
     departmentName?: string;
+    avatarUrl?: string;
   } | null>(null);
 
   const workspaceQuery = useQuery({
@@ -457,7 +460,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             { id: "overview", label: "Overview & Team" },
             { id: "phases", label: "Reviews & Grading" },
             { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
-            { id: "chat", label: "Team Chat" },
+            { id: "chat", label: "Team Chat", count: chatUnreadCount > 0 ? chatUnreadCount : undefined },
           ]}
         />
       </div>
@@ -785,6 +788,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                             phoneNumber: "phoneNumber" in m ? m.phoneNumber : undefined,
                             gitHubHandle: "gitHubHandle" in m ? m.gitHubHandle : undefined,
                             departmentName: "departmentName" in m ? m.departmentName : undefined,
+                            avatarUrl: "avatarUrl" in m ? m.avatarUrl : undefined,
                           })
                         }
                         className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition hover:shadow-xs ${
@@ -795,13 +799,18 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold overflow-hidden ${
                               m.isTeamLead
                                 ? "bg-[#047857] text-white"
                                 : "bg-slate-200 text-slate-700"
                             }`}
                           >
-                            {initials || "ST"}
+                            {"avatarUrl" in m && m.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={m.avatarUrl} alt={m.fullName} className="h-full w-full object-cover" />
+                            ) : (
+                              initials || "ST"
+                            )}
                           </div>
                           <div className="min-w-0">
                             <p className="font-semibold text-[#0F172A] truncate">{m.fullName}</p>
@@ -1245,13 +1254,22 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                 <XCircle className="h-4 w-4" />
               </button>
               <div className="flex items-center gap-4 pr-8">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#047857] to-emerald-500 text-base font-bold text-white shadow-md shadow-emerald-600/20">
-                  {selectedMember.fullName
-                    .trim()
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((p) => p[0]?.toUpperCase() || "")
-                    .join("") || "ST"}
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#047857] to-emerald-500 text-base font-bold text-white shadow-md shadow-emerald-600/20 overflow-hidden">
+                  {selectedMember.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selectedMember.avatarUrl}
+                      alt={selectedMember.fullName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    selectedMember.fullName
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((p) => p[0]?.toUpperCase() || "")
+                      .join("") || "ST"
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

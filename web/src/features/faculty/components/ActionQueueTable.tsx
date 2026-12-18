@@ -24,7 +24,7 @@ export const ActionQueueTable: React.FC<ActionQueueTableProps> = ({
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-16 bg-slate-100 animate-pulse rounded-lg border border-slate-200"
+            className="h-16 skeleton-shimmer rounded-lg border border-slate-200"
           />
         ))}
       </div>

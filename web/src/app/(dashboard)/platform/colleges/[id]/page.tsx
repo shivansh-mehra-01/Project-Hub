@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CollegeDetailsView } from "@/features/platform/colleges/CollegeDetailsView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "College Profile | Colabex Super Admin",
@@ -19,7 +20,7 @@ export default function CollegeDetailsPage(props: {
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading college profile...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading college profile..." />}>
       <CollegeDetailsContent params={props.params} />
     </Suspense>
   );

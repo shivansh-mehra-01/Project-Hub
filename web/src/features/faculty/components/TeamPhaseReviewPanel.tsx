@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { Input } from "@/design-system/components/Input";
+import { ReviewPanelSkeleton } from "@/design-system/components/Skeleton";
 import {
   evaluationWorkflowApi,
   type TeamEvaluationJourneyDto,
@@ -265,11 +266,7 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
   };
 
   if (loading) {
-    return (
-      <div className="p-6 text-center text-sm text-slate-500 animate-pulse">
-        Loading evaluation review workspace...
-      </div>
-    );
+    return <ReviewPanelSkeleton />;
   }
 
   if (!journey || journey.stages.length === 0) {

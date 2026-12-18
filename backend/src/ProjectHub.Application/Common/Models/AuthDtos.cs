@@ -42,6 +42,7 @@ public record UserProfileDto
     public string? GitHubHandle { get; init; }
     public string? JiraKey { get; init; }
     public string? PhoneNumber { get; init; }
+    public string? AvatarUrl { get; init; }
     public bool MustChangePassword { get; init; }
 }
 

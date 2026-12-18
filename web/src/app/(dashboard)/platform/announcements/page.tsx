@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AnnouncementsView } from "@/features/platform/announcements/AnnouncementsView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Announcements | Colabex Super Admin",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function PlatformAnnouncementsPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading announcements...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading announcements..." />}>
       <AnnouncementsView />
     </Suspense>
   );

@@ -81,7 +81,7 @@ export const HodProjectWindowsGrid: React.FC<HodProjectWindowsGridProps> = ({
       {loading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-20 rounded-xl bg-slate-100 border border-slate-200 animate-pulse" />
+            <div key={i} className="h-20 rounded-xl skeleton-shimmer border border-slate-200" />
           ))}
         </div>
       ) : sortedTracks.length === 0 ? (

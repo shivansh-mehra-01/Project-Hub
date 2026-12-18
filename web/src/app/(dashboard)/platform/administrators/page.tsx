@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { PlatformAdministratorsView } from "@/features/platform/administrators/PlatformAdministratorsView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Platform Administrators | Colabex Super Admin",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function PlatformAdministratorsPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading platform administrators...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading platform administrators..." />}>
       <PlatformAdministratorsView />
     </Suspense>
   );

@@ -85,7 +85,7 @@ public class TeamChatController : ControllerBase
         return (team, isAssignedGuide, activeMember?.IsTeamLead == true, null);
     }
 
-    private static TeamChatMessageDto ToDto(TeamMessage m, string senderName, Guid callerId) =>
+    private static TeamChatMessageDto ToDto(TeamMessage m, string senderName, Guid callerId, string? senderAvatarUrl = null) =>
         new(
             m.Id,
             m.ProjectTeamId,
@@ -101,7 +101,8 @@ public class TeamChatController : ControllerBase
             !string.IsNullOrWhiteSpace(m.AttachmentStorageKey),
             m.AttachmentFileName,
             m.AttachmentContentType,
-            m.AttachmentSizeBytes
+            m.AttachmentSizeBytes,
+            senderAvatarUrl
         );
 
     private static bool IsValidTeamRecipient(ProjectTeam team, Guid callerId, Guid recipientUserId)
@@ -132,19 +133,28 @@ public class TeamChatController : ControllerBase
         var users = await _context.Users
             .AsNoTracking()
             .Where(u => u.CollegeId == collegeId && userIds.Contains(u.Id) && !u.IsDeleted)
-            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+            .Select(u => new { u.Id, u.FullName, u.ConsolePreferencesJson })
+            .ToDictionaryAsync(u => u.Id, cancellationToken);
 
         var result = new List<TeamChatParticipantDto>();
-        if (team.GuideUserId.HasValue && team.GuideUserId.Value != callerId && users.TryGetValue(team.GuideUserId.Value, out var gName))
+        if (team.GuideUserId.HasValue && team.GuideUserId.Value != callerId && users.TryGetValue(team.GuideUserId.Value, out var gUser))
         {
-            result.Add(new TeamChatParticipantDto(team.GuideUserId.Value, gName, "Faculty Guide"));
+            result.Add(new TeamChatParticipantDto(
+                team.GuideUserId.Value,
+                gUser.FullName,
+                "Faculty Guide",
+                ProjectHub.Application.Common.UserPreferencesHelper.ExtractAvatarUrl(gUser.ConsolePreferencesJson)));
         }
 
         foreach (var m in team.Members.Where(m => m.IsActive && !m.IsDeleted && m.UserId != callerId).OrderByDescending(m => m.IsTeamLead))
         {
-            if (users.TryGetValue(m.UserId, out var mName))
+            if (users.TryGetValue(m.UserId, out var mUser))
             {
-                result.Add(new TeamChatParticipantDto(m.UserId, mName, m.IsTeamLead ? "Team Lead" : "Team Member"));
+                result.Add(new TeamChatParticipantDto(
+                    m.UserId,
+                    mUser.FullName,
+                    m.IsTeamLead ? "Team Lead" : "Team Member",
+                    ProjectHub.Application.Common.UserPreferencesHelper.ExtractAvatarUrl(mUser.ConsolePreferencesJson)));
             }
         }
 
@@ -226,7 +236,11 @@ public class TeamChatController : ControllerBase
             .Take(200)
             .ToListAsync(cancellationToken);
 
-        return Ok(rows.Select(m => ToDto(m, m.SenderUser?.FullName ?? "User", callerId)).ToList());
+        return Ok(rows.Select(m => ToDto(
+            m,
+            m.SenderUser?.FullName ?? "User",
+            callerId,
+            ProjectHub.Application.Common.UserPreferencesHelper.ExtractAvatarUrl(m.SenderUser?.ConsolePreferencesJson))).ToList());
     }
 
     [HttpPost]
@@ -480,7 +494,8 @@ public class TeamChatController : ControllerBase
 public record TeamChatParticipantDto(
     Guid UserId,
     string FullName,
-    string RoleLabel
+    string RoleLabel,
+    string? AvatarUrl = null
 );
 
 public record TeamChatMessageDto(
@@ -498,7 +513,8 @@ public record TeamChatMessageDto(
     bool HasAttachment,
     string? AttachmentFileName,
     string? AttachmentContentType,
-    long? AttachmentSizeBytes
+    long? AttachmentSizeBytes,
+    string? SenderAvatarUrl = null
 );
 
 public record SendTeamChatMessageRequest(string Message, Guid? RecipientUserId = null);

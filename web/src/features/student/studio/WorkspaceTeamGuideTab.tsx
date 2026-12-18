@@ -56,6 +56,13 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
   const [busy, setBusy] = useState(false);
   const [invitingPeerId, setInvitingPeerId] = useState<string | null>(null);
   const [selectedApplicant, setSelectedApplicant] = useState<TeamJoinRequestDto | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   const rosterQuery = useQuery({
     queryKey: ["student", "team-roster"],
@@ -164,45 +171,65 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
   };
 
   const handleRemoveMember = async (memberId: string, memberName: string) => {
-    if (!window.confirm(`Remove ${memberName} from the team?`)) return;
-    setBusy(true);
-    try {
-      await studentApi.removeMember(memberId);
-      showToast("Member removed.", "info");
-      invalidateTeam();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not remove member.", "error");
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({
+      title: `Remove ${memberName}?`,
+      description: `This will remove ${memberName} from your current project team.`,
+      confirmLabel: "Remove Member",
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await studentApi.removeMember(memberId);
+          showToast("Member removed.", "info");
+          invalidateTeam();
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Could not remove member.", "error");
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   const handleLeaveTeam = async () => {
-    if (!window.confirm("Are you sure you want to leave this team?")) return;
-    setBusy(true);
-    try {
-      await studentApi.leaveTeam();
-      showToast("Left team.", "info");
-      invalidateTeam();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not leave team.", "error");
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({
+      title: "Leave this team?",
+      description: "You will be removed from this project team and lose access to its workspace.",
+      confirmLabel: "Leave Team",
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await studentApi.leaveTeam();
+          showToast("Left team.", "info");
+          invalidateTeam();
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Could not leave team.", "error");
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   const handleTransferLead = async (targetStudentId: string, name: string) => {
-    if (!window.confirm(`Transfer Team Lead role to ${name}?`)) return;
-    setBusy(true);
-    try {
-      await studentApi.transferLeadership({ targetStudentId });
-      showToast(`Transferred Team Lead to ${name}.`, "success");
-      invalidateTeam();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not transfer leadership.", "error");
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({
+      title: `Transfer Team Lead to ${name}?`,
+      description: `${name} will become the new Team Lead and take over team management permissions.`,
+      confirmLabel: "Transfer Lead",
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await studentApi.transferLeadership({ targetStudentId });
+          showToast(`Transferred Team Lead to ${name}.`, "success");
+          invalidateTeam();
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Could not transfer leadership.", "error");
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   const handleSaveTeamDetails = async (e: React.FormEvent) => {
@@ -877,6 +904,47 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
           setSelectedApplicant(null);
         }}
       />
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
+          onClick={() => !busy && setConfirmAction(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-base font-bold text-slate-900">{confirmAction.title}</h3>
+              <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                {confirmAction.description}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <StudioButton
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancel
+              </StudioButton>
+              <StudioButton
+                type="button"
+                loading={busy}
+                className={confirmAction.danger ? "bg-rose-600 hover:bg-rose-700 text-white" : undefined}
+                onClick={async () => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await fn();
+                }}
+              >
+                {confirmAction.confirmLabel}
+              </StudioButton>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

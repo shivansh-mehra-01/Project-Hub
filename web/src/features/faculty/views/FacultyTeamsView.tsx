@@ -160,7 +160,7 @@ export const FacultyTeamsView: React.FC = () => {
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-28 rounded-xl bg-slate-100 border border-slate-200 animate-pulse"
+              className="h-28 rounded-xl skeleton-shimmer border border-slate-200"
             />
           ))}
         </div>

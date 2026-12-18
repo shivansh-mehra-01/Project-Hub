@@ -15,6 +15,7 @@ public record TeamMemberDto
     public string? PhoneNumber { get; init; }
     public string? GitHubHandle { get; init; }
     public string? DepartmentName { get; init; }
+    public string? AvatarUrl { get; init; }
 }
 
 public record SprintTaskDto

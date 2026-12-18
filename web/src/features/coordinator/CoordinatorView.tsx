@@ -663,7 +663,7 @@ export const CoordinatorView: React.FC = () => {
             {loading ? (
               <div className="space-y-3">
                 {[1, 2].map((i) => (
-                  <Card key={i} className="p-4 sm:px-5 animate-pulse">
+                  <Card key={i} className="p-4 sm:px-5 skeleton-shimmer">
                     <div className="flex items-center justify-between gap-4">
                       <div className="space-y-2 flex-1">
                         <div className="h-4 w-56 rounded bg-slate-200" />

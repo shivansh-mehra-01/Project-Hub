@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { ApplicationDetailsView } from "@/features/platform/colleges/ApplicationDetailsView";
+import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
   title: "Application Details | Colabex Super Admin",
@@ -12,7 +13,7 @@ export default async function ApplicationDetailsPage(props: {
   const params = await props.params;
 
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading application details...</div>}>
+    <Suspense fallback={<PageLoadingState message="Loading application details..." />}>
       <ApplicationDetailsView id={params.id} />
     </Suspense>
   );
