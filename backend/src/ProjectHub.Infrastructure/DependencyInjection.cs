@@ -49,7 +49,20 @@ public static class DependencyInjection
         services.AddScoped<IEmailOutboxService, EmailOutboxService>();
         services.AddHostedService<EmailOutboxWorker>();
 
-        services.AddScoped<IFileStorageService, LocalDiskStorageService>();
+        var vaultProvider = configuration["Vault:Provider"];
+        if (!string.IsNullOrWhiteSpace(vaultProvider) &&
+            (vaultProvider.Equals("S3", StringComparison.OrdinalIgnoreCase) ||
+             vaultProvider.Equals("Supabase", StringComparison.OrdinalIgnoreCase) ||
+             vaultProvider.Equals("SupabaseS3", StringComparison.OrdinalIgnoreCase) ||
+             vaultProvider.Equals("R2", StringComparison.OrdinalIgnoreCase) ||
+             vaultProvider.Equals("CloudflareR2", StringComparison.OrdinalIgnoreCase)))
+        {
+            services.AddSingleton<IFileStorageService, S3FileStorageService>();
+        }
+        else
+        {
+            services.AddScoped<IFileStorageService, LocalDiskStorageService>();
+        }
 
         // Register EF Core Interceptors
         services.AddScoped<AuditSaveChangesInterceptor>();

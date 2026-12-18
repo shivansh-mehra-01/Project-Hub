@@ -12,26 +12,6 @@ public class LocalDiskStorageService : IFileStorageService
     private readonly string _baseStoragePath;
     private readonly ILogger<LocalDiskStorageService> _logger;
     private readonly IConfiguration _configuration;
-    private const long MaxFileSizeBytes = 25 * 1024 * 1024; // 25 MB (26,214,400 bytes)
-
-    private static readonly HashSet<string> PermittedVaultExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".pdf",
-        ".pptx",
-        ".ppt"
-    };
-
-    private static readonly Dictionary<string, string> MimeTypeMap = new(StringComparer.OrdinalIgnoreCase)
-    {
-        { ".pdf", "application/pdf" },
-        { ".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
-        { ".ppt", "application/vnd.ms-powerpoint" },
-        { ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
-        { ".doc", "application/msword" },
-        { ".zip", "application/zip" },
-        { ".txt", "text/plain" },
-        { ".csv", "text/csv" }
-    };
 
     public LocalDiskStorageService(IConfiguration configuration, ILogger<LocalDiskStorageService> logger)
     {
@@ -63,36 +43,8 @@ public class LocalDiskStorageService : IFileStorageService
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        // Sanitize file name
-        var sanitizedFileName = Path.GetFileName(originalFileName);
-        if (string.IsNullOrWhiteSpace(sanitizedFileName))
-        {
-            sanitizedFileName = $"{slotType}.pdf";
-        }
-
-        var ext = Path.GetExtension(sanitizedFileName).ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(ext))
-        {
-            ext = ".pdf";
-            sanitizedFileName += ext;
-        }
-
-        // Enforce strict MIME & extension validation (.pdf, .ppt, .pptx only)
-        if (!PermittedVaultExtensions.Contains(ext))
-        {
-            throw new ArgumentException(
-                $"Invalid deliverable extension '{ext}'. Only .pdf, .ppt, and .pptx files are permitted in the capstone document vault.");
-        }
-
-        // Validate slotType against ArtifactSlotType enum
-        if (!Enum.TryParse<ArtifactSlotType>(slotType, ignoreCase: true, out var parsedSlot) ||
-            !Enum.IsDefined(parsedSlot))
-        {
-            throw new ArgumentException($"Invalid deliverable slot '{slotType}'.");
-        }
-
-        var sanitizedSlot = parsedSlot.ToString();
-        var storedFileName = $"{sanitizedSlot}-{Guid.NewGuid():N}{ext}";
+        var (sanitizedSlot, storedFileName, ext, _) =
+            VaultStorageHelpers.PrepareUpload(slotType, originalFileName);
         var relativeDir = Path.Combine(collegeId.ToString("D"), teamId.ToString("D"), sanitizedSlot);
         var baseFullPath = Path.GetFullPath(_baseStoragePath);
         var baseWithSep = baseFullPath.EndsWith(Path.DirectorySeparatorChar)
@@ -133,7 +85,7 @@ public class LocalDiskStorageService : IFileStorageService
                     Array.Copy(buffer, 0, headerBytes, headerRead, toCopy);
                     headerRead += toCopy;
 
-                    if (headerRead >= 4 && !HasValidMagicBytes(ext, headerBytes, headerRead))
+                    if (headerRead >= 4 && !VaultStorageHelpers.HasValidMagicBytes(ext, headerBytes, headerRead))
                     {
                         outputStream.Close();
                         File.Delete(targetFilePath);
@@ -142,7 +94,7 @@ public class LocalDiskStorageService : IFileStorageService
                 }
 
                 totalBytes += bytesRead;
-                if (totalBytes > MaxFileSizeBytes)
+                if (totalBytes > VaultStorageHelpers.MaxFileSizeBytes)
                 {
                     outputStream.Close();
                     File.Delete(targetFilePath);
@@ -153,7 +105,7 @@ public class LocalDiskStorageService : IFileStorageService
                 await outputStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
             }
 
-            if (totalBytes == 0 || !HasValidMagicBytes(ext, headerBytes, headerRead))
+            if (totalBytes == 0 || !VaultStorageHelpers.HasValidMagicBytes(ext, headerBytes, headerRead))
             {
                 outputStream.Close();
                 File.Delete(targetFilePath);
@@ -180,8 +132,7 @@ public class LocalDiskStorageService : IFileStorageService
     {
         var physicalPath = GetPhysicalPath(storageKey);
         var fileName = Path.GetFileName(physicalPath);
-        var ext = Path.GetExtension(fileName).ToLowerInvariant();
-        var contentType = MimeTypeMap.TryGetValue(ext, out var mime) ? mime : "application/octet-stream";
+        var contentType = VaultStorageHelpers.GetContentType(fileName);
 
         if (File.Exists(physicalPath))
         {
@@ -209,8 +160,7 @@ public class LocalDiskStorageService : IFileStorageService
             fileStream,
             cancellationToken);
 
-        var ext = Path.GetExtension(fileName).ToLowerInvariant();
-        var contentType = MimeTypeMap.TryGetValue(ext, out var mime) ? mime : "application/octet-stream";
+        var contentType = VaultStorageHelpers.GetContentType(fileName);
 
         return new StoredFileResult
         {
@@ -270,22 +220,5 @@ public class LocalDiskStorageService : IFileStorageService
         }
 
         return resolvedPath;
-    }
-
-    private static bool HasValidMagicBytes(string ext, byte[] header, int length)
-    {
-        return ext switch
-        {
-            // %PDF-
-            ".pdf" => length >= 5 &&
-                      header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46 && header[4] == 0x2D,
-            // ZIP (PK\x03\x04)
-            ".pptx" => length >= 4 &&
-                       header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04,
-            // OLE Compound Document (D0 CF 11 E0)
-            ".ppt" => length >= 4 &&
-                      header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0,
-            _ => false
-        };
     }
 }
