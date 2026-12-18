@@ -210,10 +210,26 @@ export function prefetchRouteData(queryClient: QueryClient, href: string): void 
     return;
   }
   if (path === "/hod/reports") {
-    void queryClient.prefetchQuery({
-      queryKey: ["hod", "tracks"],
-      queryFn: () => hodApi.getTracks(),
-    });
+    void queryClient
+      .fetchQuery({
+        queryKey: ["hod", "tracks"],
+        queryFn: () => hodApi.getTracks(),
+      })
+      .then((tracks) => {
+        const firstTrackId = tracks?.[0]?.id;
+        if (!firstTrackId) return;
+        void queryClient.prefetchQuery({
+          queryKey: ["hod", "track-results", firstTrackId],
+          queryFn: async () => {
+            const [data, projectsList] = await Promise.all([
+              dynamicEvalApi.getTrackResults(firstTrackId),
+              hodApi.getProjects({ trackId: firstTrackId }).catch(() => []),
+            ]);
+            return { results: data, trackTeams: projectsList || [] };
+          },
+        });
+      })
+      .catch(() => null);
     return;
   }
   if (path === "/hod/students" || path === "/hod/faculty" || path === "/hod/people") {

@@ -736,6 +736,7 @@ public class DynamicEvaluationController : ControllerBase
     {
         var collegeId = _tenantContext.CollegeId!.Value;
         var track = await _context.AcademicTracks
+            .AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
         if (track == null) return NotFound(new { message = "Track not found." });
 
@@ -743,6 +744,7 @@ public class DynamicEvaluationController : ControllerBase
         var plan = MapPlanDto(track, phases);
 
         var teams = await _context.ProjectTeams
+            .AsNoTracking()
             .Include(t => t.Members.Where(m => m.IsActive && !m.IsDeleted))
                 .ThenInclude(m => m.User)
             .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted &&
@@ -756,6 +758,7 @@ public class DynamicEvaluationController : ControllerBase
 
         var teamIds = teams.Select(t => t.Id).ToList();
         var allScores = await _context.TeamPhaseScores
+            .AsNoTracking()
             .Where(s => s.CollegeId == collegeId && teamIds.Contains(s.ProjectTeamId) && !s.IsDeleted)
             .ToListAsync(ct);
 
