@@ -1314,6 +1314,12 @@ public class PostgreSqlConcurrencyTests : IDisposable
                 {
                     return false;
                 }
+                catch (InvalidOperationException ex) when (
+                    (ex.InnerException is PostgresException pg1 && pg1.SqlState == "40001") ||
+                    (ex.InnerException is DbUpdateException dbEx && dbEx.InnerException is PostgresException pg2 && pg2.SqlState == "40001"))
+                {
+                    return false;
+                }
             }
 
             var results = await Task.WhenAll(
