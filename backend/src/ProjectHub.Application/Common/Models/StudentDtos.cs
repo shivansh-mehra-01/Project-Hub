@@ -11,6 +11,10 @@ public record TeamMemberDto
     public bool IsTeamLead { get; init; }
     public string ModuleResponsibility { get; init; } = string.Empty;
     public List<string> Skills { get; init; } = new();
+    public string? Email { get; init; }
+    public string? PhoneNumber { get; init; }
+    public string? GitHubHandle { get; init; }
+    public string? DepartmentName { get; init; }
 }
 
 public record SprintTaskDto

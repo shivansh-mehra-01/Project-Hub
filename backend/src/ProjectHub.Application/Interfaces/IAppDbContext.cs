@@ -58,5 +58,23 @@ public interface IAppDbContext
     DbSet<SubjectOffering> SubjectOfferings { get; }
     DbSet<StudentAcademicEnrollment> StudentAcademicEnrollments { get; }
 
+    // Engineering Project Evaluation Workflow Entities
+    DbSet<EvaluationPlan> EvaluationPlans { get; }
+    DbSet<EvaluationPlanVersion> EvaluationPlanVersions { get; }
+    DbSet<EvaluationStageConfig> EvaluationStageConfigs { get; }
+    DbSet<StageDependency> StageDependencies { get; }
+    DbSet<FlexibleRequirementGroup> FlexibleRequirementGroups { get; }
+    DbSet<EvaluationRequirement> EvaluationRequirements { get; }
+    DbSet<EvaluationStageRubricCriterion> EvaluationStageRubricCriteria { get; }
+    DbSet<TeamStageProgress> TeamStageProgresses { get; }
+    DbSet<TeamArtifactSelection> TeamArtifactSelections { get; }
+    DbSet<RequirementSubmission> RequirementSubmissions { get; }
+    DbSet<RequirementSubmissionVersion> RequirementSubmissionVersions { get; }
+    DbSet<EvaluationAdjustmentRequest> EvaluationAdjustmentRequests { get; }
+    DbSet<TeamStageEvaluationRecord> TeamStageEvaluationRecords { get; }
+    DbSet<EvaluationScheduleEntry> EvaluationScheduleEntries { get; }
+    DbSet<EvaluationAuditLog> EvaluationAuditLogs { get; }
+    DbSet<TeamRequirementOverride> TeamRequirementOverrides { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

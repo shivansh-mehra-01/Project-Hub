@@ -175,6 +175,61 @@ public class S3FileStorageService : IFileStorageService, IDisposable
         };
     }
 
+    public async Task<StoredFileResult> SaveEvaluationFileAsync(
+        Guid collegeId,
+        Guid teamId,
+        string fileName,
+        Stream fileStream,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fileStream);
+        var (storedFileName, _, contentType) = VaultStorageHelpers.PrepareGeneralUpload(fileName);
+
+        using var sha256 = SHA256.Create();
+        await using var bufferStream = new MemoryStream();
+        var buffer = new byte[81920];
+        long totalBytes = 0;
+        int bytesRead;
+
+        while ((bytesRead = await fileStream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            totalBytes += bytesRead;
+            if (totalBytes > VaultStorageHelpers.MaxFileSizeBytes)
+                throw new InvalidOperationException("File exceeds maximum allowed upload size of 25 MB.");
+            sha256.TransformBlock(buffer, 0, bytesRead, null, 0);
+            await bufferStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+        }
+
+        if (totalBytes == 0)
+            throw new ArgumentException("Uploaded file cannot be empty.");
+
+        sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        var checksumHex = Convert.ToHexString(sha256.Hash ?? Array.Empty<byte>()).ToLowerInvariant();
+        var storageKey = $"vault/{collegeId:D}/{teamId:D}/Evaluation/{storedFileName}";
+
+        bufferStream.Position = 0;
+        var putRequest = new PutObjectRequest
+        {
+            BucketName = _bucketName,
+            Key = storageKey,
+            InputStream = bufferStream,
+            ContentType = contentType,
+            AutoCloseStream = false,
+            UseChunkEncoding = false
+        };
+        putRequest.Metadata.Add("sha256", checksumHex);
+        await _s3Client.PutObjectAsync(putRequest, cancellationToken);
+
+        return new StoredFileResult
+        {
+            StorageKey = storageKey,
+            FileName = Path.GetFileName(fileName),
+            Sha256Checksum = checksumHex,
+            FileSizeBytes = totalBytes,
+            ContentType = contentType
+        };
+    }
+
     public async Task<(Stream Stream, string ContentType, string FileName)> GetFileAsync(
         string storageKey,
         CancellationToken cancellationToken = default)

@@ -39,6 +39,13 @@ public interface IFileStorageService
         Stream fileStream,
         CancellationToken cancellationToken = default);
 
+    Task<StoredFileResult> SaveEvaluationFileAsync(
+        Guid collegeId,
+        Guid teamId,
+        string fileName,
+        Stream fileStream,
+        CancellationToken cancellationToken = default);
+
     Task<(Stream Stream, string ContentType, string FileName)> GetFileAsync(
         string storageKey,
         CancellationToken cancellationToken = default);

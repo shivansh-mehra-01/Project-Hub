@@ -172,6 +172,62 @@ public class LocalDiskStorageService : IFileStorageService
         };
     }
 
+    public async Task<StoredFileResult> SaveEvaluationFileAsync(
+        Guid collegeId,
+        Guid teamId,
+        string fileName,
+        Stream fileStream,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fileStream);
+        var (storedFileName, _, contentType) = VaultStorageHelpers.PrepareGeneralUpload(fileName);
+        var relativeDir = Path.Combine(collegeId.ToString("D"), teamId.ToString("D"), "Evaluation");
+        var baseFullPath = Path.GetFullPath(_baseStoragePath);
+        var targetDir = Path.GetFullPath(Path.Combine(baseFullPath, relativeDir));
+        if (!Directory.Exists(targetDir)) Directory.CreateDirectory(targetDir);
+
+        var targetFilePath = Path.GetFullPath(Path.Combine(targetDir, storedFileName));
+        using var sha256 = SHA256.Create();
+        long totalBytes = 0;
+
+        await using (var outputStream = new FileStream(targetFilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+        {
+            var buffer = new byte[81920];
+            int bytesRead;
+            while ((bytesRead = await fileStream.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                totalBytes += bytesRead;
+                if (totalBytes > VaultStorageHelpers.MaxFileSizeBytes)
+                {
+                    outputStream.Close();
+                    File.Delete(targetFilePath);
+                    throw new InvalidOperationException("File exceeds maximum allowed upload size of 25 MB.");
+                }
+                sha256.TransformBlock(buffer, 0, bytesRead, null, 0);
+                await outputStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+            }
+            if (totalBytes == 0)
+            {
+                outputStream.Close();
+                File.Delete(targetFilePath);
+                throw new ArgumentException("Uploaded file cannot be empty.");
+            }
+            sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        }
+
+        var checksumHex = Convert.ToHexString(sha256.Hash ?? Array.Empty<byte>()).ToLowerInvariant();
+        var storageKey = $"vault/{relativeDir.Replace('\\', '/')}/{storedFileName}";
+
+        return new StoredFileResult
+        {
+            StorageKey = storageKey,
+            FileName = Path.GetFileName(fileName),
+            Sha256Checksum = checksumHex,
+            FileSizeBytes = totalBytes,
+            ContentType = contentType
+        };
+    }
+
     public async Task<(Stream Stream, string ContentType, string FileName)> GetFileAsync(
         string storageKey,
         CancellationToken cancellationToken = default)

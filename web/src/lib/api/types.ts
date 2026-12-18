@@ -993,6 +993,10 @@ export interface AssignedDefenseTeamMemberDto {
   isTeamLead: boolean;
   moduleResponsibility: string;
   skills?: string[];
+  email?: string;
+  phoneNumber?: string;
+  gitHubHandle?: string;
+  departmentName?: string;
 }
 
 export interface AssignedDefenseTeamDto {
@@ -1035,6 +1039,10 @@ export interface TeamMemberDto {
   isTeamLead: boolean;
   moduleResponsibility: string;
   skills?: string[];
+  email?: string;
+  phoneNumber?: string;
+  gitHubHandle?: string;
+  departmentName?: string;
 }
 
 export interface SprintTaskDto {

@@ -92,6 +92,24 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<CollegeCampus> CollegeCampuses => Set<CollegeCampus>();
     public DbSet<HodAppointmentHistory> HodAppointmentHistories => Set<HodAppointmentHistory>();
 
+    // Engineering Project Evaluation Workflow Entities
+    public DbSet<EvaluationPlan> EvaluationPlans => Set<EvaluationPlan>();
+    public DbSet<EvaluationPlanVersion> EvaluationPlanVersions => Set<EvaluationPlanVersion>();
+    public DbSet<EvaluationStageConfig> EvaluationStageConfigs => Set<EvaluationStageConfig>();
+    public DbSet<StageDependency> StageDependencies => Set<StageDependency>();
+    public DbSet<FlexibleRequirementGroup> FlexibleRequirementGroups => Set<FlexibleRequirementGroup>();
+    public DbSet<EvaluationRequirement> EvaluationRequirements => Set<EvaluationRequirement>();
+    public DbSet<EvaluationStageRubricCriterion> EvaluationStageRubricCriteria => Set<EvaluationStageRubricCriterion>();
+    public DbSet<TeamStageProgress> TeamStageProgresses => Set<TeamStageProgress>();
+    public DbSet<TeamArtifactSelection> TeamArtifactSelections => Set<TeamArtifactSelection>();
+    public DbSet<RequirementSubmission> RequirementSubmissions => Set<RequirementSubmission>();
+    public DbSet<RequirementSubmissionVersion> RequirementSubmissionVersions => Set<RequirementSubmissionVersion>();
+    public DbSet<EvaluationAdjustmentRequest> EvaluationAdjustmentRequests => Set<EvaluationAdjustmentRequest>();
+    public DbSet<TeamStageEvaluationRecord> TeamStageEvaluationRecords => Set<TeamStageEvaluationRecord>();
+    public DbSet<EvaluationScheduleEntry> EvaluationScheduleEntries => Set<EvaluationScheduleEntry>();
+    public DbSet<EvaluationAuditLog> EvaluationAuditLogs => Set<EvaluationAuditLog>();
+    public DbSet<TeamRequirementOverride> TeamRequirementOverrides => Set<TeamRequirementOverride>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -135,6 +153,11 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
             modelBuilder.Entity<Department>().UseXminAsConcurrencyToken();
             modelBuilder.Entity<ProjectClosureRecord>().UseXminAsConcurrencyToken();
             modelBuilder.Entity<StudentAcademicRecord>().UseXminAsConcurrencyToken();
+            modelBuilder.Entity<EvaluationPlan>().UseXminAsConcurrencyToken();
+            modelBuilder.Entity<EvaluationPlanVersion>().UseXminAsConcurrencyToken();
+            modelBuilder.Entity<TeamStageProgress>().UseXminAsConcurrencyToken();
+            modelBuilder.Entity<RequirementSubmission>().UseXminAsConcurrencyToken();
+            modelBuilder.Entity<TeamStageEvaluationRecord>().UseXminAsConcurrencyToken();
         }
     }
 

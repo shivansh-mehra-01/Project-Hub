@@ -145,7 +145,8 @@ public class SupervisionController : ControllerBase
 
         var team = await _context.ProjectTeams
             .Include(t => t.Members)
-                .ThenInclude(m => m.User)
+                .ThenInclude(m => m.User!)
+                    .ThenInclude(u => u.Department)
             .Include(t => t.Tasks)
                 .ThenInclude(task => task.AssignedToUser)
             .Include(t => t.Milestones)
@@ -190,7 +191,14 @@ public class SupervisionController : ControllerBase
                 FullName = m.User?.FullName ?? string.Empty,
                 EnrollmentCode = m.User?.EnrollmentOrEmployeeCode ?? string.Empty,
                 IsTeamLead = m.IsTeamLead,
-                ModuleResponsibility = m.ModuleResponsibility
+                ModuleResponsibility = m.ModuleResponsibility,
+                Email = m.User?.Email,
+                PhoneNumber = m.User?.PhoneNumber,
+                GitHubHandle = m.User?.GitHubHandle,
+                DepartmentName = m.User?.Department?.Name,
+                Skills = string.IsNullOrWhiteSpace(m.User?.SkillsCsv)
+                    ? new List<string>()
+                    : m.User!.SkillsCsv!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
             })
             .ToList();
 

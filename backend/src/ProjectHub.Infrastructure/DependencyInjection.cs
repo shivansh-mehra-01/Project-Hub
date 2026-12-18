@@ -106,6 +106,9 @@ public static class DependencyInjection
         }
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<ProjectHubDbContext>());
+        services.AddScoped<Services.Evaluation.EvaluationAuthorizationService>();
+        services.AddScoped<Services.Evaluation.EvaluationPlanValidationService>();
+        services.AddScoped<Services.Evaluation.EvaluationDependencyAndMarkingService>();
 
         return services;
     }

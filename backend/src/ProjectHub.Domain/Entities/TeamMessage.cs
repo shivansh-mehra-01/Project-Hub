@@ -11,6 +11,7 @@ public class TeamMessage : BaseEntity, ITenantEntity
     public Guid CollegeId { get; set; }
     public Guid ProjectTeamId { get; set; }
     public Guid SenderUserId { get; set; }
+    public Guid? RecipientUserId { get; set; }
     public string SenderRoleLabel { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public DateTime SentAtUtc { get; set; } = DateTime.UtcNow;
@@ -24,4 +25,5 @@ public class TeamMessage : BaseEntity, ITenantEntity
 
     public ProjectTeam? ProjectTeam { get; set; }
     public UserAccount? SenderUser { get; set; }
+    public UserAccount? RecipientUser { get; set; }
 }

@@ -90,6 +90,7 @@ public class TeamChatController : ControllerBase
             m.Id,
             m.ProjectTeamId,
             m.SenderUserId,
+            m.RecipientUserId,
             senderName,
             m.SenderRoleLabel,
             m.SenderUserId == callerId,
@@ -103,8 +104,15 @@ public class TeamChatController : ControllerBase
             m.AttachmentSizeBytes
         );
 
-    [HttpGet]
-    public async Task<ActionResult<List<TeamChatMessageDto>>> GetMessages(Guid teamId, CancellationToken cancellationToken)
+    private static bool IsValidTeamRecipient(ProjectTeam team, Guid callerId, Guid recipientUserId)
+    {
+        if (recipientUserId == callerId) return false;
+        if (team.GuideUserId.HasValue && team.GuideUserId.Value == recipientUserId) return true;
+        return team.Members.Any(m => m.IsActive && !m.IsDeleted && m.UserId == recipientUserId);
+    }
+
+    [HttpGet("participants")]
+    public async Task<ActionResult<List<TeamChatParticipantDto>>> GetParticipants(Guid teamId, CancellationToken cancellationToken)
     {
         var (team, _, _, error) = await ResolveAuthorizedTeamAsync(teamId, cancellationToken);
         if (error != null) return (ActionResult)error;
@@ -112,10 +120,72 @@ public class TeamChatController : ControllerBase
         var callerId = _tenantContext.UserId!.Value;
         var collegeId = _tenantContext.CollegeId!.Value;
 
-        var rows = await _context.TeamMessages
+        var userIds = new List<Guid>();
+        if (team!.GuideUserId.HasValue && team.GuideUserId.Value != callerId)
+            userIds.Add(team.GuideUserId.Value);
+
+        foreach (var m in team.Members.Where(m => m.IsActive && !m.IsDeleted && m.UserId != callerId))
+        {
+            if (!userIds.Contains(m.UserId)) userIds.Add(m.UserId);
+        }
+
+        var users = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.CollegeId == collegeId && userIds.Contains(u.Id) && !u.IsDeleted)
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+
+        var result = new List<TeamChatParticipantDto>();
+        if (team.GuideUserId.HasValue && team.GuideUserId.Value != callerId && users.TryGetValue(team.GuideUserId.Value, out var gName))
+        {
+            result.Add(new TeamChatParticipantDto(team.GuideUserId.Value, gName, "Faculty Guide"));
+        }
+
+        foreach (var m in team.Members.Where(m => m.IsActive && !m.IsDeleted && m.UserId != callerId).OrderByDescending(m => m.IsTeamLead))
+        {
+            if (users.TryGetValue(m.UserId, out var mName))
+            {
+                result.Add(new TeamChatParticipantDto(m.UserId, mName, m.IsTeamLead ? "Team Lead" : "Team Member"));
+            }
+        }
+
+        return Ok(result);
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<List<TeamChatMessageDto>>> GetMessages(
+        Guid teamId,
+        [FromQuery] Guid? recipientUserId,
+        CancellationToken cancellationToken)
+    {
+        var (team, _, _, error) = await ResolveAuthorizedTeamAsync(teamId, cancellationToken);
+        if (error != null) return (ActionResult)error;
+
+        var callerId = _tenantContext.UserId!.Value;
+        var collegeId = _tenantContext.CollegeId!.Value;
+
+        if (recipientUserId.HasValue && !IsValidTeamRecipient(team!, callerId, recipientUserId.Value))
+        {
+            return BadRequest(new { message = "Selected recipient is not an active participant of this team." });
+        }
+
+        var query = _context.TeamMessages
             .AsNoTracking()
             .Include(m => m.SenderUser)
-            .Where(m => m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted)
+            .Where(m => m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted);
+
+        if (recipientUserId.HasValue)
+        {
+            var peerId = recipientUserId.Value;
+            query = query.Where(m =>
+                (m.SenderUserId == callerId && m.RecipientUserId == peerId) ||
+                (m.SenderUserId == peerId && m.RecipientUserId == callerId));
+        }
+        else
+        {
+            query = query.Where(m => m.RecipientUserId == null);
+        }
+
+        var rows = await query
             .OrderBy(m => m.SentAtUtc)
             .ThenBy(m => m.CreatedAtUtc)
             .Take(200)
@@ -145,6 +215,12 @@ public class TeamChatController : ControllerBase
 
         var callerId = _tenantContext.UserId!.Value;
         var collegeId = _tenantContext.CollegeId!.Value;
+
+        if (request.RecipientUserId.HasValue && !IsValidTeamRecipient(team!, callerId, request.RecipientUserId.Value))
+        {
+            return BadRequest(new { message = "Selected recipient is not an active participant of this team." });
+        }
+
         var sender = await _context.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == callerId && u.CollegeId == collegeId && !u.IsDeleted, cancellationToken);
@@ -160,6 +236,7 @@ public class TeamChatController : ControllerBase
             CollegeId = collegeId,
             ProjectTeamId = team!.Id,
             SenderUserId = callerId,
+            RecipientUserId = request.RecipientUserId,
             SenderRoleLabel = roleLabel,
             Message = text,
             SentAtUtc = DateTime.UtcNow
@@ -168,12 +245,16 @@ public class TeamChatController : ControllerBase
         await _context.TeamMessages.AddAsync(entity, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
-        await _realtimeNotifier.NotifyTeamAsync(collegeId, team.Id, new TeamFormationRealtimeEvent
+        var rtEvent = new TeamFormationRealtimeEvent
         {
             EventType = "TeamChatMessage",
             TeamId = team.Id,
             OccurredAtUtc = entity.SentAtUtc
-        }, cancellationToken);
+        };
+        if (request.RecipientUserId.HasValue)
+            await _realtimeNotifier.NotifyUserAsync(collegeId, request.RecipientUserId.Value, rtEvent, cancellationToken);
+        else
+            await _realtimeNotifier.NotifyTeamAsync(collegeId, team.Id, rtEvent, cancellationToken);
 
         return Ok(ToDto(entity, sender?.FullName ?? "User", callerId));
     }
@@ -184,6 +265,7 @@ public class TeamChatController : ControllerBase
         Guid teamId,
         IFormFile file,
         [FromForm] string? message,
+        [FromForm] Guid? recipientUserId,
         CancellationToken cancellationToken)
     {
         var (team, isAssignedGuide, isTeamLead, error) = await ResolveAuthorizedTeamAsync(teamId, cancellationToken);
@@ -206,6 +288,12 @@ public class TeamChatController : ControllerBase
 
         var callerId = _tenantContext.UserId!.Value;
         var collegeId = _tenantContext.CollegeId!.Value;
+
+        if (recipientUserId.HasValue && !IsValidTeamRecipient(team!, callerId, recipientUserId.Value))
+        {
+            return BadRequest(new { message = "Selected recipient is not an active participant of this team." });
+        }
+
         var sender = await _context.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == callerId && u.CollegeId == collegeId && !u.IsDeleted, cancellationToken);
@@ -227,6 +315,7 @@ public class TeamChatController : ControllerBase
             CollegeId = collegeId,
             ProjectTeamId = team.Id,
             SenderUserId = callerId,
+            RecipientUserId = recipientUserId,
             SenderRoleLabel = roleLabel,
             Message = caption,
             SentAtUtc = DateTime.UtcNow,
@@ -239,12 +328,16 @@ public class TeamChatController : ControllerBase
         await _context.TeamMessages.AddAsync(entity, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
-        await _realtimeNotifier.NotifyTeamAsync(collegeId, team.Id, new TeamFormationRealtimeEvent
+        var rtEvent = new TeamFormationRealtimeEvent
         {
             EventType = "TeamChatMessage",
             TeamId = team.Id,
             OccurredAtUtc = entity.SentAtUtc
-        }, cancellationToken);
+        };
+        if (recipientUserId.HasValue)
+            await _realtimeNotifier.NotifyUserAsync(collegeId, recipientUserId.Value, rtEvent, cancellationToken);
+        else
+            await _realtimeNotifier.NotifyTeamAsync(collegeId, team.Id, rtEvent, cancellationToken);
 
         return Ok(ToDto(entity, sender?.FullName ?? "User", callerId));
     }
@@ -260,9 +353,14 @@ public class TeamChatController : ControllerBase
             .AsNoTracking()
             .FirstOrDefaultAsync(m => m.Id == messageId && m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted, cancellationToken);
 
+        var callerId = _tenantContext.UserId!.Value;
         if (msg == null || string.IsNullOrWhiteSpace(msg.AttachmentStorageKey))
         {
             return NotFound(new { message = "Attachment not found." });
+        }
+        if (msg.RecipientUserId.HasValue && msg.SenderUserId != callerId && msg.RecipientUserId.Value != callerId)
+        {
+            return Forbid();
         }
 
         var (stream, contentType, fileName) = await _fileStorage.GetFileAsync(msg.AttachmentStorageKey, cancellationToken);
@@ -275,11 +373,14 @@ public class TeamChatController : ControllerBase
         var (team, _, _, error) = await ResolveAuthorizedTeamAsync(teamId, cancellationToken);
         if (error != null) return error;
 
+        var callerId = _tenantContext.UserId!.Value;
         var collegeId = _tenantContext.CollegeId!.Value;
         var msg = await _context.TeamMessages
             .FirstOrDefaultAsync(m => m.Id == messageId && m.CollegeId == collegeId && m.ProjectTeamId == team!.Id && !m.IsDeleted, cancellationToken);
 
         if (msg == null) return NotFound(new { message = "Message not found." });
+        if (msg.RecipientUserId.HasValue && msg.SenderUserId != callerId && msg.RecipientUserId.Value != callerId)
+            return Forbid();
 
         msg.IsPinned = !msg.IsPinned;
         msg.PinnedAtUtc = msg.IsPinned ? DateTime.UtcNow : null;
@@ -309,7 +410,10 @@ public class TeamChatController : ControllerBase
 
         if (msg == null) return NotFound(new { message = "Message not found." });
 
-        if (msg.SenderUserId != callerId && !isAssignedGuide)
+        if (msg.RecipientUserId.HasValue && msg.SenderUserId != callerId && msg.RecipientUserId.Value != callerId)
+            return Forbid();
+
+        if (msg.SenderUserId != callerId && (!isAssignedGuide || msg.RecipientUserId.HasValue))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only delete your own messages (or the Faculty Guide can moderate)." });
         }
@@ -334,10 +438,17 @@ public class TeamChatController : ControllerBase
     }
 }
 
+public record TeamChatParticipantDto(
+    Guid UserId,
+    string FullName,
+    string RoleLabel
+);
+
 public record TeamChatMessageDto(
     Guid Id,
     Guid TeamId,
     Guid SenderUserId,
+    Guid? RecipientUserId,
     string SenderName,
     string SenderRoleLabel,
     bool IsMine,
@@ -351,4 +462,4 @@ public record TeamChatMessageDto(
     long? AttachmentSizeBytes
 );
 
-public record SendTeamChatMessageRequest(string Message);
+public record SendTeamChatMessageRequest(string Message, Guid? RecipientUserId = null);

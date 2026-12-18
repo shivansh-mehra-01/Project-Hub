@@ -731,7 +731,7 @@ public class DynamicEvaluationController : ControllerBase
     }
 
     [HttpGet("tracks/{trackId:guid}/results")]
-    [Authorize(Policy = ProjectHubPolicies.HodOnly)]
+    [Authorize(Policy = ProjectHubPolicies.CoordinatorOrHod)]
     public async Task<ActionResult<DynamicTrackResultsDto>> GetDynamicTrackResults(Guid trackId, CancellationToken ct)
     {
         var collegeId = _tenantContext.CollegeId!.Value;
@@ -826,7 +826,7 @@ public class DynamicEvaluationController : ControllerBase
     }
 
     [HttpPost("tracks/{trackId:guid}/publish-results")]
-    [Authorize(Policy = ProjectHubPolicies.HodOnly)]
+    [Authorize(Policy = ProjectHubPolicies.CoordinatorOrHod)]
     public async Task<IActionResult> PublishTrackResults(Guid trackId, CancellationToken ct)
     {
         var collegeId = _tenantContext.CollegeId!.Value;

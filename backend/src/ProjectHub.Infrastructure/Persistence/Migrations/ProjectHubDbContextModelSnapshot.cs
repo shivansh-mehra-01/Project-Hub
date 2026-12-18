@@ -674,6 +674,468 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("EmailOutboxMessages", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationAdjustmentRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AdminRemarks")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("AdminReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AdminReviewedByRole")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("AdminReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GuideRemarks")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("GuideReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GuideReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Justification")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProposedAlternativeDescription")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProposedAlternativeTitle")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("RequestType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequirementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RequiresAdminApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SupportingEvidenceFileName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SupportingEvidenceStorageKey")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("RequirementId");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("ProjectTeamId", "RequirementId", "Status");
+
+                    b.ToTable("EvaluationAdjustmentRequests");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationAuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AcademicTrackId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActingRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ActingUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActionType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EvaluationPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NewValueJson")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("PlanVersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PreviousValueJson")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RequirementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("TimestampUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CollegeId", "AcademicTrackId", "TimestampUtc");
+
+                    b.HasIndex("CollegeId", "ProjectTeamId", "TimestampUtc");
+
+                    b.ToTable("EvaluationAuditLogs");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AcademicTrackId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CurrentVersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("DeclaredMaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastModifiedByRole")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("LastModifiedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PublishedVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RoundingPolicy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SemesterTermId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TemplateKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademicTrackId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("CollegeId", "AcademicTrackId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("CollegeId", "DepartmentId");
+
+                    b.ToTable("EvaluationPlans");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlanVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChangeSummary")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EvaluationPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ImpactSummaryJson")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PublishedByRole")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("PublishedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SnapshotJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvaluationPlanId", "VersionNumber")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("EvaluationPlanVersions");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationRequirement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowAlternativeSubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowExemption")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowExistingDeliverableRef")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowFileSubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowResubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowTextSubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowUrlSubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("AllowedFormats")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("AssessmentScope")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("BlocksNextStage")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConditionalApplicabilityRule")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<int>("EvaluationMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EvaluatorRole")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("FlexibleGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Instructions")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMandatory")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MaxFileCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("MaxFileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("MaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<DateTime?>("OpeningDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OrderIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RequirementType")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReviewerRole")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlexibleGroupId");
+
+                    b.HasIndex("StageConfigId", "OrderIndex");
+
+                    b.ToTable("EvaluationRequirements");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationRubric", b =>
                 {
                     b.Property<Guid>("Id")
@@ -798,6 +1260,225 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("EvaluationRubricCriteria", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationScheduleEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AcademicTrackId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AssignedEvaluatorIdsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EvaluationDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Instructions")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ScheduledDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TimeSlot")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VenueOrMeetingLink")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademicTrackId");
+
+                    b.HasIndex("ProjectTeamId");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("CollegeId", "AcademicTrackId", "StageConfigId");
+
+                    b.ToTable("EvaluationScheduleEntries");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationStageConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowReopening")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowResubmission")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("AssessmentScope")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("EvaluationDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EvaluationPlanVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EvaluatorType")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExemptionPolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ImplementationTargetPct")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Instructions")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsGraded")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LateSubmissionPolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<int>("MultiEvaluatorPolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OrderIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReviewerRole")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StageType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("StartDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SubmissionDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("TrackEvaluationPhaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvaluationPlanVersionId", "OrderIndex");
+
+                    b.ToTable("EvaluationStageConfigs");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationStageRubricCriterion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<int>("OrderIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ScoringType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageConfigId", "OrderIndex");
+
+                    b.ToTable("EvaluationStageRubricCriteria");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.ExceptionAuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -871,6 +1552,86 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.HasIndex("CollegeId", "DepartmentId", "ProjectTeamId", "ActionType");
 
                     b.ToTable("ExceptionAuditLogs", (string)null);
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.FlexibleRequirementGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowAlternatives")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowCustomArtifacts")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowExemptions")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("AvailableOptionsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("BlocksNextStage")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<int>("EvaluationMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MarksPerArtifact")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<int>("MaxAllowedSelections")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<int>("MinRequiredSelections")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("RequireSelectionApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ReviewerRole")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.ToTable("FlexibleRequirementGroups");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.HodAppointmentHistory", b =>
@@ -2174,6 +2935,172 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("RefreshTokenRecords", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.RequirementSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ArtifactSelectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("AwardedMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CurrentVersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("MarksAwardedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("MarksAwardedByApprovalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequirementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewedByRole")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewerRemarks")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequirementId");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("SubmittedByUserId");
+
+                    b.HasIndex("ProjectTeamId", "RequirementId", "ArtifactSelectionId");
+
+                    b.ToTable("RequirementSubmissions");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.RequirementSubmissionVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExternalUrl")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FileName")
+                        .HasColumnType("text");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ReferencedDeliverableId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequirementSubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StorageKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SubmissionKind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TextContent")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmittedByUserId");
+
+                    b.HasIndex("RequirementSubmissionId", "VersionNumber")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("RequirementSubmissionVersions");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.SemesterTerm", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2290,6 +3217,70 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.HasIndex("CollegeId", "ProjectTeamId", "Status");
 
                     b.ToTable("SprintTasks", (string)null);
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.StageDependency", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DependencyType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("EvaluationPlanVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsBlocking")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("MinimumMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid?>("PrerequisiteGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PrerequisiteRequirementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PrerequisiteStageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UnlockDateUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("EvaluationPlanVersionId", "StageConfigId");
+
+                    b.ToTable("StageDependencies");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.StudentAcademicEnrollment", b =>
@@ -2882,6 +3873,73 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.ToTable("TeamArtifacts", (string)null);
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamArtifactSelection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ApprovalStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ArtifactKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ArtifactLabel")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FlexibleGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCustom")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Justification")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewerRemarks")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlexibleGroupId");
+
+                    b.HasIndex("ProjectTeamId", "FlexibleGroupId", "ArtifactKey")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("TeamArtifactSelections");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamInvitation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3141,6 +4199,9 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ProjectTeamId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RecipientUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("SenderRoleLabel")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -3158,6 +4219,8 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ProjectTeamId");
+
+                    b.HasIndex("RecipientUserId");
 
                     b.HasIndex("SenderUserId");
 
@@ -3320,6 +4383,260 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("TeamPhaseSubmissions");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamRequirementOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CustomMaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<string>("CustomTitle")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RequirementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedByRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequirementId");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("ProjectTeamId", "RequirementId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("TeamRequirementOverrides");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamStageEvaluationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("EvaluatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvaluatorRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("EvaluatorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("FinalizedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FinalizedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MarksStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Remarks")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RubricCriterionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Score")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvaluatorUserId");
+
+                    b.HasIndex("RubricCriterionId");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("StudentUserId");
+
+                    b.HasIndex("ProjectTeamId", "StageConfigId", "RubricCriterionId", "StudentUserId", "EvaluatorUserId");
+
+                    b.ToTable("TeamStageEvaluationRecords");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamStageProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ApplicableMaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("DownstreamReviewFlagged")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("EarnedMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<DateTime?>("EvaluatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EvaluationPlanVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("FinalMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<DateTime?>("FinalizedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsUnlocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LockReasonsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("MarksStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("NormalizedMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<decimal>("OriginalMaxMarks")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)");
+
+                    b.Property<Guid>("ProjectTeamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReopenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("StageConfigId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UnlockedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageConfigId");
+
+                    b.HasIndex("ProjectTeamId", "StageConfigId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("TeamStageProgresses");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamVivaDefenseSchedule", b =>
@@ -4204,6 +5521,89 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("HodUser");
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationAdjustmentRequest", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "RequestedByUser")
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationRequirement", "Requirement")
+                        .WithMany()
+                        .HasForeignKey("RequirementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("RequestedByUser");
+
+                    b.Navigation("Requirement");
+
+                    b.Navigation("StageConfig");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlan", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.AcademicTrack", "AcademicTrack")
+                        .WithMany()
+                        .HasForeignKey("AcademicTrackId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AcademicTrack");
+
+                    b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlanVersion", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationPlan", "EvaluationPlan")
+                        .WithMany("Versions")
+                        .HasForeignKey("EvaluationPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EvaluationPlan");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationRequirement", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.FlexibleRequirementGroup", "FlexibleGroup")
+                        .WithMany()
+                        .HasForeignKey("FlexibleGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany("Requirements")
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FlexibleGroup");
+
+                    b.Navigation("StageConfig");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationRubric", b =>
                 {
                     b.HasOne("ProjectHub.Domain.Entities.AcademicTrack", "AcademicTrack")
@@ -4232,6 +5632,54 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("EvaluationRubric");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationScheduleEntry", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.AcademicTrack", "AcademicTrack")
+                        .WithMany()
+                        .HasForeignKey("AcademicTrackId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AcademicTrack");
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("StageConfig");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationStageConfig", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationPlanVersion", "PlanVersion")
+                        .WithMany("Stages")
+                        .HasForeignKey("EvaluationPlanVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PlanVersion");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationStageRubricCriterion", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany("RubricCriteria")
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StageConfig");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.ExceptionAuditLog", b =>
@@ -4264,6 +5712,17 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("RequestedByUser");
 
                     b.Navigation("TargetUser");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.FlexibleRequirementGroup", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany("FlexibleGroups")
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StageConfig");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.HodAppointmentHistory", b =>
@@ -4593,6 +6052,67 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("ProjectIdea");
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.RequirementSubmission", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationRequirement", "Requirement")
+                        .WithMany()
+                        .HasForeignKey("RequirementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "SubmittedByUser")
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("Requirement");
+
+                    b.Navigation("ReviewedByUser");
+
+                    b.Navigation("StageConfig");
+
+                    b.Navigation("SubmittedByUser");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.RequirementSubmissionVersion", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.RequirementSubmission", "RequirementSubmission")
+                        .WithMany("Versions")
+                        .HasForeignKey("RequirementSubmissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "SubmittedByUser")
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("RequirementSubmission");
+
+                    b.Navigation("SubmittedByUser");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.SemesterTerm", b =>
                 {
                     b.HasOne("ProjectHub.Domain.Entities.AcademicSession", "AcademicSession")
@@ -4635,6 +6155,25 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("AssignedToUser");
 
                     b.Navigation("ProjectTeam");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.StageDependency", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationPlanVersion", "PlanVersion")
+                        .WithMany("Dependencies")
+                        .HasForeignKey("EvaluationPlanVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PlanVersion");
+
+                    b.Navigation("StageConfig");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.StudentAcademicEnrollment", b =>
@@ -4820,6 +6359,25 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("VerifiedByUser");
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamArtifactSelection", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.FlexibleRequirementGroup", "FlexibleGroup")
+                        .WithMany()
+                        .HasForeignKey("FlexibleGroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("FlexibleGroup");
+
+                    b.Navigation("ProjectTeam");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamInvitation", b =>
                 {
                     b.HasOne("ProjectHub.Domain.Entities.CollegeTenant", "College")
@@ -4916,6 +6474,10 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "RecipientUser")
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId");
+
                     b.HasOne("ProjectHub.Domain.Entities.UserAccount", "SenderUser")
                         .WithMany()
                         .HasForeignKey("SenderUserId")
@@ -4923,6 +6485,8 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("ProjectTeam");
+
+                    b.Navigation("RecipientUser");
 
                     b.Navigation("SenderUser");
                 });
@@ -5001,6 +6565,93 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("ReviewedByUser");
 
                     b.Navigation("SubmittedByUser");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamRequirementOverride", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationRequirement", "Requirement")
+                        .WithMany()
+                        .HasForeignKey("RequirementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("Requirement");
+
+                    b.Navigation("StageConfig");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamStageEvaluationRecord", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "EvaluatorUser")
+                        .WithMany()
+                        .HasForeignKey("EvaluatorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageRubricCriterion", "RubricCriterion")
+                        .WithMany()
+                        .HasForeignKey("RubricCriterionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.UserAccount", "StudentUser")
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("EvaluatorUser");
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("RubricCriterion");
+
+                    b.Navigation("StageConfig");
+
+                    b.Navigation("StudentUser");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.TeamStageProgress", b =>
+                {
+                    b.HasOne("ProjectHub.Domain.Entities.ProjectTeam", "ProjectTeam")
+                        .WithMany()
+                        .HasForeignKey("ProjectTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ProjectHub.Domain.Entities.EvaluationStageConfig", "StageConfig")
+                        .WithMany()
+                        .HasForeignKey("StageConfigId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTeam");
+
+                    b.Navigation("StageConfig");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.TeamVivaDefenseSchedule", b =>
@@ -5228,9 +6879,30 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("Users");
                 });
 
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlan", b =>
+                {
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationPlanVersion", b =>
+                {
+                    b.Navigation("Dependencies");
+
+                    b.Navigation("Stages");
+                });
+
             modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationRubric", b =>
                 {
                     b.Navigation("Criteria");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.EvaluationStageConfig", b =>
+                {
+                    b.Navigation("FlexibleGroups");
+
+                    b.Navigation("Requirements");
+
+                    b.Navigation("RubricCriteria");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.Master.MasterBranch", b =>
@@ -5302,6 +6974,11 @@ namespace ProjectHub.Infrastructure.Persistence.Migrations
                     b.Navigation("Tasks");
 
                     b.Navigation("WeeklyLogs");
+                });
+
+            modelBuilder.Entity("ProjectHub.Domain.Entities.RequirementSubmission", b =>
+                {
+                    b.Navigation("Versions");
                 });
 
             modelBuilder.Entity("ProjectHub.Domain.Entities.SemesterTerm", b =>

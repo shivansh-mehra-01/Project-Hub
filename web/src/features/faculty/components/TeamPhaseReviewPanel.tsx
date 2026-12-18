@@ -1,14 +1,18 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, Lock, Save, Send } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Download, ExternalLink, Lock, Save, Send, SlidersHorizontal, Unlock, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { Input } from "@/design-system/components/Input";
-import { dynamicEvalApi, TeamPhaseStatusDto } from "@/lib/api/dynamicEvalApi";
+import {
+  evaluationWorkflowApi,
+  type TeamEvaluationJourneyDto,
+  type TeamStageJourneyDto,
+} from "@/lib/api/evaluationWorkflowApi";
 import { showToast } from "@/lib/toast";
+import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 
 interface TeamMemberLite {
   userId: string;
@@ -18,97 +22,172 @@ interface TeamMemberLite {
 
 interface TeamPhaseReviewPanelProps {
   teamId: string;
-  members: TeamMemberLite[];
+  members?: TeamMemberLite[];
   onlyEvaluatorType?: "FacultyGuide" | "VivaPanel";
+  reviewRoleMode?: "guide" | "evaluator" | "all";
+  onUpdated?: () => void | Promise<void>;
 }
 
 export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
   teamId,
-  members,
+  members = [],
   onlyEvaluatorType,
+  reviewRoleMode = "all",
+  onUpdated,
 }) => {
-  const queryClient = useQueryClient();
+  const [journey, setJourney] = useState<TeamEvaluationJourneyDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [remarksByKey, setRemarksByKey] = useState<Record<string, string>>({});
+  const [manualMarksBySubId, setManualMarksBySubId] = useState<Record<string, number>>({});
   const [scoreInputs, setScoreInputs] = useState<Record<string, number>>({});
-  const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
-  const [submittingAction, setSubmittingAction] = useState<{ phaseId: string; lock: boolean } | null>(null);
-  const [reviewingAction, setReviewingAction] = useState<{ id: string; action: "approve" | "revision" | "unlock" } | null>(null);
-  const [revNoteMap, setRevNoteMap] = useState<Record<string, string>>({});
+  const [stageRemarks, setStageRemarks] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [customizingStageId, setCustomizingStageId] = useState<string | null>(null);
+  const [overrideDrafts, setOverrideDrafts] = useState<
+    Record<string, { isRemoved: boolean; customTitle: string; customMaxMarks: number }>
+  >({});
+  const [autoRedistribute, setAutoRedistribute] = useState(true);
+  const [customizeReason, setCustomizeReason] = useState("");
 
-  const phasesQuery = useQuery({
-    queryKey: ["team", "dynamic-phases", teamId],
-    queryFn: () => dynamicEvalApi.getTeamPhases(teamId).catch(() => [] as TeamPhaseStatusDto[]),
-    enabled: Boolean(teamId),
-  });
-
-  const phases = phasesQuery.data ?? [];
-  const loading = phasesQuery.isLoading;
+  const loadJourney = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const data = await evaluationWorkflowApi.getTeamJourney(teamId);
+      setJourney(data);
+      const initScores: Record<string, number> = {};
+      for (const st of data.stages) {
+        for (const rec of st.evaluationRecords) {
+          const key = `${st.stageConfigId}:${rec.rubricCriterionId || "STAGE"}:${rec.studentUserId || "TEAM"}`;
+          initScores[key] = rec.score;
+        }
+      }
+      setScoreInputs(initScores);
+    } catch {
+      setJourney(null);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [teamId]);
 
   useEffect(() => {
-    if (!phasesQuery.data) return;
-    const initScores: Record<string, number> = {};
-    for (const p of phasesQuery.data) {
-      for (const s of p.scores) {
-        const key = `${p.phaseId}:${s.criterionId}:${s.studentUserId || "TEAM"}`;
-        initScores[key] = s.score;
-      }
+    void loadJourney();
+  }, [loadJourney]);
+
+  useTeamFormationRealtime((evt) => {
+    if (evt.eventType?.startsWith("Evaluation") && (!evt.teamId || evt.teamId === teamId)) {
+      void loadJourney(true);
+      void onUpdated?.();
     }
-    setScoreInputs(initScores);
-  }, [phasesQuery.data]);
+  });
 
-  const loadPhases = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["team", "dynamic-phases", teamId] });
-  };
-
-  const handleReviewSubmission = async (submissionId: string, approve: boolean) => {
-    const note = revNoteMap[submissionId]?.trim();
-    if (!approve && !note) {
-      showToast("Please enter revision remarks before returning.", "error");
+  const handleReviewSubmission = async (
+    submissionId: string,
+    decision: "Approve" | "RequestChanges" | "Reject",
+    awardedMarks?: number
+  ) => {
+    const note = (remarksByKey[submissionId] || "").trim();
+    if (decision !== "Approve" && !note) {
+      showToast("Please enter feedback remarks before requesting changes or rejecting.", "error");
       return;
     }
     try {
-      setReviewingAction({ id: submissionId, action: approve ? "approve" : "revision" });
-      await dynamicEvalApi.reviewSubmission(submissionId, approve, note);
-      showToast(approve ? "Submission approved." : "Revision requested.", "success");
-      await loadPhases();
+      setBusyKey(submissionId);
+      const res = await evaluationWorkflowApi.reviewSubmission(
+        submissionId,
+        decision,
+        note || undefined,
+        decision === "Approve" ? awardedMarks : undefined
+      );
+      showToast(
+        decision === "Approve"
+          ? `Approved! ${res.awardedMarks > 0 ? `(${res.awardedMarks} marks awarded)` : ""}`
+          : `Submission marked as ${decision}.`,
+        "success"
+      );
+      await loadJourney(true);
+      await onUpdated?.();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       showToast(msg || "Could not review submission.", "error");
     } finally {
-      setReviewingAction(null);
+      setBusyKey(null);
     }
   };
 
-  const handleUnlockSubmission = async (submissionId: string) => {
+  const handleReviewArtifactSelection = async (
+    selectionId: string,
+    decision: "Approve" | "RequestChanges" | "Reject"
+  ) => {
+    const note = (remarksByKey[selectionId] || "").trim();
+    if (decision !== "Approve" && !note) {
+      showToast("Feedback remarks are required.", "error");
+      return;
+    }
     try {
-      setReviewingAction({ id: submissionId, action: "unlock" });
-      await dynamicEvalApi.unlockSubmission(submissionId, "Unlocked by Faculty Guide for re-upload.");
-      showToast("Deliverable unlocked. Students can now re-upload.", "success");
-      await loadPhases();
+      setBusyKey(selectionId);
+      await evaluationWorkflowApi.reviewArtifactSelection(selectionId, decision, note || undefined);
+      showToast(`Artifact selection ${decision}.`, "success");
+      await loadJourney(true);
+      await onUpdated?.();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showToast(msg || "Could not unlock submission.", "error");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      showToast(msg || "Could not review artifact selection.", "error");
     } finally {
-      setReviewingAction(null);
+      setBusyKey(null);
     }
   };
 
-  const handleSubmitScores = async (phase: TeamPhaseStatusDto, lockScores: boolean) => {
-    const entries: { criterionId: string; studentUserId?: string | null; score: number }[] = [];
-    for (const crit of phase.criteria) {
+  const handleReviewAdjustment = async (
+    adjustmentId: string,
+    decision: "Approve" | "Recommend" | "RequestChanges" | "Reject"
+  ) => {
+    const note = (remarksByKey[adjustmentId] || "").trim();
+    if ((decision === "RequestChanges" || decision === "Reject") && !note) {
+      showToast("Feedback remarks are required.", "error");
+      return;
+    }
+    try {
+      setBusyKey(adjustmentId);
+      await evaluationWorkflowApi.reviewAdjustmentRequest(adjustmentId, decision, note || undefined);
+      showToast(`Adjustment request updated (${decision}).`, "success");
+      await loadJourney(true);
+      await onUpdated?.();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      showToast(msg || "Could not review adjustment request.", "error");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSubmitScores = async (stage: TeamStageJourneyDto, finalize: boolean) => {
+    const entries: { rubricCriterionId?: string | null; studentUserId?: string | null; score: number }[] = [];
+    for (const crit of stage.rubricCriteria) {
       if (!crit.id) continue;
       if (crit.scoringType === "Individual") {
-        for (const m of members) {
-          const key = `${phase.phaseId}:${crit.id}:${m.userId}`;
+        const effectiveMembers = members.length > 0 ? members : (journey?.members || []);
+        for (const m of effectiveMembers) {
+          const key = `${stage.stageConfigId}:${crit.id}:${m.userId}`;
           entries.push({
-            criterionId: crit.id,
+            rubricCriterionId: crit.id,
             studentUserId: m.userId,
             score: Number(scoreInputs[key] ?? 0),
           });
         }
       } else {
-        const key = `${phase.phaseId}:${crit.id}:TEAM`;
+        const key = `${stage.stageConfigId}:${crit.id}:TEAM`;
         entries.push({
-          criterionId: crit.id,
+          rubricCriterionId: crit.id,
           studentUserId: null,
           score: Number(scoreInputs[key] ?? 0),
         });
@@ -116,344 +195,657 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
     }
 
     try {
-      setSubmittingAction({ phaseId: phase.phaseId, lock: lockScores });
-      await dynamicEvalApi.submitPhaseScores(teamId, phase.phaseId, {
+      setBusyKey(stage.stageConfigId);
+      await evaluationWorkflowApi.evaluateStage(teamId, stage.stageConfigId, {
         scores: entries,
-        remarks: remarksMap[phase.phaseId]?.trim(),
-        lockScores,
+        remarks: stageRemarks[stage.stageConfigId] || undefined,
+        finalize,
+        publish: false,
       });
-      showToast(lockScores ? "Marks submitted and locked." : "Draft marks saved.", "success");
-      await loadPhases();
+      showToast(finalize ? "Evaluation finalized." : "Draft marks saved.", "success");
+      await loadJourney(true);
+      await onUpdated?.();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showToast(msg || "Could not save marks.", "error");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      showToast(msg || "Could not save evaluation marks.", "error");
     } finally {
-      setSubmittingAction(null);
+      setBusyKey(null);
+    }
+  };
+
+  const openCustomizeMode = (stage: TeamStageJourneyDto) => {
+    if (customizingStageId === stage.stageConfigId) {
+      setCustomizingStageId(null);
+      return;
+    }
+    const init: Record<string, { isRemoved: boolean; customTitle: string; customMaxMarks: number }> = {};
+    for (const r of stage.requirements) {
+      if (!r.requirement.id || r.requirement.flexibleGroupId) continue;
+      init[r.requirement.id] = {
+        isRemoved: Boolean(r.isRemovedForTeam),
+        customTitle: r.requirement.title,
+        customMaxMarks: r.requirement.maxMarks,
+      };
+    }
+    setOverrideDrafts(init);
+    setCustomizeReason("");
+    setCustomizingStageId(stage.stageConfigId);
+  };
+
+  const handleSaveCustomization = async (stage: TeamStageJourneyDto) => {
+    try {
+      setBusyKey(`custom-${stage.stageConfigId}`);
+      const overrides = Object.entries(overrideDrafts).map(([requirementId, val]) => ({
+        requirementId,
+        isRemoved: val.isRemoved,
+        customTitle: val.customTitle,
+        customMaxMarks: val.customMaxMarks,
+      }));
+      await evaluationWorkflowApi.customizeStageRequirements(teamId, stage.stageConfigId, {
+        overrides,
+        autoRedistribute,
+        reason: customizeReason.trim() || "Customized for project scope",
+      });
+      showToast("Team requirements updated and marks balanced.", "success");
+      setCustomizingStageId(null);
+      await loadJourney(true);
+      await onUpdated?.();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      showToast(msg || "Could not update team requirements.", "error");
+    } finally {
+      setBusyKey(null);
     }
   };
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="py-10 text-center text-sm text-slate-500">
-          Loading evaluation phases...
-        </CardContent>
-      </Card>
+      <div className="p-6 text-center text-sm text-slate-500 animate-pulse">
+        Loading evaluation review workspace...
+      </div>
     );
   }
 
-  const visiblePhases = onlyEvaluatorType
-    ? phases.filter((p) => p.evaluatorType === onlyEvaluatorType)
-    : phases;
-
-  if (visiblePhases.length === 0) {
+  if (!journey || journey.stages.length === 0) {
     return (
       <Card>
-        <CardContent className="py-10 text-center space-y-1.5">
-          <p className="text-sm font-semibold text-slate-800">
-            Evaluation Plan Not Configured Yet
-          </p>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {onlyEvaluatorType === "VivaPanel"
-              ? "No Viva Panel evaluation stages have been configured for this project window yet."
-              : "The HOD or Project Coordinator has not created an evaluation plan for this project window yet. Once stages and rubrics are published, deliverables and grading forms will appear here."}
-          </p>
+        <CardContent className="p-6 text-sm text-slate-500 text-center">
+          No published evaluation plan is active for this team yet.
         </CardContent>
       </Card>
     );
   }
+
+  const visibleStages = journey.stages.filter((s) => {
+    if (onlyEvaluatorType && s.evaluatorType !== onlyEvaluatorType) return false;
+    if (statusFilter === "AWAITING_REVIEW") return s.status === "AwaitingReview" || s.status === "ReadyForEvaluation";
+    if (statusFilter === "COMPLETED") return s.status === "Completed" || s.status === "Evaluated";
+    return true;
+  });
 
   return (
     <div className="space-y-4">
-      {visiblePhases.map((phase) => {
-        const sub = phase.submission;
-        const isGraded = phase.isGraded !== false && phase.maxMarks > 0;
-        const startNotReached = Boolean(
-          phase.startDateUtc && new Date() < new Date(phase.startDateUtc)
-        );
-        const fmtDate = (iso?: string | null) =>
-          iso
-            ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
-            : null;
-        const windowLabel =
-          phase.startDateUtc || phase.dueDateUtc
-            ? `${fmtDate(phase.startDateUtc) || "Now"} – ${fmtDate(phase.dueDateUtc) || "No due date"}`
-            : null;
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">
+            Evaluation Review Workspace — {journey.teamCode}
+          </h3>
+          <p className="text-xs text-slate-500">
+            Total Earned: <strong>{journey.provisionalMarksEarned}</strong> / {journey.declaredMaxMarks} marks
+          </p>
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
+        >
+          <option value="ALL">All Stages ({journey.stages.length})</option>
+          <option value="AWAITING_REVIEW">Awaiting Review</option>
+          <option value="COMPLETED">Completed / Evaluated</option>
+        </select>
+      </div>
 
-        return (
-          <Card key={phase.phaseId} className="border-slate-200 bg-white">
-            <CardContent className="p-4 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                    {phase.orderIndex}
-                  </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">{phase.name}</h4>
-                    <p className="text-xs text-slate-500">
-                      Evaluator: {phase.evaluatorType === "VivaPanel" ? "Viva Panel" : "Faculty Guide"}
-                      {windowLabel ? ` · ${windowLabel}` : ""}
-                      {isGraded ? ` · ${phase.maxMarks} Marks` : " · Un-graded (Approval Only)"}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!isGraded ? (
-                    <Badge variant="neutral" size="sm">Un-graded</Badge>
-                  ) : phase.isPhaseLocked ? (
-                    <Badge variant="success" size="sm">
-                      <Lock className="w-3 h-3 mr-1" />
-                      Marks Locked ({phase.totalAwarded}/{phase.maxMarks})
-                    </Badge>
-                  ) : (
-                    <Badge variant="neutral" size="sm">Max: {phase.maxMarks} Marks</Badge>
-                  )}
+      {visibleStages.map((stage) => (
+        <Card key={stage.stageConfigId} className="border-slate-200 bg-white shadow-xs">
+          <CardContent className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                {stage.isUnlocked ? (
+                  <Unlock className="w-4 h-4 text-emerald-600" />
+                ) : (
+                  <Lock className="w-4 h-4 text-amber-600" />
+                )}
+                <h4 className="text-base font-bold text-slate-900">
+                  Stage {stage.orderIndex}: {stage.title}
+                </h4>
+                <Badge
+                  variant={
+                    stage.status === "Completed" || stage.status === "Evaluated"
+                      ? "success"
+                      : stage.status === "AwaitingReview" || stage.status === "ReadyForEvaluation"
+                        ? "warning"
+                        : "neutral"
+                  }
+                >
+                  {stage.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-3">
+                {stage.requirements.some((r) => !r.requirement.flexibleGroupId) && (
+                  <Button variant="secondary" size="sm" onClick={() => openCustomizeMode(stage)}>
+                    <SlidersHorizontal className="w-3.5 h-3.5 mr-1" />
+                    {customizingStageId === stage.stageConfigId ? "Close Customize" : "Customize for Team"}
+                  </Button>
+                )}
+                <div className="text-xs font-semibold text-slate-700">
+                  Marks: {stage.finalMarks} / {stage.originalMaxMarks}
                 </div>
               </div>
+            </div>
 
-              {/* Deliverable Review */}
-              {phase.requiresDeliverable && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-semibold text-slate-800">
-                        Deliverable: {phase.deliverableLabel || "Document"}
-                      </span>
-                      {sub ? (
-                        <div className="mt-0.5 space-y-1">
-                          {sub.fileName && (
-                            <p className="text-slate-600">
-                              {sub.fileName} · uploaded by {sub.submittedByName}
-                            </p>
-                          )}
-                          {sub.links && sub.links.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {sub.links.map((l, idx) => (
-                                <a
-                                  key={l.id || idx}
-                                  href={l.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:underline"
-                                >
-                                  {l.title}: {l.url}
-                                </a>
-                              ))}
-                            </div>
+            {customizingStageId === stage.stageConfigId && (
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900">Customize Requirements for {journey.teamCode}</div>
+                    <div className="text-slate-600">
+                      Remove irrelevant items or rename them. Removed marks can auto-balance across remaining items.
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={autoRedistribute}
+                      onChange={(e) => setAutoRedistribute(e.target.checked)}
+                    />
+                    Auto-Balance Marks
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  {stage.requirements
+                    .filter((r) => !r.requirement.flexibleGroupId && r.requirement.id)
+                    .map((r) => {
+                      const rid = r.requirement.id!;
+                      const draft = overrideDrafts[rid] || {
+                        isRemoved: false,
+                        customTitle: r.requirement.title,
+                        customMaxMarks: r.requirement.maxMarks,
+                      };
+                      const isApproved = r.submission?.status === "Approved";
+                      return (
+                        <div key={rid} className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-slate-200">
+                          <div className="col-span-2 flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              disabled={isApproved}
+                              checked={!draft.isRemoved}
+                              onChange={(e) =>
+                                setOverrideDrafts((p) => ({
+                                  ...p,
+                                  [rid]: { ...draft, isRemoved: !e.target.checked },
+                                }))
+                              }
+                            />
+                            <span className={draft.isRemoved ? "text-rose-600 font-semibold" : "text-slate-700"}>
+                              {draft.isRemoved ? "Removed" : "Active"}
+                            </span>
+                          </div>
+                          <div className="col-span-7">
+                            <Input
+                              disabled={draft.isRemoved}
+                              value={draft.customTitle}
+                              onChange={(e) =>
+                                setOverrideDrafts((p) => ({
+                                  ...p,
+                                  [rid]: { ...draft, customTitle: e.target.value },
+                                }))
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="col-span-3 flex items-center gap-1">
+                            <Input
+                              type="number"
+                              disabled={draft.isRemoved || autoRedistribute || isApproved}
+                              value={draft.customMaxMarks}
+                              onChange={(e) =>
+                                setOverrideDrafts((p) => ({
+                                  ...p,
+                                  [rid]: { ...draft, customMaxMarks: Number(e.target.value) },
+                                }))
+                              }
+                              className="h-8 text-xs text-center"
+                            />
+                            <span className="text-slate-400">m</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <Input
+                    placeholder="Reason (e.g. NoSQL project — ERD removed)"
+                    value={customizeReason}
+                    onChange={(e) => setCustomizeReason(e.target.value)}
+                    className="h-8 text-xs flex-1 min-w-[220px]"
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busyKey === `custom-${stage.stageConfigId}`}
+                    onClick={() => handleSaveCustomization(stage)}
+                  >
+                    <Save className="w-3.5 h-3.5 mr-1" /> Save Team Customization
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {!stage.isUnlocked && stage.lockReasons.length > 0 && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                <strong>Stage Locked:</strong> {stage.lockReasons.join(" • ")}
+              </div>
+            )}
+
+            {/* Flexible Artifact Selections & Uploads */}
+            {stage.flexibleGroups.map((fg) => {
+              const backingReq = stage.requirements.find((r) => r.requirement.flexibleGroupId === fg.group.id)?.requirement;
+              return (
+                <div key={fg.group.id} className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-900">{fg.group.name}</span>
+                    <Badge variant={fg.isCompleted ? "success" : "warning"}>
+                      {fg.approvedCount} / {fg.group.minRequiredSelections} Approved ({fg.earnedMarks}m)
+                    </Badge>
+                  </div>
+                  {fg.selections.map((sel) => (
+                    <div key={sel.id} className="p-3 rounded-lg bg-white border border-slate-200 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-slate-900">{sel.artifactLabel}</span>
+                          <Badge variant={sel.approvalStatus === "Approved" ? "success" : "neutral"} className="ml-2">
+                            Selection: {sel.approvalStatus}
+                          </Badge>
+                          {sel.submission && (
+                            <Badge variant={sel.submission.status === "Approved" ? "success" : "info"} className="ml-2">
+                              Upload: {sel.submission.status} ({sel.submission.awardedMarks}m)
+                            </Badge>
                           )}
                         </div>
-                      ) : (
-                        <p className="text-slate-500 mt-0.5">Not uploaded by students yet.</p>
+                        {sel.approvalStatus !== "Approved" && (
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              placeholder="Feedback..."
+                              value={remarksByKey[sel.id] || ""}
+                              onChange={(e) => setRemarksByKey((p) => ({ ...p, [sel.id]: e.target.value }))}
+                              className="h-7 text-xs w-40"
+                            />
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={busyKey === sel.id}
+                              onClick={() => handleReviewArtifactSelection(sel.id, "Approve")}
+                            >
+                              Approve Selection
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={busyKey === sel.id}
+                              onClick={() => handleReviewArtifactSelection(sel.id, "RequestChanges")}
+                            >
+                              Changes
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {sel.submission && sel.submission.status !== "Approved" && backingReq && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex items-center gap-2">
+                            {sel.submission.versions[0]?.fileName && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const v = sel.submission!.versions[0];
+                                  void evaluationWorkflowApi.openSubmissionVersion(v.id, v.fileName).catch((err) => {
+                                    showToast(err instanceof Error ? err.message : "Could not open file.", "error");
+                                  });
+                                }}
+                                className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 font-semibold transition"
+                              >
+                                <Download className="w-3.5 h-3.5" /> {sel.submission.versions[0].fileName}
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              placeholder="Review remarks..."
+                              value={remarksByKey[sel.submission.id] || ""}
+                              onChange={(e) => setRemarksByKey((p) => ({ ...p, [sel.submission!.id]: e.target.value }))}
+                              className="h-7 text-xs w-44"
+                            />
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={busyKey === sel.submission.id}
+                              onClick={() => handleReviewSubmission(sel.submission!.id, "Approve")}
+                            >
+                              Approve (+{fg.group.marksPerArtifact}m)
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={busyKey === sel.submission.id}
+                              onClick={() => handleReviewSubmission(sel.submission!.id, "RequestChanges")}
+                            >
+                              Request Changes
+                            </Button>
+                          </div>
+                        </div>
                       )}
                     </div>
-                    {sub && (
-                      <div className="flex items-center gap-2">
-                        <Badge
-                          variant={
-                            sub.status === "Approved"
-                              ? "success"
-                              : sub.status === "RevisionRequested"
-                              ? "warning"
-                              : "info"
-                          }
-                          size="sm"
-                        >
-                          {sub.status}
-                        </Badge>
-                        {sub.fileName && (
-                          <a href={dynamicEvalApi.downloadSubmissionUrl(sub.id)} target="_blank" rel="noreferrer">
-                            <Button variant="secondary" size="sm">
-                              <Download className="w-3.5 h-3.5 mr-1" />
-                              Download
-                            </Button>
-                          </a>
+                  ))}
+                </div>
+              );
+            })}
+
+            {/* Standard Requirements */}
+            <div className="space-y-2.5">
+              {stage.requirements
+                .filter((r) => !r.requirement.flexibleGroupId)
+                .map(({ requirement: req, submission: sub, activeAdjustment: adj }) => {
+                  const latestVer = sub?.versions?.[0];
+                  return (
+                    <div
+                      key={req.id}
+                      className={`p-3.5 rounded-xl border space-y-2.5 text-xs transition ${
+                        sub?.status === "Approved"
+                          ? "border-emerald-200 bg-emerald-50/35"
+                          : sub && sub.status !== "Exempted"
+                            ? "border-slate-300 bg-slate-100/75 shadow-2xs"
+                            : "border-slate-200 bg-slate-50/70"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-sm text-slate-900">{req.title}</span>
+                          <Badge
+                            variant={
+                              sub?.status === "Approved"
+                                ? "success"
+                                : sub?.status === "ChangesRequested"
+                                  ? "warning"
+                                  : sub?.status === "Submitted" || sub?.status === "UnderReview"
+                                    ? "info"
+                                    : sub?.status === "Rejected"
+                                      ? "danger"
+                                      : "neutral"
+                            }
+                            className="ml-2"
+                          >
+                            {(sub?.status || "Not Submitted").replace(/([a-z])([A-Z])/g, "$1 $2")}
+                          </Badge>
+                          {req.maxMarks > 0 && (
+                            <span className="ml-2 text-slate-600 font-semibold">
+                              {sub?.awardedMarks ?? 0} / {req.maxMarks} marks
+                            </span>
+                          )}
+                        </div>
+                        {latestVer && (
+                          <div className="flex items-center gap-3">
+                            {latestVer.fileName && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void evaluationWorkflowApi
+                                    .openSubmissionVersion(latestVer.id, latestVer.fileName)
+                                    .catch((err) => {
+                                      showToast(err instanceof Error ? err.message : "Could not open file.", "error");
+                                    });
+                                }}
+                                className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 font-semibold transition"
+                              >
+                                <Download className="w-3.5 h-3.5" /> {latestVer.fileName}
+                              </button>
+                            )}
+                            {latestVer.externalUrl && (
+                              <a
+                                href={latestVer.externalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-sky-700 hover:underline inline-flex items-center gap-1 font-semibold"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Open Link
+                              </a>
+                            )}
+                          </div>
                         )}
+                      </div>
+
+                      {adj && (adj.status === "PendingReview" || adj.status === "UnderReview") && (
+                        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                          <div>
+                            <strong>{adj.requestType === "NaExemption" ? "N/A Exemption" : "Alternative"} Request:</strong>{" "}
+                            {adj.reason} — <em>{adj.justification}</em>
+                            {adj.proposedAlternativeTitle && (
+                              <div className="mt-0.5 text-slate-700">Proposed: {adj.proposedAlternativeTitle}</div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                              placeholder="Remarks..."
+                              value={remarksByKey[adj.id] || ""}
+                              onChange={(e) => setRemarksByKey((p) => ({ ...p, [adj.id]: e.target.value }))}
+                              className="h-7 text-xs w-48"
+                            />
+                            {adj.requiresAdminApproval ? (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={busyKey === adj.id}
+                                onClick={() => handleReviewAdjustment(adj.id, "Recommend")}
+                              >
+                                Recommend to HOD/Coordinator
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={busyKey === adj.id}
+                                onClick={() => handleReviewAdjustment(adj.id, "Approve")}
+                              >
+                                Approve Alternative
+                              </Button>
+                            )}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={busyKey === adj.id}
+                              onClick={() => handleReviewAdjustment(adj.id, "Reject")}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {sub && sub.status !== "Approved" && sub.status !== "Exempted" && (() => {
+                        const isManualReq = req.evaluationMethod === "ManualMarks";
+                        const canActOnReq =
+                          reviewRoleMode === "all" ||
+                          (reviewRoleMode === "guide" && !isManualReq) ||
+                          (reviewRoleMode === "evaluator" && isManualReq);
+                        if (!canActOnReq) {
+                          return (
+                            <div className="pt-2 border-t border-slate-200/80 text-[11px] font-medium text-slate-500">
+                              {isManualReq
+                                ? "Manual marking is restricted to HOD / Authorized Evaluator."
+                                : "Document review & approval is handled by the assigned Faculty Guide."}
+                            </div>
+                          );
+                        }
+                        return (
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/80">
+                          <Input
+                            placeholder="Review feedback (required for changes/reject)..."
+                            value={remarksByKey[sub.id] || ""}
+                            onChange={(e) => setRemarksByKey((p) => ({ ...p, [sub.id]: e.target.value }))}
+                            className="h-9 text-xs flex-1 min-w-[220px] bg-white border-slate-300 text-slate-900 placeholder:text-slate-500"
+                          />
+                          {req.evaluationMethod === "ManualMarks" && req.maxMarks > 0 && (
+                            <div className="flex items-center gap-1">
+                              <Input
+                                type="number"
+                                min={0}
+                                max={req.maxMarks}
+                                value={manualMarksBySubId[sub.id] ?? req.maxMarks}
+                                onChange={(e) =>
+                                  setManualMarksBySubId((p) => ({ ...p, [sub.id]: Number(e.target.value) }))
+                                }
+                                className="h-8 w-20 text-xs text-center"
+                              />
+                              <span className="text-xs text-slate-500">/ {req.maxMarks}m</span>
+                            </div>
+                          )}
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busyKey === sub.id}
+                            onClick={() =>
+                              handleReviewSubmission(
+                                sub.id,
+                                "Approve",
+                                req.evaluationMethod === "ManualMarks"
+                                  ? manualMarksBySubId[sub.id] ?? req.maxMarks
+                                  : undefined
+                              )
+                            }
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                            Approve{" "}
+                            {req.maxMarks > 0
+                              ? `(+${
+                                  req.evaluationMethod === "ManualMarks"
+                                    ? manualMarksBySubId[sub.id] ?? req.maxMarks
+                                    : req.maxMarks
+                                }m)`
+                              : ""}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyKey === sub.id}
+                            onClick={() => handleReviewSubmission(sub.id, "RequestChanges")}
+                          >
+                            Request Changes
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyKey === sub.id}
+                            onClick={() => handleReviewSubmission(sub.id, "Reject")}
+                          >
+                            <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                          </Button>
+                        </div>
+                        );
+                      })()}
+                    </div>
+                  );
+                })}
+            </div>
+
+            {/* Rubric Scoring (HOD / Evaluator only, not Guide-only mode) */}
+            {reviewRoleMode !== "guide" && stage.rubricCriteria.length > 0 && stage.canCurrentUserScore && stage.isUnlocked && (
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Rubric Assessment
+                </h5>
+                {stage.rubricCriteria.map((crit) => (
+                  <div key={crit.id} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-semibold text-slate-800">
+                      <span>{crit.title} ({crit.scoringType})</span>
+                      <span>Max: {crit.maxMarks}</span>
+                    </div>
+                    {crit.scoringType === "Individual" ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(members.length > 0 ? members : journey?.members || []).map((m) => {
+                          const key = `${stage.stageConfigId}:${crit.id}:${m.userId}`;
+                          return (
+                            <div key={m.userId} className="flex items-center justify-between gap-2 bg-white p-2 rounded border border-slate-200">
+                              <span className="text-xs text-slate-700 truncate">{m.fullName}</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={crit.maxMarks}
+                                value={scoreInputs[key] ?? 0}
+                                onChange={(e) => setScoreInputs((p) => ({ ...p, [key]: Number(e.target.value) }))}
+                                className="h-7 w-20 text-xs"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between bg-white p-2 rounded border border-slate-200">
+                        <span className="text-xs text-slate-700">Team Score</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={crit.maxMarks}
+                          value={scoreInputs[`${stage.stageConfigId}:${crit.id}:TEAM`] ?? 0}
+                          onChange={(e) =>
+                            setScoreInputs((p) => ({
+                              ...p,
+                              [`${stage.stageConfigId}:${crit.id}:TEAM`]: Number(e.target.value),
+                            }))
+                          }
+                          className="h-7 w-20 text-xs"
+                        />
                       </div>
                     )}
                   </div>
-
-                  {sub && sub.status !== "Approved" && (
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                      <Input
-                        value={revNoteMap[sub.id] || ""}
-                        onChange={(e) => setRevNoteMap((prev) => ({ ...prev, [sub.id]: e.target.value }))}
-                        placeholder="Optional approval note or required revision remarks..."
-                        className="h-8 text-xs flex-1"
-                      />
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "approve"}
-                          disabled={reviewingAction?.id === sub.id}
-                          onClick={() => void handleReviewSubmission(sub.id, true)}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                          Approve
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "revision"}
-                          disabled={reviewingAction?.id === sub.id}
-                          onClick={() => void handleReviewSubmission(sub.id, false)}
-                        >
-                          Request Revision
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                  {sub && sub.status === "Approved" && (
-                    <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
-                      <span>Approved &amp; locked — students cannot replace this document.</span>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        isLoading={reviewingAction?.id === sub.id && reviewingAction.action === "unlock"}
-                        disabled={reviewingAction?.id === sub.id}
-                        onClick={() => void handleUnlockSubmission(sub.id)}
-                      >
-                        Unlock for Re-upload
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Scoring Form (only for graded stages) */}
-              {!isGraded ? (
-                <p className="text-xs text-slate-500">
-                  This stage is un-graded (deliverable review &amp; approval only).
-                </p>
-              ) : startNotReached && phase.canCurrentUserScore ? (
-                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  Evaluation window opens on {fmtDate(phase.startDateUtc)}. Scoring will be enabled once the stage starts.
-                </p>
-              ) : phase.canCurrentUserScore && !phase.isPhaseLocked ? (
-                <div className="space-y-3 pt-1">
-                  <p className="text-xs font-semibold text-slate-800">Award Marks</p>
-                  {phase.criteria.map((crit) => {
-                    if (!crit.id) return null;
-                    if (crit.scoringType === "Team") {
-                      const key = `${phase.phaseId}:${crit.id}:TEAM`;
-                      return (
-                        <div
-                          key={crit.id}
-                          className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-slate-200 text-xs"
-                        >
-                          <div>
-                            <p className="font-medium text-slate-900">{crit.title}</p>
-                            <p className="text-slate-500">Team Score (Max {crit.maxMarks})</p>
-                          </div>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={crit.maxMarks}
-                            step="0.5"
-                            value={scoreInputs[key] ?? ""}
-                            onChange={(e) =>
-                              setScoreInputs((prev) => ({
-                                ...prev,
-                                [key]: Math.min(crit.maxMarks, Math.max(0, Number(e.target.value) || 0)),
-                              }))
-                            }
-                            className="w-24 h-8 text-xs text-right font-mono"
-                          />
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div
-                        key={crit.id}
-                        className="p-2.5 rounded-lg border border-slate-200 space-y-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-slate-900">{crit.title}</span>
-                          <span className="text-slate-500">Individual (Max {crit.maxMarks} each)</span>
-                        </div>
-                        <div className="space-y-1.5">
-                          {members.map((m) => {
-                            const key = `${phase.phaseId}:${crit.id}:${m.userId}`;
-                            return (
-                              <div key={m.userId} className="flex items-center justify-between gap-2">
-                                <span className="text-slate-700">
-                                  {m.fullName} {m.enrollmentCode ? `(${m.enrollmentCode})` : ""}
-                                </span>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  max={crit.maxMarks}
-                                  step="0.5"
-                                  value={scoreInputs[key] ?? ""}
-                                  onChange={(e) =>
-                                    setScoreInputs((prev) => ({
-                                      ...prev,
-                                      [key]: Math.min(crit.maxMarks, Math.max(0, Number(e.target.value) || 0)),
-                                    }))
-                                  }
-                                  className="w-24 h-7 text-xs text-right font-mono"
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-
+                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <Input
-                    value={remarksMap[phase.phaseId] || ""}
-                    onChange={(e) => setRemarksMap((prev) => ({ ...prev, [phase.phaseId]: e.target.value }))}
-                    placeholder="Evaluator remarks (optional)..."
-                    className="h-8 text-xs"
+                    placeholder="Evaluator comments..."
+                    value={stageRemarks[stage.stageConfigId] || ""}
+                    onChange={(e) => setStageRemarks((p) => ({ ...p, [stage.stageConfigId]: e.target.value }))}
+                    className="h-8 text-xs flex-1"
                   />
-
-                  {phase.requiresDeliverable && !phase.submission && !(remarksMap[phase.phaseId] || "").trim() && (
-                    <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-                      Deliverable has not been uploaded yet. Upload is required before locking marks (or enter an exception remark above).
-                    </p>
-                  )}
-
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex gap-2">
                     <Button
                       variant="secondary"
                       size="sm"
-                      isLoading={submittingAction?.phaseId === phase.phaseId && !submittingAction.lock}
-                      disabled={submittingAction?.phaseId === phase.phaseId}
-                      onClick={() => void handleSubmitScores(phase, false)}
+                      disabled={busyKey === stage.stageConfigId}
+                      onClick={() => handleSubmitScores(stage, false)}
                     >
-                      <Save className="w-3.5 h-3.5 mr-1" />
-                      Save Draft
+                      <Save className="w-3.5 h-3.5 mr-1" /> Save Draft
                     </Button>
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={
-                        submittingAction?.phaseId === phase.phaseId ||
-                        (phase.requiresDeliverable &&
-                          !phase.submission &&
-                          !(remarksMap[phase.phaseId] || "").trim())
-                      }
-                      isLoading={submittingAction?.phaseId === phase.phaseId && submittingAction.lock}
-                      onClick={() => void handleSubmitScores(phase, true)}
+                      disabled={busyKey === stage.stageConfigId}
+                      onClick={() => handleSubmitScores(stage, true)}
                     >
-                      <Send className="w-3.5 h-3.5 mr-1" />
-                      Submit &amp; Lock Marks
+                      <Send className="w-3.5 h-3.5 mr-1" /> Finalize Marks
                     </Button>
                   </div>
                 </div>
-              ) : !phase.canCurrentUserScore && !phase.isPhaseLocked ? (
-                <p className="text-xs text-slate-400">
-                  {phase.evaluatorType === "VivaPanel"
-                    ? "Scored by assigned Viva Panel evaluators (not the team's guide)."
-                    : "Only the assigned Faculty Guide can score this phase."}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-        );
-      })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 };

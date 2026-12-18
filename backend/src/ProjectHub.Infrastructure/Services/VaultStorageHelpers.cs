@@ -22,8 +22,42 @@ internal static class VaultStorageHelpers
         { ".doc", "application/msword" },
         { ".zip", "application/zip" },
         { ".txt", "text/plain" },
-        { ".csv", "text/csv" }
+        { ".csv", "text/csv" },
+        { ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+        { ".xls", "application/vnd.ms-excel" },
+        { ".png", "image/png" },
+        { ".jpg", "image/jpeg" },
+        { ".jpeg", "image/jpeg" },
+        { ".webp", "image/webp" },
+        { ".gif", "image/gif" },
+        { ".svg", "image/svg+xml" },
+        { ".mp4", "video/mp4" },
+        { ".mov", "video/quicktime" }
     };
+
+    private static readonly HashSet<string> BlockedExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".dll", ".vbs", ".com", ".scr", ".pif"
+    };
+
+    public static (string StoredFileName, string Extension, string ContentType) PrepareGeneralUpload(string originalFileName)
+    {
+        var sanitizedFileName = Path.GetFileName(originalFileName);
+        if (string.IsNullOrWhiteSpace(sanitizedFileName))
+        {
+            sanitizedFileName = "upload.bin";
+        }
+
+        var ext = Path.GetExtension(sanitizedFileName).ToLowerInvariant();
+        if (BlockedExecutableExtensions.Contains(ext))
+        {
+            throw new ArgumentException($"Executable file type '{ext}' is not permitted.");
+        }
+
+        var storedFileName = $"eval-{Guid.NewGuid():N}{ext}";
+        var contentType = GetContentTypeFromExtension(ext);
+        return (storedFileName, ext, contentType);
+    }
 
     public static (string SanitizedSlot, string StoredFileName, string Extension, string ContentType) PrepareUpload(
         string slotType,

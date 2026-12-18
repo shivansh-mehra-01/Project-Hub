@@ -89,6 +89,18 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
     isOpen: false,
     type: "endorse",
   });
+  const [selectedMember, setSelectedMember] = useState<{
+    userId: string;
+    fullName: string;
+    enrollmentCode: string;
+    isTeamLead: boolean;
+    moduleResponsibility?: string;
+    skills?: string[];
+    email?: string;
+    phoneNumber?: string;
+    gitHubHandle?: string;
+    departmentName?: string;
+  } | null>(null);
 
   const workspaceQuery = useQuery({
     queryKey: ["faculty", "team-workspace", teamId],
@@ -460,7 +472,11 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
 
       {activeTab === "phases" && team && (
         <div className="space-y-6">
-          <TeamPhaseReviewPanel teamId={team.teamId} members={team.members || []} />
+          <TeamPhaseReviewPanel
+            teamId={team.teamId}
+            members={(team.members && team.members.length > 0 ? team.members : supervisedDetail?.members) || []}
+            reviewRoleMode="guide"
+          />
 
           {team.status !== "Draft" && team.status !== "PendingGuide" && (
             <div className="pt-2 border-t border-slate-200">
@@ -564,7 +580,19 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
       )}
 
       {/* Tab 1: Overview */}
-      {activeTab === "overview" && team && (
+      {activeTab === "overview" && team && (() => {
+        const rosterMembers =
+          (supervisedDetail?.members && supervisedDetail.members.length > 0
+            ? supervisedDetail.members
+            : team.members) ?? [];
+        const rawAbstract = (team.abstract || "").trim();
+        const problemMatch = rawAbstract.match(/Problem Statement:\s*([\s\S]*?)(?=Proposed Solution:|$)/i);
+        const solutionMatch = rawAbstract.match(/Proposed Solution:\s*([\s\S]*)$/i);
+        const problemText = problemMatch?.[1]?.trim();
+        const solutionText = solutionMatch?.[1]?.trim();
+        const formattedStatus = String(team.status || "").replace(/([a-z])([A-Z])/g, "$1 $2");
+
+        return (
         <div className="space-y-4">
           {team.status === "PendingGuide" && (
             <Card className="border-amber-200 bg-amber-50/50">
@@ -606,92 +634,191 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             </Card>
           )}
 
-          <Card>
-            <CardHeader className="p-4 pb-2">
+          {/* Project Abstract & Synopsis */}
+          <Card className="border-slate-200 shadow-xs">
+            <CardHeader className="p-4 pb-3 border-b border-slate-100">
               <CardTitle className="text-sm font-bold text-[#0F172A]">
-                Project Abstract & Synopsis
+                Project Abstract &amp; Synopsis
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-4 pt-2 text-xs text-[#0F172A] leading-relaxed whitespace-pre-wrap">
-              {team.abstract || "No detailed technical synopsis submitted."}
+            <CardContent className="p-4">
+              {problemText || solutionText ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {problemText && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        Problem Statement
+                      </p>
+                      <p className="mt-1.5 text-xs text-[#0F172A] leading-relaxed">{problemText}</p>
+                    </div>
+                  )}
+                  {solutionText && (
+                    <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#047857]">
+                        Proposed Solution
+                      </p>
+                      <p className="mt-1.5 text-xs text-[#0F172A] leading-relaxed">{solutionText}</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-[#0F172A] leading-relaxed whitespace-pre-wrap">
+                  {rawAbstract || "No detailed technical synopsis submitted."}
+                </p>
+              )}
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Card>
-              <CardHeader className="p-4 pb-2">
-                <CardTitle className="text-xs font-semibold text-[#64748B] uppercase tracking-wider">
-                  Similarity & Past Project Advisory
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-2 text-xs">
+          {/* Status & Originality Summary */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-4 space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Academic Status
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#047857]" />
+                    {formattedStatus || "Active"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 pt-0.5">
+                  Domain: <strong className="text-slate-700">{team.domainTag || "General"}</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-4 space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Similarity &amp; Originality
+                </p>
                 {team.similarityScorePct !== undefined && team.similarityScorePct !== null ? (
-                  <div>
+                  <>
                     <p
-                      className={`text-2xl font-bold ${
+                      className={`text-xl font-bold ${
                         team.similarityScorePct > 20 ? "text-amber-700" : "text-emerald-700"
                       }`}
                     >
-                      {team.similarityScorePct}%
+                      {team.similarityScorePct}% Match
                     </p>
-                    <p className="text-[#64748B] mt-1 text-[11px]">
+                    <p className="text-[11px] text-slate-500">
                       {team.similarProjectCode
-                        ? `Reference match: ${team.similarProjectCode}`
-                        : "Compared against institutional project repository"}
+                        ? `Reference: ${team.similarProjectCode}`
+                        : "Checked against institutional repository"}
                     </p>
-                  </div>
+                  </>
                 ) : (
-                  <p className="text-[#64748B]">No similarity advisory record indexed.</p>
+                  <>
+                    <p className="text-xs font-semibold text-slate-800 pt-0.5">No Duplicate Match Found</p>
+                    <p className="text-[11px] text-slate-500">
+                      Originality check clean / not indexed against past projects.
+                    </p>
+                  </>
                 )}
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="p-4 pb-2">
-                <CardTitle className="text-xs font-semibold text-[#64748B] uppercase tracking-wider">
-                  Continuous Mentorship Discipline
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-2 text-xs text-[#64748B] space-y-1.5">
-                <p>
-                  <strong className="text-[#0F172A]">Current Academic Status:</strong> {team.status}
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-4 space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Supervision Activity
                 </p>
-                <p>
-                  <strong className="text-[#0F172A]">Deliverables Verified:</strong>{" "}
-                  {artifacts.filter((a) => a.status === "Verified").length} of 4 slots
+                <p className="text-xs font-semibold text-slate-900 pt-0.5">
+                  {supervisedDetail?.weeklyLogs.length ?? 0} Weekly Log(s) Submitted
                 </p>
+                {supervisedDetail?.repoUrl ? (
+                  <a
+                    href={supervisedDetail.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] hover:underline"
+                  >
+                    Open Project Repository →
+                  </a>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    {team.sdgCode ? `Aligned with ${team.sdgCode}` : "Active mentorship track"}
+                  </p>
+                )}
               </CardContent>
             </Card>
           </div>
 
-          <Card>
-            <CardHeader className="p-4 pb-2">
+          {/* Team Member Roster */}
+          <Card className="border-slate-200 shadow-xs">
+            <CardHeader className="p-4 pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
               <CardTitle className="text-sm font-bold text-[#0F172A]">
-                Team Member Roster ({team.members?.length ?? 0})
+                Team Member Roster ({rosterMembers.length})
               </CardTitle>
+              <span className="text-[11px] font-medium text-slate-500">
+                {team.teamCode}
+              </span>
             </CardHeader>
-            <CardContent className="p-4 pt-2">
-              {team.members && team.members.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {team.members.map((m) => (
-                    <div
-                      key={m.userId}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#0F172A] truncate">{m.fullName}</p>
-                        <p className="text-[11px] text-[#64748B] truncate">
-                          {m.enrollmentNumber}
-                          {m.moduleResponsibility ? ` • ${m.moduleResponsibility}` : ""}
-                        </p>
-                      </div>
-                      {m.isTeamLead && (
-                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                          Team Lead
+            <CardContent className="p-4">
+              {rosterMembers.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {rosterMembers.map((m) => {
+                    const initials = m.fullName
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((p) => p[0]?.toUpperCase() || "")
+                      .join("");
+                    return (
+                      <button
+                        key={m.userId}
+                        type="button"
+                        onClick={() =>
+                          setSelectedMember({
+                            userId: m.userId,
+                            fullName: m.fullName,
+                            enrollmentCode: ("enrollmentNumber" in m ? m.enrollmentNumber : m.enrollmentCode) || "Student",
+                            isTeamLead: m.isTeamLead,
+                            moduleResponsibility: m.moduleResponsibility,
+                            skills: "skills" in m ? m.skills : undefined,
+                            email: "email" in m ? m.email : undefined,
+                            phoneNumber: "phoneNumber" in m ? m.phoneNumber : undefined,
+                            gitHubHandle: "gitHubHandle" in m ? m.gitHubHandle : undefined,
+                            departmentName: "departmentName" in m ? m.departmentName : undefined,
+                          })
+                        }
+                        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs transition hover:shadow-xs ${
+                          m.isTeamLead
+                            ? "border-emerald-200 bg-emerald-50/35 hover:border-emerald-300 hover:bg-emerald-50/60"
+                            : "border-slate-200 bg-slate-50/60 hover:border-emerald-300 hover:bg-white"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                              m.isTeamLead
+                                ? "bg-[#047857] text-white"
+                                : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {initials || "ST"}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#0F172A] truncate">{m.fullName}</p>
+                            <p className="text-[11px] text-[#64748B] truncate font-mono">
+                              {("enrollmentNumber" in m ? m.enrollmentNumber : m.enrollmentCode) || "Student"}
+                              {m.moduleResponsibility ? ` • ${m.moduleResponsibility}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                            m.isTeamLead
+                              ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                              : "bg-white text-slate-600 border border-slate-200"
+                          }`}
+                        >
+                          {m.isTeamLead ? "Team Lead" : "Member"}
                         </span>
-                      )}
-                    </div>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-[#64748B]">No team members listed yet.</p>
@@ -699,7 +826,8 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             </CardContent>
           </Card>
         </div>
-      )}
+        );
+      })()}
 
       {/* Tab: Milestones */}
       {activeTab === "milestones" && (
@@ -1090,6 +1218,143 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             )}
           </CardContent>
         </Card>
+      )}
+
+      {/* Student Member Profile Popup Card */}
+      {selectedMember && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
+          onClick={() => setSelectedMember(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Soft Faded White & Emerald Header */}
+            <div className="relative bg-gradient-to-br from-emerald-50/95 via-emerald-50/35 to-white px-6 pt-6 pb-5 border-b border-emerald-100/80">
+              <button
+                type="button"
+                aria-label="Close member profile"
+                onClick={() => setSelectedMember(null)}
+                className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-slate-400 ring-1 ring-slate-200/70 hover:text-slate-700 transition"
+              >
+                <XCircle className="h-4 w-4" />
+              </button>
+              <div className="flex items-center gap-4 pr-8">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#047857] to-emerald-500 text-base font-bold text-white shadow-md shadow-emerald-600/20">
+                  {selectedMember.fullName
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || "")
+                    .join("") || "ST"}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold tracking-tight text-[#0F172A] truncate">
+                      {selectedMember.fullName}
+                    </h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                        selectedMember.isTeamLead
+                          ? "bg-emerald-100/90 text-[#047857] border border-emerald-200"
+                          : "bg-white text-slate-600 border border-slate-200"
+                      }`}
+                    >
+                      {selectedMember.isTeamLead ? "Team Lead" : "Member"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs font-mono text-slate-500">
+                    {selectedMember.enrollmentCode}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Clean Structured Info List */}
+            <div className="bg-gradient-to-b from-white via-white to-emerald-50/30 p-6 space-y-4 text-xs">
+              <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white/95">
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[11px] font-medium text-slate-500">Role / Module</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {selectedMember.moduleResponsibility || (selectedMember.isTeamLead ? "Team Lead & Coordination" : "Project Development")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[11px] font-medium text-slate-500">Department</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {selectedMember.departmentName || "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[11px] font-medium text-slate-500">Email</span>
+                  <span className="font-medium text-slate-800 text-right break-all">
+                    {selectedMember.email || "—"}
+                  </span>
+                </div>
+                {selectedMember.phoneNumber && (
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <span className="text-[11px] font-medium text-slate-500">Phone</span>
+                    <span className="font-medium text-slate-800 text-right">
+                      {selectedMember.phoneNumber}
+                    </span>
+                  </div>
+                )}
+                {selectedMember.gitHubHandle && (
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <span className="text-[11px] font-medium text-slate-500">GitHub</span>
+                    <a
+                      href={
+                        selectedMember.gitHubHandle.startsWith("http")
+                          ? selectedMember.gitHubHandle
+                          : `https://github.com/${selectedMember.gitHubHandle.replace(/^@/, "")}`
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[#047857] hover:underline"
+                    >
+                      @{selectedMember.gitHubHandle.replace(/^@/, "")} →
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {selectedMember.skills && selectedMember.skills.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Skills
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedMember.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-full border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-0.5 text-[11px] font-medium text-[#047857]"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setSelectedMember(null);
+                    setActiveTab("chat");
+                  }}
+                >
+                  Message in Chat
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => setSelectedMember(null)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Proposal Decision Confirmation Modal */}

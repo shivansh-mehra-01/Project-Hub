@@ -61,7 +61,7 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
   ).length;
 
   return (
-    <div className="space-y-4">
+    <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur-sm pt-2 -mt-2 space-y-4">
       {/* Canvas-Rooted Page Header + Attached Tabs */}
       <div className="border-b border-slate-200">
         <div className="pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">

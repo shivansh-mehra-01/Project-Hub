@@ -18,16 +18,25 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  User,
+  Users,
   X,
 } from "lucide-react";
 import { apiClient } from "@/lib/api/apiClient";
 import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 import { showToast } from "@/lib/toast";
 
+export interface TeamChatParticipant {
+  userId: string;
+  fullName: string;
+  roleLabel: string;
+}
+
 export interface TeamChatMessage {
   id: string;
   teamId: string;
   senderUserId: string;
+  recipientUserId?: string | null;
   senderName: string;
   senderRoleLabel: string;
   isMine: boolean;
@@ -60,6 +69,24 @@ const PLUS_ACTIONS = [
   { label: "Flag a Blocker", text: "Need quick guidance on a blocker we hit today ⚠️" },
 ];
 
+function getShortRoleLabel(roleLabel: string): string {
+  if (roleLabel === "Faculty Guide") return "Guide";
+  if (roleLabel === "Team Lead") return "Lead";
+  return "Member";
+}
+
+function getAvatarTone(roleLabel: string): string {
+  if (roleLabel === "Faculty Guide") return "bg-emerald-100 text-[#047857]";
+  if (roleLabel === "Team Lead") return "bg-amber-100 text-amber-800";
+  return "bg-slate-200/80 text-slate-700";
+}
+
+function getRolePillTone(roleLabel: string): string {
+  if (roleLabel === "Faculty Guide") return "bg-emerald-50 text-[#047857] border-emerald-200/80";
+  if (roleLabel === "Team Lead") return "bg-amber-50 text-amber-700 border-amber-200/80";
+  return "bg-slate-100 text-slate-600 border-slate-200/80";
+}
+
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "U";
@@ -88,6 +115,7 @@ export function TeamChatPanel({
   guideName?: string | null;
 }) {
   const queryClient = useQueryClient();
+  const [selectedRecipientId, setSelectedRecipientId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
@@ -100,9 +128,22 @@ export function TeamChatPanel({
   const emojiBoxRef = useRef<HTMLDivElement | null>(null);
   const plusBoxRef = useRef<HTMLDivElement | null>(null);
 
+  const participantsQuery = useQuery({
+    queryKey: ["team-chat-participants", teamId],
+    queryFn: () => apiClient.get<TeamChatParticipant[]>(`/api/teams/${teamId}/chat/participants`),
+    enabled: Boolean(teamId && guideName),
+    retry: 1,
+  });
+
+  const participants = participantsQuery.data || [];
+  const selectedRecipient = participants.find((p) => p.userId === selectedRecipientId) ?? null;
+
   const chatQuery = useQuery({
-    queryKey: ["team-chat", teamId],
-    queryFn: () => apiClient.get<TeamChatMessage[]>(`/api/teams/${teamId}/chat`),
+    queryKey: ["team-chat", teamId, selectedRecipientId],
+    queryFn: () => {
+      const qs = selectedRecipientId ? `?recipientUserId=${encodeURIComponent(selectedRecipientId)}` : "";
+      return apiClient.get<TeamChatMessage[]>(`/api/teams/${teamId}/chat${qs}`);
+    },
     enabled: Boolean(teamId && guideName),
     retry: 1,
     refetchInterval: 8000,
@@ -173,10 +214,14 @@ export function TeamChatPanel({
         const fd = new FormData();
         fd.append("file", selectedFile);
         if (text) fd.append("message", text);
+        if (selectedRecipientId) fd.append("recipientUserId", selectedRecipientId);
         await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat/upload`, fd);
         setSelectedFile(null);
       } else {
-        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat`, { message: text });
+        await apiClient.post<TeamChatMessage>(`/api/teams/${teamId}/chat`, {
+          message: text,
+          recipientUserId: selectedRecipientId,
+        });
       }
       setDraft("");
       setEmojiOpen(false);
@@ -249,31 +294,208 @@ export function TeamChatPanel({
   }
 
   return (
-    <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
-      {/* Clean Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
-            <MessageSquare className="h-4.5 w-4.5" />
+    <div className="flex h-[620px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      {/* Desktop Conversations Sidebar */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 md:flex lg:w-72">
+        <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-[#047857]" />
+            <span className="text-xs font-semibold tracking-tight text-[#0F172A]">
+              Conversations
+            </span>
           </div>
+          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200/80">
+            {participants.length + 1}
+          </span>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-3">
+          {/* Team Group Room */}
           <div>
-            <h3 className="text-sm font-semibold text-[#0F172A]">
-              Team &amp; Guide Chat
-            </h3>
-            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#64748B]">
-              <GraduationCap className="h-3.5 w-3.5 text-[#047857]" />
-              <span>
-                Guide: <strong className="text-[#0F172A]">{guideName}</strong>
-              </span>
+            <p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Team Room
             </p>
+            <button
+              type="button"
+              onClick={() => setSelectedRecipientId(null)}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
+                selectedRecipientId === null
+                  ? "bg-emerald-50/95 text-[#047857] ring-1 ring-emerald-200/90 shadow-2xs"
+                  : "text-slate-700 hover:bg-white/90"
+              }`}
+            >
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  selectedRecipientId === null
+                    ? "bg-[#047857] text-white"
+                    : "bg-emerald-100/80 text-[#047857]"
+                }`}
+              >
+                <Users className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold">Team &amp; Guide</p>
+                <p className="truncate text-[10px] text-slate-500">
+                  Everyone &amp; {guideName}
+                </p>
+              </div>
+              {selectedRecipientId === null && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#047857]" />
+              )}
+            </button>
+          </div>
+
+          {/* 1-on-1 Direct Messages */}
+          {participants.length > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between px-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Direct Messages
+                </p>
+                <span className="text-[10px] font-medium text-slate-400">
+                  {participants.length}
+                </span>
+              </div>
+              <div className="space-y-1">
+                {participants.map((p) => {
+                  const active = selectedRecipientId === p.userId;
+                  return (
+                    <button
+                      key={p.userId}
+                      type="button"
+                      onClick={() => setSelectedRecipientId(p.userId)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
+                        active
+                          ? "bg-emerald-50/95 text-[#047857] ring-1 ring-emerald-200/90 shadow-2xs"
+                          : "text-slate-700 hover:bg-white/90"
+                      }`}
+                    >
+                      <div
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          active ? "bg-[#047857] text-white" : getAvatarTone(p.roleLabel)
+                        }`}
+                      >
+                        {getInitials(p.fullName)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold">{p.fullName}</p>
+                        <span
+                          className={`mt-0.5 inline-block rounded-md border px-1.5 py-0 text-[9px] font-semibold ${
+                            active
+                              ? "border-emerald-200 bg-white/80 text-[#047857]"
+                              : getRolePillTone(p.roleLabel)
+                          }`}
+                        >
+                          {getShortRoleLabel(p.roleLabel)}
+                        </span>
+                      </div>
+                      {active && (
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#047857]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Conversation Pane */}
+      <div className="flex min-w-0 flex-1 flex-col bg-white">
+        {/* Clean Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+          <div className="flex items-center gap-3">
+            {selectedRecipient ? (
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${getAvatarTone(
+                  selectedRecipient.roleLabel
+                )}`}
+              >
+                {getInitials(selectedRecipient.fullName)}
+              </div>
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#047857]">
+                <Users className="h-4.5 w-4.5" />
+              </div>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  {selectedRecipient ? selectedRecipient.fullName : "Team & Guide Chat"}
+                </h3>
+                {selectedRecipient && (
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getRolePillTone(
+                      selectedRecipient.roleLabel
+                    )}`}
+                  >
+                    {getShortRoleLabel(selectedRecipient.roleLabel)}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                {selectedRecipient ? (
+                  <>
+                    <Lock className="h-3 w-3 text-[#047857]" />
+                    <span>Private 1-on-1 conversation</span>
+                  </>
+                ) : (
+                  <>
+                    <GraduationCap className="h-3.5 w-3.5 text-[#047857]" />
+                    <span>
+                      Guide: <strong className="text-[#0F172A]">{guideName}</strong>
+                      {participants.length > 0 && ` • ${participants.length} participants`}
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+            <Lock className="h-3 w-3 text-[#047857]" />
+            <span>{selectedRecipient ? "Direct • Private" : "Team Private"}</span>
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-          <Lock className="h-3 w-3 text-[#047857]" />
-          <span>Private</span>
-        </div>
-      </div>
+        {/* Mobile Conversation Switcher */}
+        {participants.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 bg-slate-50/70 px-4 py-2 md:hidden">
+            <button
+              type="button"
+              onClick={() => setSelectedRecipientId(null)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition outline-none ${
+                selectedRecipientId === null
+                  ? "bg-[#047857] text-white shadow-2xs"
+                  : "border border-slate-200 bg-white text-slate-600 hover:border-emerald-300"
+              }`}
+            >
+              <Users className="h-3 w-3" />
+              All
+            </button>
+            {participants.map((p) => {
+              const active = selectedRecipientId === p.userId;
+              return (
+                <button
+                  key={p.userId}
+                  type="button"
+                  onClick={() => setSelectedRecipientId(p.userId)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition outline-none ${
+                    active
+                      ? "bg-[#047857] text-white shadow-2xs"
+                      : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                  }`}
+                >
+                  <span>{p.fullName}</span>
+                  <span className={`text-[10px] ${active ? "text-emerald-100" : "text-slate-400"}`}>
+                    {getShortRoleLabel(p.roleLabel)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
       {/* Pinned Messages Banner */}
       {pinnedMessages.length > 0 && (
@@ -317,27 +539,63 @@ export function TeamChatPanel({
           </div>
         ) : messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[#047857] shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-[#0F172A]">
-              Start your team&apos;s private conversation
-            </p>
-            <p className="mt-1 max-w-sm text-xs text-[#64748B]">
-              Discuss progress, share documents, or ask {guideName} for feedback — only your team and guide can see this.
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {QUICK_STARTERS.map((starter) => (
-                <button
-                  key={starter}
-                  type="button"
-                  onClick={() => void sendText(starter)}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-[#047857]"
+            {selectedRecipient ? (
+              <>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl text-sm font-bold shadow-sm ${getAvatarTone(
+                    selectedRecipient.roleLabel
+                  )}`}
                 >
-                  {starter}
-                </button>
-              ))}
-            </div>
+                  {getInitials(selectedRecipient.fullName)}
+                </div>
+                <p className="mt-3 text-sm font-semibold text-[#0F172A]">
+                  Start a private chat with {selectedRecipient.fullName}
+                </p>
+                <p className="mt-1 max-w-sm text-xs text-[#64748B]">
+                  Messages here are strictly private between you and {selectedRecipient.fullName}.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {[
+                    `Hi ${selectedRecipient.fullName.split(" ")[0]}, quick question 👋`,
+                    "Could you review this update when free? 📄",
+                    "Let's sync on our next milestone ✅",
+                  ].map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => void sendText(starter)}
+                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-[#047857]"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[#047857] shadow-sm">
+                  <Sparkles className="h-5 w-5" />
+                </div>
+                <p className="mt-3 text-sm font-semibold text-[#0F172A]">
+                  Start your team&apos;s private conversation
+                </p>
+                <p className="mt-1 max-w-sm text-xs text-[#64748B]">
+                  Discuss progress, share documents, or ask {guideName} for feedback — only your team and guide can see this.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {QUICK_STARTERS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => void sendText(starter)}
+                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-[#047857]"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         ) : (
           groupedMessages.map((group) => (
@@ -626,7 +884,11 @@ export function TeamChatPanel({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={2000}
-          placeholder="Write a message to your team & guide..."
+          placeholder={
+            selectedRecipient
+              ? `Write a private message to ${selectedRecipient.fullName}...`
+              : "Write a message to your team & guide..."
+          }
           className="flex-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-xs text-[#0F172A] outline-none transition placeholder:text-slate-400 focus:border-[#047857] focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
         />
 
@@ -640,6 +902,7 @@ export function TeamChatPanel({
           <span>Send</span>
         </button>
       </form>
+      </div>
     </div>
   );
 }
