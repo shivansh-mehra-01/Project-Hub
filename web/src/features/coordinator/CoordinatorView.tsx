@@ -747,30 +747,14 @@ export const CoordinatorView: React.FC = () => {
 
           {/* 2. Compact Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setTeamFilter("pending")}
-              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                teamFilter === "pending"
-                  ? "bg-amber-50/70 border-amber-300"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
-            >
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Needs Approval</div>
               <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{teamCounts.pending}</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTeamFilter("needs_guide")}
-              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                teamFilter === "needs_guide"
-                  ? "bg-brand-primary/5 border-brand-primary/40"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
-            >
+            </div>
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Needs Guide</div>
               <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{teamCounts.needsGuide}</div>
-            </button>
+            </div>
           </div>
 
           {/* 3. Team Work Queue */}
