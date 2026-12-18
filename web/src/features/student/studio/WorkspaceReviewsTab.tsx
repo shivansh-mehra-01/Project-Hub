@@ -10,8 +10,9 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Download,
+  Eye,
   FileCheck2,
+  FileText,
   Layers,
   Link2,
   Lock,
@@ -303,44 +304,68 @@ export function WorkspaceReviewsTab() {
       <div className="space-y-3">
         {journey.stages.map((stage: TeamStageJourneyDto) => {
           const isOpen = expandedStageId === stage.stageConfigId || (expandedStageId === null && stage.stageConfigId === currentStage?.stageConfigId);
+          const approvedReqCount = stage.requirements.filter(
+            (r) => r.submission?.status === "Approved" || r.submission?.status === "Exempted"
+          ).length;
+          const marksPct =
+            stage.originalMaxMarks > 0
+              ? Math.min(100, Math.round((stage.finalMarks / stage.originalMaxMarks) * 100))
+              : 0;
           return (
             <StudioCard key={stage.stageConfigId} className="overflow-hidden">
               <button
                 type="button"
                 onClick={() => setExpandedStageId(isOpen ? "" : stage.stageConfigId)}
-                className="w-full p-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition-colors"
+                className="w-full p-4 space-y-3 text-left hover:bg-slate-50/70 transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      stage.isUnlocked ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {stage.isUnlocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">
-                        Stage {stage.orderIndex}: {stage.title}
-                      </span>
-                      <StudioBadge tone={stageTone(stage.status)}>
-                        {stage.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
-                      </StudioBadge>
-                      <StudioBadge tone="neutral">{stage.stageType}</StudioBadge>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        stage.isUnlocked ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {stage.isUnlocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-3">
-                      {stage.submissionDeadlineUtc && (
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> Due {formatShortDate(stage.submissionDeadlineUtc)}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">
+                          Stage {stage.orderIndex}: {stage.title}
                         </span>
-                      )}
-                      <span>
-                        Marks: <strong className="text-slate-700">{stage.finalMarks}</strong> / {stage.originalMaxMarks}
-                      </span>
+                        <StudioBadge tone={stageTone(stage.status)}>
+                          {stage.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                        </StudioBadge>
+                        <StudioBadge tone="neutral">{stage.stageType}</StudioBadge>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-3">
+                        {stage.submissionDeadlineUtc && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" /> Due {formatShortDate(stage.submissionDeadlineUtc)}
+                          </span>
+                        )}
+                        {stage.requirements.length > 0 && (
+                          <span className="tabular-nums">
+                            {approvedReqCount} of {stage.requirements.length} approved
+                          </span>
+                        )}
+                      </div>
                     </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-bold text-slate-900 tabular-nums">
+                      {stage.finalMarks} / {stage.originalMaxMarks} marks
+                    </span>
+                    {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                   </div>
                 </div>
-                {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
+                {stage.originalMaxMarks > 0 && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#059669] to-[#0D9488] transition-all duration-500"
+                      style={{ width: `${marksPct}%` }}
+                    />
+                  </div>
+                )}
               </button>
 
               {isOpen && (
@@ -500,150 +525,213 @@ export function WorkspaceReviewsTab() {
                     );
                   })}
 
-                  {/* Standard Requirements */}
-                  <div className="space-y-2.5">
-                    {stage.requirements.map((reqStatus) => {
-                      const { requirement: req, submission: sub, activeAdjustment: adj } = reqStatus;
-                      const isApproved = sub?.status === "Approved" || sub?.status === "Exempted";
-                      return (
-                        <div
-                          key={req.id}
-                          className={`p-3.5 rounded-xl border space-y-2.5 transition ${
-                            sub?.status === "Approved"
-                              ? "border-emerald-200 bg-emerald-50/25"
-                              : sub?.status === "ChangesRequested" || sub?.status === "Rejected"
-                                ? "border-amber-200 bg-amber-50/30"
-                                : "border-slate-200 bg-white"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-bold text-sm text-slate-900">{req.title}</span>
-                                <StudioBadge tone={sub?.status === "Approved" ? "emerald" : sub?.status === "ChangesRequested" ? "rose" : "neutral"}>
+                  {/* Standard Requirements (Clean Aligned Rows) */}
+                  {stage.requirements.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                      <div className="hidden md:grid md:grid-cols-[36px_minmax(0,1fr)_88px_132px_210px] items-center gap-3 bg-slate-50/90 border-b border-slate-200 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <span className="text-center">#</span>
+                        <span>Requirement</span>
+                        <span className="text-right">Marks</span>
+                        <span className="text-center">Status</span>
+                        <span className="text-right">File / Action</span>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                      {stage.requirements.map((reqStatus, reqIdx) => {
+                        const { requirement: req, submission: sub, activeAdjustment: adj } = reqStatus;
+                        const isApproved = sub?.status === "Approved" || sub?.status === "Exempted";
+                        const isIssue = sub?.status === "ChangesRequested" || sub?.status === "Rejected";
+                        const latestVer = sub?.versions?.[0];
+                        return (
+                          <div
+                            key={req.id}
+                            className={`px-4 py-3 space-y-2.5 transition ${
+                              isApproved
+                                ? "bg-emerald-50/35"
+                                : isIssue
+                                  ? "bg-amber-50/25"
+                                  : sub
+                                    ? "bg-sky-50/15"
+                                    : "bg-white hover:bg-slate-50/60"
+                            }`}
+                          >
+                            <div className="grid grid-cols-1 md:grid-cols-[36px_minmax(0,1fr)_88px_132px_210px] items-center gap-2.5 md:gap-3">
+                              <span className="hidden md:block text-center text-xs font-bold tabular-nums text-slate-500">
+                                {reqIdx + 1}
+                              </span>
+
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                                    isApproved
+                                      ? "border-emerald-200 bg-emerald-50 text-[#047857]"
+                                      : isIssue
+                                        ? "border-amber-200 bg-amber-50 text-amber-700"
+                                        : sub
+                                          ? "border-sky-200 bg-sky-50 text-sky-700"
+                                          : "border-slate-200 bg-slate-50 text-slate-500"
+                                  }`}
+                                >
+                                  <FileText className="h-4 w-4" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="md:hidden text-[11px] font-bold text-slate-400 tabular-nums">
+                                      {reqIdx + 1}.
+                                    </span>
+                                    <span className="font-semibold text-[13px] text-slate-900 leading-snug">
+                                      {req.title}
+                                    </span>
+                                    {reqStatus.isCustomizedForTeam && (
+                                      <StudioBadge tone="indigo">Customized</StudioBadge>
+                                    )}
+                                  </div>
+                                  {req.description && (
+                                    <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                                      {req.description}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="md:text-right pl-12 md:pl-0 text-xs font-semibold tabular-nums text-slate-700">
+                                {req.maxMarks > 0 ? `${sub?.awardedMarks ?? 0} / ${req.maxMarks}` : "—"}
+                              </div>
+
+                              <div className="flex md:justify-center pl-12 md:pl-0">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                                    isApproved
+                                      ? "border-emerald-200 bg-emerald-100/80 text-emerald-800"
+                                      : isIssue
+                                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                                        : sub
+                                          ? "border-sky-200 bg-sky-50 text-sky-700"
+                                          : "border-slate-200 bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {isApproved && <CheckCircle2 className="h-3 w-3 shrink-0" />}
                                   {(sub?.status || "Not Submitted").replace(/([a-z])([A-Z])/g, "$1 $2")}
-                                </StudioBadge>
-                                {req.maxMarks > 0 && (
-                                  <span className="text-xs font-semibold text-slate-600">
-                                    {sub?.awardedMarks ?? 0} / {req.maxMarks} marks
-                                  </span>
-                                )}
+                                </span>
                               </div>
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                Any safe file or photo • {req.isMandatory ? "Mandatory" : "Optional"}
-                              </div>
-                            </div>
 
-                            {reqStatus.isCustomizedForTeam && (
-                              <StudioBadge tone="indigo">Customized for Team</StudioBadge>
-                            )}
-                          </div>
-
-                          {sub?.reviewerRemarks && (
-                            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-                              <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                              <span><strong>Reviewer Feedback:</strong> {sub.reviewerRemarks}</span>
-                            </div>
-                          )}
-
-                          {adj && (
-                            <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900">
-                              <strong>{adj.requestType === "NaExemption" ? "N/A Exemption" : "Alternative Request"}:</strong>{" "}
-                              {adj.status} — {adj.reason}
-                            </div>
-                          )}
-
-                          {/* Submission Actions */}
-                          {stage.isUnlocked && !isApproved && (
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              {req.allowFileSubmission && (
-                                <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-700">
-                                  <Upload className="w-3.5 h-3.5" />
-                                  {uploadingKey === req.id ? "Uploading..." : sub ? "Resubmit File" : "Upload File"}
-                                  <input
-                                    type="file"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) void handleFileUpload(req.id!, f);
-                                    }}
-                                  />
-                                </label>
-                              )}
-
-                              {req.allowUrlSubmission && (
-                                <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
-                                  <input
-                                    type="url"
-                                    placeholder="https://github.com/..."
-                                    value={urlInputs[req.id!] || ""}
-                                    onChange={(e) => setUrlInputs((p) => ({ ...p, [req.id!]: e.target.value }))}
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs flex-1"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUrlSubmit(req.id!)}
-                                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
-                                  >
-                                    <Link2 className="w-3.5 h-3.5" /> Submit URL
-                                  </button>
-                                </div>
-                              )}
-
-                              {req.allowTextSubmission && (
-                                <div className="flex items-center gap-1.5 w-full pt-1">
-                                  <input
-                                    type="text"
-                                    placeholder="Enter text response..."
-                                    value={textInputs[req.id!] || ""}
-                                    onChange={(e) => setTextInputs((p) => ({ ...p, [req.id!]: e.target.value }))}
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs flex-1"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTextSubmit(req.id!)}
-                                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
-                                  >
-                                    <Send className="w-3.5 h-3.5" /> Submit Text
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Version History */}
-                          {sub && sub.versions.length > 0 && (
-                            <div className="rounded-lg border border-slate-200/80 bg-slate-50/90 p-2.5 space-y-1.5">
-                              <div className="text-[11px] font-semibold text-slate-600">Submission History</div>
-                              {sub.versions.map((v) => (
-                                <div key={v.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-700">
-                                  <span className="truncate">
-                                    v{v.versionNumber} ({v.submissionKind}) — {v.fileName || v.externalUrl || "Text response"} •{" "}
-                                    {formatShortDate(v.submittedAtUtc)}
-                                  </span>
-                                  {v.fileName && (
+                              <div className="flex items-center md:justify-end gap-2 pl-12 md:pl-0 min-w-0">
+                                {stage.isUnlocked && !isApproved && req.allowFileSubmission ? (
+                                  <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-[#047857] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#065F46] transition shadow-2xs shrink-0">
+                                    <Upload className="w-3.5 h-3.5" />
+                                    {uploadingKey === req.id ? "Uploading..." : sub ? "Resubmit" : "Upload File"}
+                                    <input
+                                      type="file"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handleFileUpload(req.id!, f);
+                                      }}
+                                    />
+                                  </label>
+                                ) : latestVer?.fileName ? (
+                                  <>
                                     <button
                                       type="button"
                                       onClick={() => {
                                         void evaluationWorkflowApi
-                                          .openSubmissionVersion(v.id, v.fileName)
+                                          .openSubmissionVersion(latestVer.id, latestVer.fileName)
                                           .catch((err) => {
                                             showToast(err instanceof Error ? err.message : "Could not open file.", "error");
                                           });
                                       }}
-                                      className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 transition"
+                                      title={`Open ${latestVer.fileName}`}
+                                      className="max-w-[160px] truncate rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 inline-flex items-center gap-1.5 transition"
                                     >
-                                      <Download className="w-3 h-3" /> Open / Download
+                                      <FileText className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                                      <span className="truncate">{latestVer.fileName}</span>
                                     </button>
-                                  )}
-                                </div>
-                              ))}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void evaluationWorkflowApi
+                                          .openSubmissionVersion(latestVer.id, latestVer.fileName)
+                                          .catch((err) => {
+                                            showToast(err instanceof Error ? err.message : "Could not open file.", "error");
+                                          });
+                                      }}
+                                      title="Preview file"
+                                      aria-label={`Preview ${latestVer.fileName}`}
+                                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-500 hover:border-slate-200 hover:bg-white hover:text-slate-900 transition"
+                                    >
+                                      <Eye className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">
+                                    {stage.isUnlocked ? "—" : "Locked"}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+
+                            {sub?.reviewerRemarks && (
+                              <div className="ml-8 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                                <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                                <span><strong>Reviewer Feedback:</strong> {sub.reviewerRemarks}</span>
+                              </div>
+                            )}
+
+                            {adj && (
+                              <div className="ml-8 p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900">
+                                <strong>{adj.requestType === "NaExemption" ? "N/A Exemption" : "Alternative Request"}:</strong>{" "}
+                                {adj.status} — {adj.reason}
+                              </div>
+                            )}
+
+                            {/* URL / Text Inputs when enabled */}
+                            {stage.isUnlocked && !isApproved && (req.allowUrlSubmission || req.allowTextSubmission) && (
+                              <div className="ml-8 flex flex-wrap items-center gap-2 pt-0.5">
+                                {req.allowUrlSubmission && (
+                                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                                    <input
+                                      type="url"
+                                      placeholder="https://github.com/..."
+                                      value={urlInputs[req.id!] || ""}
+                                      onChange={(e) => setUrlInputs((p) => ({ ...p, [req.id!]: e.target.value }))}
+                                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs flex-1"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUrlSubmit(req.id!)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                                    >
+                                      <Link2 className="w-3.5 h-3.5" /> Submit URL
+                                    </button>
+                                  </div>
+                                )}
+
+                                {req.allowTextSubmission && (
+                                  <div className="flex items-center gap-1.5 flex-1 min-w-[240px]">
+                                    <input
+                                      type="text"
+                                      placeholder="Enter text response..."
+                                      value={textInputs[req.id!] || ""}
+                                      onChange={(e) => setTextInputs((p) => ({ ...p, [req.id!]: e.target.value }))}
+                                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs flex-1"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTextSubmit(req.id!)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                                    >
+                                      <Send className="w-3.5 h-3.5" /> Submit Text
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                          </div>
+                        );
+                      })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Published Rubric Marks */}
                   {stage.evaluationRecords.length > 0 && (

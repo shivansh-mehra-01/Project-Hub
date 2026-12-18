@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, ExternalLink, Lock, Save, Send, SlidersHorizontal, Unlock, XCircle } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, Eye, FileText, Lock, Save, Send, SlidersHorizontal, Unlock, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/design-system/components/Card";
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
@@ -308,42 +308,64 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
         </select>
       </div>
 
-      {visibleStages.map((stage) => (
-        <Card key={stage.stageConfigId} className="border-slate-200 bg-white shadow-xs">
+      {visibleStages.map((stage) => {
+        const stdReqs = stage.requirements.filter((r) => !r.requirement.flexibleGroupId);
+        const approvedReqCount = stdReqs.filter((r) => r.submission?.status === "Approved" || r.submission?.status === "Exempted").length;
+        const marksPct = stage.originalMaxMarks > 0 ? Math.min(100, Math.round((stage.finalMarks / stage.originalMaxMarks) * 100)) : 0;
+        return (
+        <Card key={stage.stageConfigId} className="border-slate-200 bg-white shadow-xs overflow-hidden">
           <CardContent className="p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                {stage.isUnlocked ? (
-                  <Unlock className="w-4 h-4 text-emerald-600" />
-                ) : (
-                  <Lock className="w-4 h-4 text-amber-600" />
-                )}
-                <h4 className="text-base font-bold text-slate-900">
-                  Stage {stage.orderIndex}: {stage.title}
-                </h4>
-                <Badge
-                  variant={
-                    stage.status === "Completed" || stage.status === "Evaluated"
-                      ? "success"
-                      : stage.status === "AwaitingReview" || stage.status === "ReadyForEvaluation"
-                        ? "warning"
-                        : "neutral"
-                  }
-                >
-                  {stage.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
-                </Badge>
-              </div>
-              <div className="flex items-center gap-3">
-                {stage.requirements.some((r) => !r.requirement.flexibleGroupId) && (
-                  <Button variant="secondary" size="sm" onClick={() => openCustomizeMode(stage)}>
-                    <SlidersHorizontal className="w-3.5 h-3.5 mr-1" />
-                    {customizingStageId === stage.stageConfigId ? "Close Customize" : "Customize for Team"}
-                  </Button>
-                )}
-                <div className="text-xs font-semibold text-slate-700">
-                  Marks: {stage.finalMarks} / {stage.originalMaxMarks}
+            <div className="space-y-3 border-b border-slate-100 pb-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {stage.isUnlocked ? (
+                    <Unlock className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-amber-600" />
+                  )}
+                  <h4 className="text-base font-bold text-slate-900">
+                    Stage {stage.orderIndex}: {stage.title}
+                  </h4>
+                  <Badge
+                    variant={
+                      stage.status === "Completed" || stage.status === "Evaluated"
+                        ? "success"
+                        : stage.status === "AwaitingReview" || stage.status === "ReadyForEvaluation"
+                          ? "warning"
+                          : "neutral"
+                    }
+                  >
+                    {stage.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                  </Badge>
+                </div>
+                <div className="flex items-center gap-3">
+                  {stdReqs.length > 0 && (
+                    <Button variant="secondary" size="sm" onClick={() => openCustomizeMode(stage)}>
+                      <SlidersHorizontal className="w-3.5 h-3.5 mr-1" />
+                      {customizingStageId === stage.stageConfigId ? "Close Customize" : "Customize for Team"}
+                    </Button>
+                  )}
+                  <div className="text-right leading-tight">
+                    <div className="text-xs font-bold text-slate-900 tabular-nums">
+                      {stage.finalMarks} / {stage.originalMaxMarks} marks
+                    </div>
+                    {stdReqs.length > 0 && (
+                      <div className="text-[10px] font-medium text-slate-500 tabular-nums">
+                        {approvedReqCount} of {stdReqs.length} approved
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {stage.originalMaxMarks > 0 && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#059669] to-[#0D9488] transition-all duration-500"
+                    style={{ width: `${marksPct}%` }}
+                  />
+                </div>
+              )}
             </div>
 
             {customizingStageId === stage.stageConfigId && (
@@ -555,51 +577,95 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
               );
             })}
 
-            {/* Standard Requirements */}
-            <div className="space-y-2.5">
-              {stage.requirements
-                .filter((r) => !r.requirement.flexibleGroupId)
-                .map(({ requirement: req, submission: sub, activeAdjustment: adj }) => {
+            {/* Standard Requirements (Clean Aligned Rows) */}
+            {stdReqs.length > 0 && (
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="hidden md:grid md:grid-cols-[36px_minmax(0,1fr)_88px_132px_210px] items-center gap-3 bg-slate-50/90 border-b border-slate-200 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-center">#</span>
+                  <span>Requirement</span>
+                  <span className="text-right">Marks</span>
+                  <span className="text-center">Status</span>
+                  <span className="text-right">File / Link</span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                {stdReqs.map(({ requirement: req, submission: sub, activeAdjustment: adj }, reqIdx) => {
                   const latestVer = sub?.versions?.[0];
+                  const isApproved = sub?.status === "Approved" || sub?.status === "Exempted";
+                  const isIssue = sub?.status === "ChangesRequested" || sub?.status === "Rejected";
+                  const isPending = Boolean(sub && !isApproved);
                   return (
                     <div
                       key={req.id}
-                      className={`p-3.5 rounded-xl border space-y-2.5 text-xs transition ${
-                        sub?.status === "Approved"
-                          ? "border-emerald-200 bg-emerald-50/35"
-                          : sub && sub.status !== "Exempted"
-                            ? "border-slate-300 bg-slate-100/75 shadow-2xs"
-                            : "border-slate-200 bg-slate-50/70"
+                      className={`px-4 py-3 space-y-2.5 text-xs transition ${
+                        isApproved
+                          ? "bg-emerald-50/35"
+                          : isPending
+                            ? "bg-amber-50/25"
+                            : "bg-white hover:bg-slate-50/60"
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <span className="font-bold text-sm text-slate-900">{req.title}</span>
-                          <Badge
-                            variant={
-                              sub?.status === "Approved"
-                                ? "success"
-                                : sub?.status === "ChangesRequested"
-                                  ? "warning"
-                                  : sub?.status === "Submitted" || sub?.status === "UnderReview"
-                                    ? "info"
-                                    : sub?.status === "Rejected"
-                                      ? "danger"
-                                      : "neutral"
-                            }
-                            className="ml-2"
+                      <div className="grid grid-cols-1 md:grid-cols-[36px_minmax(0,1fr)_88px_132px_210px] items-center gap-2.5 md:gap-3">
+                        <span className="hidden md:block text-center text-xs font-bold tabular-nums text-slate-500">
+                          {reqIdx + 1}
+                        </span>
+
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                              isApproved
+                                ? "border-emerald-200 bg-emerald-50 text-[#047857]"
+                                : isIssue
+                                  ? "border-amber-200 bg-amber-50 text-amber-700"
+                                  : isPending
+                                    ? "border-sky-200 bg-sky-50 text-sky-700"
+                                    : "border-slate-200 bg-slate-50 text-slate-500"
+                            }`}
                           >
-                            {(sub?.status || "Not Submitted").replace(/([a-z])([A-Z])/g, "$1 $2")}
-                          </Badge>
-                          {req.maxMarks > 0 && (
-                            <span className="ml-2 text-slate-600 font-semibold">
-                              {sub?.awardedMarks ?? 0} / {req.maxMarks} marks
-                            </span>
-                          )}
+                            <FileText className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="md:hidden text-[11px] font-bold text-slate-400 tabular-nums">
+                                {reqIdx + 1}.
+                              </span>
+                              <span className="font-semibold text-[13px] text-slate-900 leading-snug">
+                                {req.title}
+                              </span>
+                            </div>
+                            {req.description && (
+                              <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                                {req.description}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        {latestVer && (
-                          <div className="flex items-center gap-3">
-                            {latestVer.fileName && (
+
+                        <div className="md:text-right pl-12 md:pl-0 text-xs font-semibold tabular-nums text-slate-700">
+                          {req.maxMarks > 0 ? `${sub?.awardedMarks ?? 0} / ${req.maxMarks}` : "—"}
+                        </div>
+
+                        <div className="flex md:justify-center pl-12 md:pl-0">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                              isApproved
+                                ? "border-emerald-200 bg-emerald-100/80 text-emerald-800"
+                                : sub?.status === "ChangesRequested"
+                                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                                  : sub?.status === "Rejected"
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : sub?.status === "Submitted" || sub?.status === "UnderReview"
+                                      ? "border-sky-200 bg-sky-50 text-sky-700"
+                                      : "border-slate-200 bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {isApproved && <CheckCircle2 className="h-3 w-3 shrink-0" />}
+                            {(sub?.status || "Not Submitted").replace(/([a-z])([A-Z])/g, "$1 $2")}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center md:justify-end gap-2 pl-12 md:pl-0 min-w-0">
+                          {latestVer?.fileName ? (
+                            <>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -609,23 +675,41 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                                       showToast(err instanceof Error ? err.message : "Could not open file.", "error");
                                     });
                                 }}
-                                className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 font-semibold transition"
+                                title={`Open ${latestVer.fileName}`}
+                                className="max-w-[160px] truncate rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50 inline-flex items-center gap-1.5 font-semibold transition"
                               >
-                                <Download className="w-3.5 h-3.5" /> {latestVer.fileName}
+                                <FileText className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                                <span className="truncate">{latestVer.fileName}</span>
                               </button>
-                            )}
-                            {latestVer.externalUrl && (
-                              <a
-                                href={latestVer.externalUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-sky-700 hover:underline inline-flex items-center gap-1 font-semibold"
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void evaluationWorkflowApi
+                                    .openSubmissionVersion(latestVer.id, latestVer.fileName)
+                                    .catch((err) => {
+                                      showToast(err instanceof Error ? err.message : "Could not open file.", "error");
+                                    });
+                                }}
+                                title="Preview file"
+                                aria-label={`Preview ${latestVer.fileName}`}
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-500 hover:border-slate-200 hover:bg-white hover:text-slate-900 transition"
                               >
-                                <ExternalLink className="w-3.5 h-3.5" /> Open Link
-                              </a>
-                            )}
-                          </div>
-                        )}
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            </>
+                          ) : latestVer?.externalUrl ? (
+                            <a
+                              href={latestVer.externalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-sky-700 hover:underline inline-flex items-center gap-1 font-semibold text-[11px]"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> Open Link
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">No file</span>
+                          )}
+                        </div>
                       </div>
 
                       {adj && (adj.status === "PendingReview" || adj.status === "UnderReview") && (
@@ -759,7 +843,9 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
                     </div>
                   );
                 })}
-            </div>
+                </div>
+              </div>
+            )}
 
             {/* Rubric Scoring (HOD / Evaluator only, not Guide-only mode) */}
             {reviewRoleMode !== "guide" && stage.rubricCriteria.length > 0 && stage.canCurrentUserScore && stage.isUnlocked && (
@@ -842,7 +928,8 @@ export const TeamPhaseReviewPanel: React.FC<TeamPhaseReviewPanelProps> = ({
             )}
           </CardContent>
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 };
