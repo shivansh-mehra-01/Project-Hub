@@ -2474,59 +2474,258 @@ public class StudentController : ControllerBase
         };
     }
 
-    [HttpPost("continue-lineage")]
-    public async Task<IActionResult> ContinueLineage([FromBody] ContinueLineageRequest request)
+    [HttpGet("previous-projects")]
+    public async Task<ActionResult<List<PreviousProjectSummaryDto>>> GetPreviousProjects(CancellationToken cancellationToken)
     {
+        var collegeId = _tenantContext.CollegeId!.Value;
         var studentId = _tenantContext.UserId!.Value;
-        var previousTeam = await GetCurrentStudentTeamAsync(studentId);
-        if (previousTeam == null) return NotFound(new { message = "Previous phase project team could not be found." });
 
-        var targetTrack = await _context.AcademicTracks.FirstOrDefaultAsync(t => t.Id == request.TargetAcademicTrackId && !t.IsDeleted);
-        if (targetTrack == null) return BadRequest(new { message = "Target academic track does not exist." });
+        var activeEnrollment = await _context.StudentAcademicEnrollments
+            .AsNoTracking()
+            .Include(e => e.CurrentSemesterTerm)
+            .Where(e => e.StudentUserId == studentId && e.CollegeId == collegeId && !e.IsDeleted)
+            .OrderBy(e => e.AcademicStatus == AcademicStatus.Active ? 0 : 1)
+            .ThenByDescending(e => e.UpdatedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        // Carry over ProjectLineageId and link ParentProjectTeamId
+        var activeSemId = activeEnrollment?.CurrentSemesterTermId;
+
+        var pastTeams = await _context.ProjectTeams
+            .AsNoTracking()
+            .Include(t => t.AcademicTrack)
+            .Include(t => t.GuideUser)
+            .Include(t => t.Members)
+                .ThenInclude(m => m.User)
+            .Where(t => t.CollegeId == collegeId &&
+                        !t.IsDeleted &&
+                        t.Members.Any(m => m.UserId == studentId && m.IsActive && !m.IsDeleted) &&
+                        (t.Status == ProjectStatus.Completed ||
+                         t.Status == ProjectStatus.Archived ||
+                         t.AcademicTrack == null ||
+                         t.AcademicTrack.Status != AcademicTrackStatus.Open ||
+                         (activeSemId.HasValue && t.AcademicTrack.SemesterTermId.HasValue && t.AcademicTrack.SemesterTermId != activeSemId)))
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        var list = pastTeams.Select(t => new PreviousProjectSummaryDto
+        {
+            TeamId = t.Id,
+            TeamCode = t.TeamCode,
+            TeamName = t.TeamName ?? t.Title,
+            Title = t.Title,
+            Abstract = t.Abstract,
+            DomainTag = t.DomainTag,
+            SdgCode = t.SdgCode,
+            TrackName = t.AcademicTrack?.Name ?? "Previous Track",
+            AcademicYear = t.AcademicTrack?.AcademicYear ?? "Previous Session",
+            Status = t.Status.ToString(),
+            GuideUserId = t.GuideUserId,
+            GuideName = t.GuideUser?.FullName,
+            RepoUrl = t.RepoUrl,
+            ProjectLineageId = t.ProjectLineageId.ToString(),
+            Members = t.Members
+                .Where(m => m.IsActive && !m.IsDeleted && m.UserId != studentId)
+                .Select(m => new PreviousProjectMemberDto
+                {
+                    UserId = m.UserId,
+                    FullName = m.User?.FullName ?? "Student",
+                    EnrollmentCode = m.User?.EnrollmentOrEmployeeCode ?? string.Empty,
+                    IsTeamLead = m.IsTeamLead,
+                    ModuleResponsibility = m.ModuleResponsibility
+                })
+                .ToList()
+        }).ToList();
+
+        return Ok(list);
+    }
+
+    [HttpPost("continue-lineage")]
+    public async Task<IActionResult> ContinueLineage([FromBody] ContinueLineageRequest request, CancellationToken cancellationToken)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var studentId = _tenantContext.UserId!.Value;
+
+        var student = await _context.Users
+            .Include(u => u.Department)
+            .FirstOrDefaultAsync(u => u.Id == studentId && u.CollegeId == collegeId && !u.IsDeleted, cancellationToken);
+        if (student == null) return Unauthorized();
+        if (student.Department == null)
+        {
+            return BadRequest(new { message = "You must be assigned to an academic department before continuing a project." });
+        }
+
+        var enrollment = await _context.StudentAcademicEnrollments
+            .Include(e => e.CurrentSemesterTerm)
+            .FirstOrDefaultAsync(e => e.StudentUserId == studentId && e.CollegeId == collegeId && e.AcademicStatus == AcademicStatus.Active && !e.IsDeleted, cancellationToken);
+        if (enrollment == null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only students with an active academic enrollment can continue a project." });
+        }
+
+        ProjectTeam? previousTeam = null;
+        if (request.PreviousTeamId.HasValue && request.PreviousTeamId.Value != Guid.Empty)
+        {
+            previousTeam = await _context.ProjectTeams
+                .Include(t => t.Members)
+                .FirstOrDefaultAsync(t => t.Id == request.PreviousTeamId.Value &&
+                                          t.CollegeId == collegeId &&
+                                          !t.IsDeleted &&
+                                          t.Members.Any(m => m.UserId == studentId && m.IsActive && !m.IsDeleted), cancellationToken);
+        }
+        else
+        {
+            previousTeam = await GetCurrentStudentTeamAsync(studentId);
+        }
+
+        if (previousTeam == null)
+        {
+            return NotFound(new { message = "Previous project team could not be found." });
+        }
+
+        var studentSem = enrollment.CurrentSemesterTerm?.SemesterNumber;
+        AcademicTrack? targetTrack = null;
+        if (request.TargetAcademicTrackId.HasValue && request.TargetAcademicTrackId.Value != Guid.Empty)
+        {
+            targetTrack = await _context.AcademicTracks
+                .Include(t => t.SemesterTerm)
+                .FirstOrDefaultAsync(t => t.Id == request.TargetAcademicTrackId.Value &&
+                                          t.CollegeId == collegeId &&
+                                          t.DepartmentId == student.DepartmentId &&
+                                          !t.IsDeleted, cancellationToken);
+        }
+        else
+        {
+            var openTracks = await _context.AcademicTracks
+                .Include(t => t.SemesterTerm)
+                .Where(t => t.CollegeId == collegeId &&
+                            t.DepartmentId == student.DepartmentId &&
+                            t.Status == AcademicTrackStatus.Open &&
+                            t.IsActive &&
+                            !t.IsDeleted)
+                .OrderByDescending(t => t.CreatedAtUtc)
+                .ToListAsync(cancellationToken);
+
+            targetTrack = openTracks.FirstOrDefault(t =>
+                !studentSem.HasValue || t.SemesterTerm == null || t.SemesterTerm.SemesterNumber == studentSem.Value);
+        }
+
+        if (targetTrack == null)
+        {
+            return BadRequest(new { message = "No open project window is available for your department and semester." });
+        }
+        if (targetTrack.Status != AcademicTrackStatus.Open || !targetTrack.IsActive)
+        {
+            return BadRequest(new { message = $"This project window is currently {targetTrack.Status}." });
+        }
+        if (studentSem.HasValue && targetTrack.SemesterTerm != null && targetTrack.SemesterTerm.SemesterNumber != studentSem.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You are not eligible for a project window in another semester." });
+        }
+
+        var alreadyInTargetTrack = await _context.TeamMembers
+            .Include(m => m.ProjectTeam)
+            .AnyAsync(m => m.CollegeId == collegeId &&
+                           m.UserId == studentId &&
+                           m.IsActive &&
+                           !m.IsDeleted &&
+                           m.ProjectTeam != null &&
+                           m.ProjectTeam.AcademicTrackId == targetTrack.Id &&
+                           !m.ProjectTeam.IsDeleted, cancellationToken);
+        if (alreadyInTargetTrack)
+        {
+            return Conflict(new { message = "You are already part of a team in this project window." });
+        }
+
+        var deptCode = student.Department.Code;
+        var year = DateTime.UtcNow.Year;
+        var count = await _context.ProjectTeams.CountAsync(t => t.CollegeId == collegeId && t.DepartmentId == student.DepartmentId, cancellationToken);
+        var teamCode = $"{year}-{deptCode}-PRJ-{(count + 1):D2}";
+
+        var lineageId = previousTeam.ProjectLineageId == Guid.Empty
+            ? previousTeam.Id
+            : previousTeam.ProjectLineageId;
+        var preferredGuideId = previousTeam.PreferredGuideUserId ?? previousTeam.GuideUserId;
+
         var nextPhaseTeam = new ProjectTeam
         {
-            CollegeId = previousTeam.CollegeId,
-            DepartmentId = previousTeam.DepartmentId,
+            CollegeId = collegeId,
+            DepartmentId = student.DepartmentId ?? previousTeam.DepartmentId,
             AcademicTrackId = targetTrack.Id,
-            ProjectLineageId = previousTeam.ProjectLineageId,
+            ProjectIdeaId = previousTeam.ProjectIdeaId,
+            ProjectLineageId = lineageId,
             ParentProjectTeamId = previousTeam.Id,
-            TeamCode = $"{previousTeam.TeamCode}-CONT",
+            TeamCode = teamCode,
+            TeamName = string.IsNullOrWhiteSpace(request.TeamName) ? (previousTeam.TeamName ?? previousTeam.Title) : request.TeamName.Trim(),
             Title = string.IsNullOrWhiteSpace(request.NewTitle) ? $"{previousTeam.Title} (Phase-II)" : request.NewTitle.Trim(),
             Abstract = string.IsNullOrWhiteSpace(request.NewAbstract) ? previousTeam.Abstract : request.NewAbstract.Trim(),
             DomainTag = previousTeam.DomainTag,
             SdgCode = previousTeam.SdgCode,
             Status = ProjectStatus.Draft,
+            IsPublished = request.PublishImmediately,
+            PublishedAtUtc = request.PublishImmediately ? DateTime.UtcNow : null,
             GuideUserId = null,
-            PreferredGuideUserId = previousTeam.PreferredGuideUserId ?? previousTeam.GuideUserId,
-            GuidePreferenceStatus = (previousTeam.PreferredGuideUserId.HasValue || previousTeam.GuideUserId.HasValue) ? GuidePreferenceStatus.Requested : GuidePreferenceStatus.None,
-            GuidePreferenceRemarks = "Carried over from project lineage",
+            PreferredGuideUserId = preferredGuideId,
+            GuidePreferenceStatus = preferredGuideId.HasValue ? GuidePreferenceStatus.Requested : GuidePreferenceStatus.None,
+            GuidePreferenceRemarks = preferredGuideId.HasValue ? "Continued from previous project phase" : null,
             RepoUrl = previousTeam.RepoUrl,
             JiraBoardKey = previousTeam.JiraBoardKey
         };
 
-        await _context.ProjectTeams.AddAsync(nextPhaseTeam);
+        await _context.ProjectTeams.AddAsync(nextPhaseTeam, cancellationToken);
 
-        // Copy active members
-        foreach (var member in previousTeam.Members.Where(m => m.IsActive && !m.IsDeleted))
+        var callerPrev = previousTeam.Members.FirstOrDefault(m => m.UserId == studentId && !m.IsDeleted);
+        nextPhaseTeam.Members.Add(new TeamMember
         {
-            nextPhaseTeam.Members.Add(new TeamMember
+            CollegeId = collegeId,
+            UserId = studentId,
+            IsTeamLead = true,
+            ModuleResponsibility = string.IsNullOrWhiteSpace(request.CreatorRole)
+                ? (callerPrev?.ModuleResponsibility ?? "Team Lead")
+                : request.CreatorRole.Trim(),
+            IsActive = true
+        });
+
+        var carryIds = request.CarryForwardMemberIds != null
+            ? request.CarryForwardMemberIds.Where(id => id != studentId).Distinct().ToList()
+            : new List<Guid>();
+
+        if (carryIds.Count > 0)
+        {
+            var busyIds = await _context.TeamMembers
+                .Include(m => m.ProjectTeam)
+                .Where(m => m.CollegeId == collegeId &&
+                            carryIds.Contains(m.UserId) &&
+                            m.IsActive &&
+                            !m.IsDeleted &&
+                            m.ProjectTeam != null &&
+                            m.ProjectTeam.AcademicTrackId == targetTrack.Id &&
+                            !m.ProjectTeam.IsDeleted)
+                .Select(m => m.UserId)
+                .ToListAsync(cancellationToken);
+
+            var (_, maxSize) = ResolveTrackCapacity(targetTrack);
+            foreach (var member in previousTeam.Members.Where(m => m.IsActive && !m.IsDeleted && carryIds.Contains(m.UserId)))
             {
-                CollegeId = previousTeam.CollegeId,
-                UserId = member.UserId,
-                IsTeamLead = member.IsTeamLead,
-                ModuleResponsibility = member.ModuleResponsibility,
-                IsActive = true
-            });
+                if (busyIds.Contains(member.UserId)) continue;
+                if (nextPhaseTeam.Members.Count >= maxSize) break;
+                nextPhaseTeam.Members.Add(new TeamMember
+                {
+                    CollegeId = collegeId,
+                    UserId = member.UserId,
+                    IsTeamLead = false,
+                    ModuleResponsibility = member.ModuleResponsibility,
+                    IsActive = true
+                });
+            }
         }
 
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         return Ok(new
         {
             success = true,
             newTeamId = nextPhaseTeam.Id,
+            teamCode = nextPhaseTeam.TeamCode,
             lineageId = nextPhaseTeam.ProjectLineageId,
             parentTeamId = previousTeam.Id,
             title = nextPhaseTeam.Title

@@ -169,6 +169,7 @@ public record CollegeStaffDto
     public int? CurrentSemester { get; init; }
     public int? AcademicYear { get; init; }
     public string? CourseProgramName { get; init; }
+    public Guid? CourseProgramId { get; init; }
     public string? AcademicStatus { get; init; }
 }
 
@@ -195,10 +196,20 @@ public record StudentProgressionPreviewDto
     public List<StudentProgressionItemDto> Items { get; init; } = new();
 }
 
+public record StudentProgressionPreviewRequest
+{
+    public Guid? DepartmentId { get; init; }
+    public Guid? CourseProgramId { get; init; }
+    public int? FromSemester { get; init; }
+}
+
 public record StudentProgressionExecuteRequest
 {
     public bool ConfirmGraduation { get; init; } = false;
     public int? FromSemester { get; init; }
+    public Guid? DepartmentId { get; init; }
+    public Guid? CourseProgramId { get; init; }
+    public List<Guid>? ExcludedStudentIds { get; init; }
 }
 
 public record StudentProgressionExecuteResultDto
@@ -222,6 +233,7 @@ public record CreateCollegeStaffRequest
     public Guid? CourseProgramId { get; init; }
     public string? AdmissionYear { get; init; }
     public int? CurrentSemester { get; init; }
+    public AcademicStatus? AcademicStatus { get; init; }
 }
 
 public record UpdateCollegeStaffRequest
@@ -232,6 +244,10 @@ public record UpdateCollegeStaffRequest
     public InstitutionalResponsibility? DelegatedResponsibility { get; init; }
     public Guid? DepartmentId { get; init; }
     public string? EmployeeCode { get; init; }
+    public Guid? CourseProgramId { get; init; }
+    public string? AdmissionYear { get; init; }
+    public int? CurrentSemester { get; init; }
+    public AcademicStatus? AcademicStatus { get; init; }
 }
 
 public record UpdateUserStatusRequest
@@ -607,6 +623,7 @@ public record BulkStudentUploadRowDto
     public string? Program { get; init; }
     public string? AdmissionYear { get; init; }
     public int? CurrentSemester { get; init; }
+    public AcademicStatus? AcademicStatus { get; init; }
 }
 
 public record BulkStudentUploadRequest

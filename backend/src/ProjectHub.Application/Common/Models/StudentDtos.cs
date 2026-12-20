@@ -151,9 +151,42 @@ public record UploadArtifactRequest
 
 public record ContinueLineageRequest
 {
-    public Guid TargetAcademicTrackId { get; init; }
+    public Guid? PreviousTeamId { get; init; }
+    public Guid? TargetAcademicTrackId { get; init; }
+    public string? TeamName { get; init; }
     public string NewTitle { get; init; } = string.Empty;
     public string NewAbstract { get; init; } = string.Empty;
+    public string? CreatorRole { get; init; }
+    public List<Guid>? CarryForwardMemberIds { get; init; }
+    public bool PublishImmediately { get; init; } = false;
+}
+
+public record PreviousProjectMemberDto
+{
+    public Guid UserId { get; init; }
+    public string FullName { get; init; } = string.Empty;
+    public string EnrollmentCode { get; init; } = string.Empty;
+    public bool IsTeamLead { get; init; }
+    public string ModuleResponsibility { get; init; } = string.Empty;
+}
+
+public record PreviousProjectSummaryDto
+{
+    public Guid TeamId { get; init; }
+    public string TeamCode { get; init; } = string.Empty;
+    public string TeamName { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string Abstract { get; init; } = string.Empty;
+    public string DomainTag { get; init; } = string.Empty;
+    public string SdgCode { get; init; } = string.Empty;
+    public string TrackName { get; init; } = string.Empty;
+    public string AcademicYear { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+    public Guid? GuideUserId { get; init; }
+    public string? GuideName { get; init; }
+    public string? RepoUrl { get; init; }
+    public string? ProjectLineageId { get; init; }
+    public List<PreviousProjectMemberDto> Members { get; init; } = new();
 }
 
 public record StudentPortfolioDto

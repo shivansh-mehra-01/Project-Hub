@@ -101,7 +101,7 @@ export interface EvaluationStageConfigDto {
 export interface EvaluationPlanVersionDto {
   id: string;
   versionNumber: number;
-  status: "Draft" | "Published" | "Archived";
+  status: "Draft" | "Published" | "Archived" | "Uninitialized";
   changeSummary?: string | null;
   stages: EvaluationStageConfigDto[];
   dependencies: StageDependencyDto[];
@@ -110,7 +110,7 @@ export interface EvaluationPlanVersionDto {
 export interface EvaluationPlanVersionSummaryDto {
   id: string;
   versionNumber: number;
-  status: "Draft" | "Published" | "Archived";
+  status: "Draft" | "Published" | "Archived" | "Uninitialized";
   changeSummary?: string | null;
   publishedAtUtc?: string | null;
   createdByRole: string;
@@ -126,7 +126,7 @@ export interface EvaluationPlanDetailDto {
   title: string;
   description?: string | null;
   templateKey: string;
-  status: "Draft" | "Published" | "Archived";
+  status: "Draft" | "Published" | "Archived" | "Uninitialized";
   currentVersionNumber: number;
   publishedVersionId?: string | null;
   declaredMaxMarks: number;
@@ -363,8 +363,11 @@ export interface EvaluationAuditLogDto {
 }
 
 export const evaluationWorkflowApi = {
-  getTrackPlan: async (trackId: string, template?: string): Promise<EvaluationPlanDetailDto> => {
-    const query = template ? `?template=${encodeURIComponent(template)}` : "";
+  getTrackPlan: async (trackId: string, template?: string, checkOnly = true): Promise<EvaluationPlanDetailDto> => {
+    const params = new URLSearchParams();
+    if (template) params.set("template", template);
+    if (checkOnly && !template) params.set("checkOnly", "true");
+    const query = params.toString() ? `?${params.toString()}` : "";
     return apiClient.get<EvaluationPlanDetailDto>(`/api/evaluation-workflow/tracks/${trackId}/plan${query}`);
   },
 
@@ -533,6 +536,14 @@ export const evaluationWorkflowApi = {
 
   getTrackAnalytics: async (trackId: string): Promise<EvaluationAnalyticsOverviewDto> => {
     return apiClient.get<EvaluationAnalyticsOverviewDto>(`/api/evaluation-workflow/tracks/${trackId}/analytics`);
+  },
+
+  getTrackResults: async (trackId: string): Promise<import("./dynamicEvalApi").DynamicTrackResultsDto> => {
+    return apiClient.get<import("./dynamicEvalApi").DynamicTrackResultsDto>(`/api/evaluation-workflow/tracks/${trackId}/results`);
+  },
+
+  publishTrackResults: async (trackId: string): Promise<{ success: boolean; message: string }> => {
+    return apiClient.post<{ success: boolean; message: string }>(`/api/evaluation-workflow/tracks/${trackId}/publish-results`, {});
   },
 
   getAuditLogs: async (trackId: string): Promise<EvaluationAuditLogDto[]> => {

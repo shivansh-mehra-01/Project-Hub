@@ -547,10 +547,20 @@ export const CoordinatorView: React.FC = () => {
               <EvaluationPlanEditor
                 trackId={selectedWindow.id}
                 trackName={selectedWindow.name}
+                mode="plan"
                 onSaved={() => {
                   showToast("Evaluation plan saved.", "success");
                   void loadAll();
                 }}
+              />
+            )}
+
+            {windowInnerTab === "marking" && (
+              <EvaluationPlanEditor
+                trackId={selectedWindow.id}
+                trackName={selectedWindow.name}
+                mode="marking"
+                onGoToPlan={() => setWindowInnerTab("evaluation")}
               />
             )}
 

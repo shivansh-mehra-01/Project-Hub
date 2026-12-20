@@ -370,6 +370,7 @@ export interface CollegeStaffDto {
   currentSemester?: number;
   academicYear?: number;
   courseProgramName?: string;
+  courseProgramId?: string;
   academicStatus?: string;
 }
 
@@ -413,6 +414,7 @@ export interface CreateCollegeStaffRequest {
   courseProgramId?: string;
   admissionYear?: string;
   currentSemester?: number;
+  academicStatus?: string;
 }
 
 export interface UpdateCollegeStaffRequest {
@@ -422,6 +424,10 @@ export interface UpdateCollegeStaffRequest {
   delegatedResponsibility?: InstitutionalResponsibility;
   departmentId?: string;
   employeeCode?: string;
+  courseProgramId?: string;
+  admissionYear?: string;
+  currentSemester?: number;
+  academicStatus?: string;
 }
 
 export interface BulkStaffUploadRowDto {
@@ -1152,10 +1158,41 @@ export interface UploadArtifactRequest {
   fileSizeBytes: number;
 }
 
+export interface PreviousProjectMemberDto {
+  userId: string;
+  fullName: string;
+  enrollmentCode: string;
+  isTeamLead: boolean;
+  moduleResponsibility: string;
+}
+
+export interface PreviousProjectSummaryDto {
+  teamId: string;
+  teamCode: string;
+  teamName: string;
+  title: string;
+  abstract: string;
+  domainTag: string;
+  sdgCode: string;
+  trackName: string;
+  academicYear: string;
+  status: string;
+  guideUserId?: string;
+  guideName?: string;
+  repoUrl?: string;
+  projectLineageId?: string;
+  members: PreviousProjectMemberDto[];
+}
+
 export interface ContinueLineageRequest {
-  targetAcademicTrackId: string;
+  previousTeamId?: string;
+  targetAcademicTrackId?: string;
+  teamName?: string;
   newTitle: string;
   newAbstract: string;
+  creatorRole?: string;
+  carryForwardMemberIds?: string[];
+  publishImmediately?: boolean;
 }
 
 // --- Phase 2: Student Identity, Profile & Dashboard DTOs ---

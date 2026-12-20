@@ -5,6 +5,7 @@ import {
   CheckSimilarityRequest,
   CollegeTrackDto,
   ContinueLineageRequest,
+  PreviousProjectSummaryDto,
   CreateProjectIdeaRequest,
   CreateTaskRequest,
   FacultyGuideSummaryDto,
@@ -110,12 +111,17 @@ export const studentApi = {
 
   getFacultyGuides: () => apiClient.get<FacultyGuideSummaryDto[]>("/api/student/faculty-guides"),
 
+  getPreviousProjects: () =>
+    apiClient.get<PreviousProjectSummaryDto[]>("/api/student/previous-projects"),
+
   continueLineage: (data: ContinueLineageRequest) =>
     apiClient.post<{
       success: boolean;
-      previousTeamId: string;
       newTeamId: string;
-      newTeamCode: string;
+      teamCode: string;
+      lineageId?: string;
+      parentTeamId: string;
+      title: string;
     }>("/api/student/continue-lineage", data),
 
   getPortfolio: () => apiClient.get<StudentPortfolioDto>("/api/student/portfolio"),

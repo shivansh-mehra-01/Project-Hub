@@ -50,6 +50,8 @@ import { showToast } from "@/lib/toast";
 interface EvaluationPlanEditorProps {
   trackId: string;
   trackName?: string;
+  mode?: "plan" | "marking";
+  onGoToPlan?: () => void;
   onSaved?: (plan: unknown) => void;
 }
 
@@ -80,9 +82,16 @@ const fromDateInput = (val: string) => (val ? `${val}T00:00:00Z` : null);
 export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
   trackId,
   trackName,
+  mode,
+  onGoToPlan,
   onSaved,
 }) => {
-  const [activeTab, setActiveTab] = useState<EvalLocalTab>("plan");
+  const [activeTab, setActiveTab] = useState<EvalLocalTab>(mode === "marking" ? "submissions" : "plan");
+
+  useEffect(() => {
+    if (mode === "plan") setActiveTab("plan");
+    else if (mode === "marking") setActiveTab("submissions");
+  }, [mode]);
   const [stageInnerTab, setStageInnerTab] = useState<StageInnerTab>("requirements");
   const [expandedReqIdx, setExpandedReqIdx] = useState<number | null>(null);
   const [editingStageTitle, setEditingStageTitle] = useState(false);
@@ -123,18 +132,18 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
 
   const applyPlanState = useCallback((data: EvaluationPlanDetailDto) => {
     setPlan(data);
-    setTitle(data.title);
+    setTitle(data.title || "");
     setDescription(data.description ?? "");
-    setDeclaredMaxMarks(data.declaredMaxMarks);
+    setDeclaredMaxMarks(data.declaredMaxMarks || 100);
     setRoundingPolicy(data.roundingPolicy || "TwoDecimals");
-    setStages(data.activeVersion.stages || []);
-    setDependencies(data.activeVersion.dependencies || []);
+    setStages(data.activeVersion?.stages || []);
+    setDependencies(data.activeVersion?.dependencies || []);
     setSelectedStageIdx(0);
     setExpandedReqIdx(null);
     setExpandedGroupIdx(null);
     setDirty(false);
     setValidation(null);
-    if (data.activeVersion.stages?.length > 0 && data.activeVersion.stages[0].id) {
+    if (data.activeVersion?.stages?.length > 0 && data.activeVersion.stages[0].id) {
       setScheduleStageId(data.activeVersion.stages[0].id);
     }
   }, []);
@@ -577,36 +586,100 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
     return <PlanBuilderSkeleton />;
   }
 
+  const isUninitialized = !plan || plan.status === "Uninitialized" || !plan.activeVersion;
+
+  if (isUninitialized) {
+    if (mode === "marking") {
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+          <div className="text-sm font-semibold text-slate-900">No Evaluation Plan Created Yet</div>
+          {onGoToPlan && (
+            <Button variant="primary" size="sm" onClick={onGoToPlan}>
+              Setup Evaluation Plan
+            </Button>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">Choose How to Start Evaluation Plan</h3>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-slate-900">Engineering Default Plan</div>
+              <div className="text-xs text-slate-600">5 Stages • 100 Marks (Documentation, Presentations, Final Evaluation)</div>
+            </div>
+            <div>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void handleApplyTemplate("engineering-default")}
+                disabled={saving}
+              >
+                Use Default Template
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-slate-900">Blank Plan</div>
+              <div className="text-xs text-slate-600">Start from scratch with your own stages, requirements, and marks</div>
+            </div>
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleApplyTemplate("blank")}
+                disabled={saving}
+              >
+                Create Blank Plan
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      {/* Compact Evaluation Toolbar */}
+      {/* Compact Evaluation Toolbar (hidden in dedicated Team Marking mode) */}
+      {mode !== "marking" && (
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  { id: "plan", label: "Evaluation Plan" },
-                  { id: "submissions", label: "Submissions & Review" },
-                  { id: "marks", label: "Schedule & Results" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    activeTab === t.id
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            <span className="h-4 w-px bg-slate-200 hidden sm:inline-block" />
+            {!mode && (
+              <>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "plan", label: "Evaluation Plan" },
+                      { id: "submissions", label: "Team Marking" },
+                      { id: "marks", label: "Presentation Schedule" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        activeTab === t.id
+                          ? "bg-emerald-600 text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="h-4 w-px bg-slate-200 hidden sm:inline-block" />
+              </>
+            )}
 
             <Badge variant={isDraft ? "warning" : "success"}>
               {plan?.activeVersion?.status || "Draft"} v{plan?.activeVersion?.versionNumber || 1}
@@ -642,16 +715,8 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
                 <option value="blank">Blank Plan</option>
               </select>
             )}
-            <Button variant="secondary" size="sm" onClick={() => setPreviewOpen(true)}>
-              <Eye className="w-3.5 h-3.5 mr-1.5" />
-              Preview
-            </Button>
             {isDraft ? (
               <>
-                <Button variant="secondary" size="sm" onClick={handleValidate}>
-                  <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
-                  Validate
-                </Button>
                 <Button variant="secondary" size="sm" onClick={handleSaveDraft} disabled={saving}>
                   <Save className="w-3.5 h-3.5 mr-1.5" />
                   {saving ? "Saving..." : "Save Draft"}
@@ -670,6 +735,7 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Inline Validation Banner (only shown after clicking Validate or failed Publish) */}
       {validation && !validation.isValid && (
@@ -1081,6 +1147,97 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
                         </table>
                       </div>
                     </div>
+
+                    {/* Compact Rubric Criteria (Team / Individual Marking) */}
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800">
+                          Rubric Criteria (Team / Individual Marking)
+                        </span>
+                        {isDraft && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [
+                                ...selectedStage.rubricCriteria,
+                                {
+                                  orderIndex: selectedStage.rubricCriteria.length + 1,
+                                  title: `Criterion ${selectedStage.rubricCriteria.length + 1}`,
+                                  maxMarks: 5,
+                                  scoringType: "Individual" as const,
+                                },
+                              ];
+                              updateStage(selectedStageIdx, { rubricCriteria: next });
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add Criterion
+                          </button>
+                        )}
+                      </div>
+
+                      {selectedStage.rubricCriteria.length === 0 ? (
+                        <div className="text-xs text-slate-400 py-1">
+                          No rubric criteria added (uses requirement marks above).
+                        </div>
+                      ) : (
+                        <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white">
+                          {selectedStage.rubricCriteria.map((crit, cIdx) => (
+                            <div key={crit.id || cIdx} className="px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+                              <input
+                                type="text"
+                                disabled={!isDraft}
+                                value={crit.title}
+                                onChange={(e) => {
+                                  const next = [...selectedStage.rubricCriteria];
+                                  next[cIdx] = { ...crit, title: e.target.value };
+                                  updateStage(selectedStageIdx, { rubricCriteria: next });
+                                }}
+                                className="flex-1 min-w-[160px] rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-900"
+                              />
+                              <select
+                                disabled={!isDraft}
+                                value={crit.scoringType}
+                                onChange={(e) => {
+                                  const next = [...selectedStage.rubricCriteria];
+                                  next[cIdx] = { ...crit, scoringType: e.target.value as "Team" | "Individual" };
+                                  updateStage(selectedStageIdx, { rubricCriteria: next });
+                                }}
+                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700"
+                              >
+                                <option value="Team">Team Marks</option>
+                                <option value="Individual">Individual Marks</option>
+                              </select>
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={!isDraft}
+                                value={crit.maxMarks}
+                                onChange={(e) => {
+                                  const next = [...selectedStage.rubricCriteria];
+                                  next[cIdx] = { ...crit, maxMarks: Number(e.target.value) };
+                                  updateStage(selectedStageIdx, { rubricCriteria: next });
+                                }}
+                                className="w-16 rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-center"
+                              />
+                              {isDraft && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = selectedStage.rubricCriteria.filter((_, i) => i !== cIdx);
+                                    updateStage(selectedStageIdx, { rubricCriteria: next });
+                                  }}
+                                  className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                  title="Remove criterion"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1204,17 +1361,12 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
         </div>
       )}
 
-      {/* TAB 2: Submissions & Review */}
+      {/* TAB 2: Team Marking */}
       {activeTab === "submissions" && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900">Teams — Submissions, Reviews &amp; Manual Marking</h3>
-            <Badge variant="neutral">{analytics?.matrix.length ?? 0} Teams</Badge>
-          </div>
-
           {!analytics || analytics.matrix.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">
-              No participating teams or published evaluation plan yet.
+              No participating teams in this project window yet.
             </div>
           ) : (
             <div className="flex flex-col lg:flex-row gap-5 items-start">
@@ -1279,15 +1431,11 @@ export const EvaluationPlanEditor: React.FC<EvaluationPlanEditorProps> = ({
         </div>
       )}
 
-      {/* TAB 3: Evaluations & Marks */}
+      {/* TAB 3: Presentation Schedule */}
       {activeTab === "marks" && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-bold text-slate-900">Presentation Scheduling & Marks Publication</h3>
-            <Button variant="primary" size="sm" onClick={handlePublishTrackResults}>
-              <Send className="w-4 h-4 mr-1.5" />
-              {plan?.resultsPublished ? "Results Published" : "Publish Results to Students"}
-            </Button>
+            <h3 className="text-sm font-bold text-slate-900">Presentation Schedule</h3>
           </div>
 
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">

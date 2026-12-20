@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Search,
@@ -42,7 +43,7 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
   const [editingStudent, setEditingStudent] = useState<HodDepartmentStudentDto | null>(null);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [targetSemester, setTargetSemester] = useState<number>(1);
-  const [targetStatus, setTargetStatus] = useState<"Active" | "Promoted" | "Detained" | "Graduated" | "Withdrawn">("Active");
+  const [targetStatus, setTargetStatus] = useState<"Active" | "Detained" | "Graduated" | "Withdrawn">("Active");
   const [saving, setSaving] = useState(false);
 
   const showToast = (msg: string) => {
@@ -135,7 +136,6 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
     setTargetStatus(
       student.academicStatus === "Detained" ||
         student.academicStatus === "Graduated" ||
-        student.academicStatus === "Promoted" ||
         student.academicStatus === "Withdrawn"
         ? student.academicStatus
         : "Active"
@@ -167,7 +167,7 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
       const res = await hodApi.bulkEnrollStudents({
         studentIds: Array.from(selectedIds),
         semesterNumber: targetSemester,
-        academicStatus: "Active",
+        academicStatus: targetStatus,
       });
       showToast(`Enrolled ${res.updatedCount} student(s) into ${res.semesterName}.`);
       setBulkModalOpen(false);
@@ -189,33 +189,20 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
         </div>
       )}
 
-      {(!embedded || selectedIds.size > 0) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {!embedded ? (
-            <p className="text-xs text-slate-500">
-              View students in{" "}
-              <span className="font-semibold text-slate-700">
-                {context?.departmentName || "your department"}
-              </span>{" "}
-              and assign active semester enrollments so they can access open project tracks.
-            </p>
-          ) : (
-            <div />
-          )}
-
-          {selectedIds.size > 0 && (
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<UserCheck className="h-4 w-4" />}
-              onClick={() => {
-                setTargetSemester(1);
-                setBulkModalOpen(true);
-              }}
-            >
-              Enroll {selectedIds.size} Selected to Semester
-            </Button>
-          )}
+      {selectedIds.size > 0 && (
+        <div className="flex items-center justify-end">
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<UserCheck className="h-4 w-4" />}
+            onClick={() => {
+              setTargetSemester(1);
+              setTargetStatus("Active");
+              setBulkModalOpen(true);
+            }}
+          >
+            Update {selectedIds.size} Selected Student(s)
+          </Button>
         </div>
       )}
 
@@ -404,15 +391,28 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
         </CardContent>
       </Card>
 
-      {(editingStudent || bulkModalOpen) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      {(editingStudent || bulkModalOpen) &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+            onClick={() => {
+              if (!saving) {
+                setEditingStudent(null);
+                setBulkModalOpen(false);
+              }
+            }}
+          >
+            <div
+              className="w-full max-w-md rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <GraduationCap className="h-4 w-4 text-emerald-700" />
                 <h2 className="text-sm font-bold text-slate-900">
                   {bulkModalOpen
-                    ? `Enroll ${selectedIds.size} Selected Student(s)`
+                    ? `Update ${selectedIds.size} Selected Student(s)`
                     : `Semester Enrollment — ${editingStudent?.fullName}`}
                 </h2>
               </div>
@@ -445,24 +445,21 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 </select>
               </div>
 
-              {!bulkModalOpen && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Academic Status
-                  </label>
-                  <select
-                    value={targetStatus}
-                    onChange={(e) => setTargetStatus(e.target.value as typeof targetStatus)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Promoted">Promoted</option>
-                    <option value="Detained">Detained</option>
-                    <option value="Graduated">Graduated</option>
-                    <option value="Withdrawn">Withdrawn</option>
-                  </select>
-                </div>
-              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Academic Status
+                </label>
+                <select
+                  value={targetStatus}
+                  onChange={(e) => setTargetStatus(e.target.value as typeof targetStatus)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Detained">Detained</option>
+                  <option value="Graduated">Graduated</option>
+                  <option value="Withdrawn">Withdrawn</option>
+                </select>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 px-5 py-3.5 bg-slate-50 border-t border-slate-200">
@@ -482,12 +479,13 @@ export const HodStudentsView: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 disabled={saving}
                 onClick={bulkModalOpen ? handleBulkEnroll : handleSaveSingle}
               >
-                {saving ? "Saving..." : bulkModalOpen ? "Confirm Bulk Enroll" : "Save Enrollment"}
+                {saving ? "Saving..." : bulkModalOpen ? "Confirm Update" : "Save Enrollment"}
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

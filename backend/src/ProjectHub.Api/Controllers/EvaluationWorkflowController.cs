@@ -54,7 +54,8 @@ public class EvaluationWorkflowController : ControllerBase
     public async Task<ActionResult<EvaluationPlanDetailDto>> GetTrackPlan(
         Guid trackId,
         [FromQuery] string? template,
-        CancellationToken ct)
+        [FromQuery] bool checkOnly = false,
+        CancellationToken ct = default)
     {
         var collegeId = _tenantContext.CollegeId!.Value;
         var callerId = _tenantContext.UserId!.Value;
@@ -71,6 +72,20 @@ public class EvaluationWorkflowController : ControllerBase
         var plan = await LoadPlanAsync(collegeId, track.Id, ct);
         if (plan == null)
         {
+            if (checkOnly)
+            {
+                return Ok(new EvaluationPlanDetailDto
+                {
+                    Id = Guid.Empty,
+                    AcademicTrackId = track.Id,
+                    TrackName = track.Name,
+                    AcademicYear = track.AcademicYear,
+                    SemesterName = track.SemesterTerm?.SemesterName,
+                    Status = "Uninitialized",
+                    ResultsPublished = track.ResultsPublished
+                });
+            }
+
             if (!canAdmin)
                 return NotFound(new { message = "Evaluation plan has not been created for this project window yet." });
 
@@ -1528,6 +1543,226 @@ public class EvaluationWorkflowController : ControllerBase
             Matrix = matrix
         });
     }
+
+    [HttpGet("tracks/{trackId:guid}/results")]
+    [Authorize(Policy = ProjectHubPolicies.CoordinatorOrHod)]
+    public async Task<ActionResult<DynamicTrackResultsDto>> GetTrackResults(Guid trackId, CancellationToken ct)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var track = await _context.AcademicTracks
+            .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
+        if (track == null) return NotFound(new { message = "Project window not found." });
+        if (!await _auth.CanAdministerTrackAsync(collegeId, track, callerId, ct))
+            return Forbid();
+
+        var plan = await LoadPlanAsync(collegeId, trackId, ct);
+        if (plan == null)
+        {
+            return Ok(new DynamicTrackResultsDto
+            {
+                AcademicTrackId = trackId,
+                TrackName = track.Name,
+                ResultsPublished = track.ResultsPublished,
+                ResultsPublishedAtUtc = track.ResultsPublishedAtUtc
+            });
+        }
+
+        var version = GetActiveVersion(plan);
+        var stages = version.Stages.Where(s => !s.IsDeleted).OrderBy(s => s.OrderIndex).ToList();
+        var gradedStages = stages.Where(s => s.IsGraded && s.MaxMarks > 0).ToList();
+
+        var teams = await _context.ProjectTeams
+            .Include(t => t.Members.Where(m => m.IsActive && !m.IsDeleted))
+                .ThenInclude(m => m.User)
+            .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted)
+            .OrderBy(t => t.TeamCode)
+            .ToListAsync(ct);
+
+        var teamIds = teams.Select(t => t.Id).ToList();
+        var progresses = teamIds.Count == 0
+            ? new List<TeamStageProgress>()
+            : await _context.TeamStageProgresses
+                .Where(p => p.CollegeId == collegeId && teamIds.Contains(p.ProjectTeamId) && p.EvaluationPlanVersionId == version.Id && !p.IsDeleted)
+                .ToListAsync(ct);
+
+        var evalRecords = teamIds.Count == 0
+            ? new List<TeamStageEvaluationRecord>()
+            : await _context.TeamStageEvaluationRecords
+                .Where(r => r.CollegeId == collegeId && teamIds.Contains(r.ProjectTeamId) && !r.IsDeleted)
+                .ToListAsync(ct);
+
+        var phasesDto = stages.Select(s => new EvaluationPhaseDto
+        {
+            Id = s.Id,
+            Name = s.Title,
+            OrderIndex = s.OrderIndex,
+            MaxMarks = s.MaxMarks,
+            IsGraded = s.IsGraded,
+            EvaluatorType = s.EvaluatorType.ToString()
+        }).ToList();
+
+        var rows = new List<StudentPhaseResultRowDto>();
+        int pendingTeamsCount = 0;
+
+        foreach (var team in teams)
+        {
+            var teamProgs = progresses.Where(p => p.ProjectTeamId == team.Id).ToList();
+            var teamRecs = evalRecords.Where(r => r.ProjectTeamId == team.Id).ToList();
+
+            var allGradedComplete = gradedStages.Count > 0 && gradedStages.All(st =>
+            {
+                var prog = teamProgs.FirstOrDefault(p => p.StageConfigId == st.Id);
+                return prog != null && (prog.Status == StageProgressStatus.Completed || prog.Status == StageProgressStatus.Evaluated);
+            });
+
+            if (!allGradedComplete)
+            {
+                pendingTeamsCount++;
+            }
+
+            foreach (var member in team.Members)
+            {
+                var phaseScores = new Dictionary<Guid, decimal>();
+                decimal totalScore = 0m;
+
+                foreach (var st in stages)
+                {
+                    decimal stageScore = 0m;
+                    var hasIndividualCriteria = st.RubricCriteria.Any(c => !c.IsDeleted && c.ScoringType == CriterionScoringType.Individual);
+                    if (hasIndividualCriteria)
+                    {
+                        var stuRecs = teamRecs.Where(r => r.StageConfigId == st.Id && (r.StudentUserId == member.UserId || r.StudentUserId == null)).ToList();
+                        stageScore = stuRecs.Count > 0
+                            ? Math.Min(st.MaxMarks, stuRecs.Sum(r => r.Score))
+                            : (teamProgs.FirstOrDefault(p => p.StageConfigId == st.Id)?.FinalMarks ?? 0m);
+                    }
+                    else
+                    {
+                        stageScore = teamProgs.FirstOrDefault(p => p.StageConfigId == st.Id)?.FinalMarks ?? 0m;
+                    }
+
+                    phaseScores[st.Id] = stageScore;
+                    if (st.IsGraded)
+                    {
+                        totalScore += stageScore;
+                    }
+                }
+
+                var maxTotal = plan.DeclaredMaxMarks > 0 ? plan.DeclaredMaxMarks : gradedStages.Sum(s => s.MaxMarks);
+                var pct = maxTotal > 0 ? Math.Round((totalScore / maxTotal) * 100m, 1) : 0m;
+
+                rows.Add(new StudentPhaseResultRowDto
+                {
+                    StudentUserId = member.UserId,
+                    TeamId = team.Id,
+                    TeamCode = team.TeamCode,
+                    ProjectTitle = team.Title,
+                    StudentName = member.User?.FullName ?? "Student",
+                    EnrollmentCode = member.User?.EnrollmentOrEmployeeCode ?? string.Empty,
+                    PhaseScores = phaseScores,
+                    TotalScore = totalScore,
+                    MaxTotalScore = maxTotal,
+                    Grade = ComputeLetterGrade(pct),
+                    IsPassed = pct >= 40m,
+                    IsEvaluationComplete = allGradedComplete
+                });
+            }
+        }
+
+        return Ok(new DynamicTrackResultsDto
+        {
+            AcademicTrackId = trackId,
+            TrackName = track.Name,
+            ResultsPublished = track.ResultsPublished,
+            ResultsPublishedAtUtc = track.ResultsPublishedAtUtc,
+            PendingTeamsCount = pendingTeamsCount,
+            Phases = phasesDto,
+            Rows = rows
+        });
+    }
+
+    [HttpPost("tracks/{trackId:guid}/publish-results")]
+    [Authorize(Policy = ProjectHubPolicies.CoordinatorOrHod)]
+    public async Task<IActionResult> PublishTrackResults(Guid trackId, CancellationToken ct)
+    {
+        var collegeId = _tenantContext.CollegeId!.Value;
+        var callerId = _tenantContext.UserId!.Value;
+        var track = await _context.AcademicTracks
+            .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
+        if (track == null) return NotFound(new { message = "Project window not found." });
+        if (!await _auth.CanAdministerTrackAsync(collegeId, track, callerId, ct))
+            return Forbid();
+
+        var plan = await LoadPlanAsync(collegeId, trackId, ct);
+        if (plan == null) return BadRequest(new { message = "No evaluation plan configured for this project window." });
+
+        var version = GetActiveVersion(plan);
+        var gradedStages = version.Stages.Where(s => !s.IsDeleted && s.IsGraded && s.MaxMarks > 0).ToList();
+
+        var teams = await _context.ProjectTeams
+            .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted)
+            .ToListAsync(ct);
+
+        if (teams.Count == 0)
+            return BadRequest(new { message = "No teams exist in this project window to publish." });
+
+        var teamIds = teams.Select(t => t.Id).ToList();
+        var progresses = await _context.TeamStageProgresses
+            .Where(p => p.CollegeId == collegeId && teamIds.Contains(p.ProjectTeamId) && p.EvaluationPlanVersionId == version.Id && !p.IsDeleted)
+            .ToListAsync(ct);
+
+        int pendingTeams = 0;
+        foreach (var team in teams)
+        {
+            var tProgs = progresses.Where(p => p.ProjectTeamId == team.Id).ToList();
+            var complete = gradedStages.All(st =>
+            {
+                var p = tProgs.FirstOrDefault(x => x.StageConfigId == st.Id);
+                return p != null && (p.Status == StageProgressStatus.Completed || p.Status == StageProgressStatus.Evaluated);
+            });
+            if (!complete) pendingTeams++;
+        }
+
+        if (pendingTeams > 0)
+        {
+            return BadRequest(new { message = $"Cannot publish results while {pendingTeams} team(s) still have pending or unfinalized stages." });
+        }
+
+        track.ResultsPublished = true;
+        track.ResultsPublishedAtUtc = DateTime.UtcNow;
+
+        var records = await _context.TeamStageEvaluationRecords
+            .Where(r => r.CollegeId == collegeId && teamIds.Contains(r.ProjectTeamId) && !r.IsDeleted)
+            .ToListAsync(ct);
+
+        foreach (var rec in records)
+        {
+            rec.MarksStatus = MarksStatus.Published;
+            rec.FinalizedByUserId ??= callerId;
+            rec.FinalizedAtUtc ??= DateTime.UtcNow;
+        }
+
+        var roleLabel = _auth.GetEffectiveRoleLabel(track, callerId);
+        AddAuditLog(collegeId, track.DepartmentId, trackId, plan.Id, version.VersionNumber,
+            null, null, null, null, "TrackResultsPublished", callerId, roleLabel, null, null,
+            $"Published results for {teams.Count} team(s).");
+
+        await _context.SaveChangesAsync(ct);
+
+        return Ok(new { success = true, message = "Results published to students." });
+    }
+
+    private static string ComputeLetterGrade(decimal pct) => pct switch
+    {
+        >= 90m => "O",
+        >= 80m => "A+",
+        >= 70m => "A",
+        >= 60m => "B+",
+        >= 50m => "B",
+        >= 40m => "C",
+        _ => "F"
+    };
 
     [HttpGet("tracks/{trackId:guid}/audit-logs")]
     [Authorize(Policy = ProjectHubPolicies.CoordinatorOrHod)]

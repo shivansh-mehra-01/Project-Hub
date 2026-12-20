@@ -161,7 +161,12 @@ export const ConfirmationDialog: React.FC<ConfirmationDialogProps> = ({
         </div>
       }
     >
-      {children && <div className="mt-1 text-xs text-[#475569]">{children}</div>}
+      <div className="space-y-3">
+        {description && (
+          <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">{description}</p>
+        )}
+        {children && <div className="text-xs text-[#475569]">{children}</div>}
+      </div>
     </Modal>
   );
 };

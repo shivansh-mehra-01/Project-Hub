@@ -2005,14 +2005,19 @@ public class HodController : ControllerBase
         }
 
         var term = await ResolveOrCreateSemesterTermAsync(collegeId, deptId, request.SemesterNumber);
-        var programId = await ResolveDepartmentCourseProgramIdAsync(collegeId, deptId);
+        var enrollment = await _context.StudentAcademicEnrollments
+            .Where(e => e.CollegeId == collegeId && e.StudentUserId == studentId && !e.IsDeleted)
+            .OrderBy(e => e.AcademicStatus == AcademicStatus.Active ? 0 : 1)
+            .ThenByDescending(e => e.UpdatedAtUtc)
+            .FirstOrDefaultAsync();
+
+        var programId = enrollment != null && enrollment.CourseProgramId != Guid.Empty
+            ? enrollment.CourseProgramId
+            : await ResolveDepartmentCourseProgramIdAsync(collegeId, deptId);
         if (programId == Guid.Empty)
         {
             return BadRequest(new { message = "No Course Program is configured for this college/department." });
         }
-
-        var enrollment = await _context.StudentAcademicEnrollments
-            .FirstOrDefaultAsync(e => e.CollegeId == collegeId && e.StudentUserId == studentId && !e.IsDeleted);
 
         if (enrollment == null)
         {
@@ -2113,9 +2118,16 @@ public class HodController : ControllerBase
         }
 
         var foundIds = students.Select(s => s.Id).ToList();
-        var existingEnrollments = await _context.StudentAcademicEnrollments
+        var enrollmentList = await _context.StudentAcademicEnrollments
             .Where(e => e.CollegeId == collegeId && foundIds.Contains(e.StudentUserId) && !e.IsDeleted)
-            .ToDictionaryAsync(e => e.StudentUserId);
+            .ToListAsync();
+        var existingEnrollments = enrollmentList
+            .GroupBy(e => e.StudentUserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(e => e.AcademicStatus == AcademicStatus.Active ? 0 : 1)
+                      .ThenByDescending(e => e.UpdatedAtUtc)
+                      .First());
 
         var currentYear = DateTime.UtcNow.Year;
         foreach (var student in students)
@@ -2123,7 +2135,7 @@ public class HodController : ControllerBase
             if (existingEnrollments.TryGetValue(student.Id, out var existing))
             {
                 existing.DepartmentId = deptId;
-                existing.CourseProgramId = programId;
+                if (existing.CourseProgramId == Guid.Empty) existing.CourseProgramId = programId;
                 existing.CurrentSemesterTermId = term.Id;
                 existing.AcademicStatus = request.AcademicStatus;
             }

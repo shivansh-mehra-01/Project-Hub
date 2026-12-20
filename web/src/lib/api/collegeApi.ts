@@ -125,13 +125,31 @@ export const collegeApi = {
     return apiClient.get<CollegeStaffDto[]>(`/api/college/students${qs}`);
   },
 
-  previewStudentProgression: () =>
-    apiClient.post<import("./types").StudentProgressionPreviewDto>("/api/college/students/progression/preview", {}),
+  previewStudentProgression: (params?: {
+    departmentId?: string;
+    courseProgramId?: string;
+    fromSemester?: number;
+  }) =>
+    apiClient.post<import("./types").StudentProgressionPreviewDto>(
+      "/api/college/students/progression/preview",
+      params || {}
+    ),
 
-  executeStudentProgression: (confirmGraduation = false) =>
-    apiClient.post<import("./types").StudentProgressionExecuteResultDto>("/api/college/students/progression/execute", {
-      confirmGraduation,
-    }),
+  executeStudentProgression: (
+    params:
+      | boolean
+      | {
+          confirmGraduation?: boolean;
+          fromSemester?: number;
+          departmentId?: string;
+          courseProgramId?: string;
+          excludedStudentIds?: string[];
+        } = false
+  ) =>
+    apiClient.post<import("./types").StudentProgressionExecuteResultDto>(
+      "/api/college/students/progression/execute",
+      typeof params === "boolean" ? { confirmGraduation: params } : params
+    ),
 
   previewBulkStudents: (data: BulkStudentUploadRequest) =>
     apiClient.post<RosterImportPreviewDto>("/api/college/students/bulk/preview", data),

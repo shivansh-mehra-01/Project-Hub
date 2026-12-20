@@ -71,8 +71,10 @@ export const StudentManagementView: React.FC = () => {
   const [editEmail, setEditEmail] = useState("");
   const [editStudentNumber, setEditStudentNumber] = useState("");
   const [editDeptId, setEditDeptId] = useState("");
+  const [editProgramId, setEditProgramId] = useState("");
   const [editAdmissionYear, setEditAdmissionYear] = useState("");
   const [editSemester, setEditSemester] = useState("1");
+  const [editAcademicStatus, setEditAcademicStatus] = useState("Active");
   const [updating, setUpdating] = useState(false);
 
   // Year -> Branch -> Student List hierarchy state
@@ -84,6 +86,12 @@ export const StudentManagementView: React.FC = () => {
   const [loadingProgressionPreview, setLoadingProgressionPreview] = useState(false);
   const [executingProgression, setExecutingProgression] = useState(false);
   const [confirmGraduation, setConfirmGraduation] = useState(false);
+  const [progDeptId, setProgDeptId] = useState("");
+  const [progProgramId, setProgProgramId] = useState("");
+  const [progFromSemester, setProgFromSemester] = useState("");
+  const [progExcludedIds, setProgExcludedIds] = useState<Set<string>>(new Set());
+  const [progFilterAction, setProgFilterAction] = useState<"All" | "Promote" | "Graduate" | "Exclude">("All");
+  const [showProgressionConfirm, setShowProgressionConfirm] = useState(false);
 
   // Delete & Status Toggle Confirmation State
   const [studentToDelete, setStudentToDelete] = useState<StudentRow | null>(null);
@@ -154,13 +162,25 @@ export const StudentManagementView: React.FC = () => {
     await queryClient.invalidateQueries({ queryKey: ["college", "students-management"] });
   };
 
-  const handleOpenProgressionModal = async () => {
-    setShowProgressionModal(true);
+  const loadProgressionPreview = async (
+    deptId = progDeptId,
+    programId = progProgramId,
+    fromSem = progFromSemester
+  ) => {
+    setConfirmGraduation(false);
+    setProgExcludedIds(new Set());
+    if (!deptId || !programId || !fromSem) {
+      setProgressionPreview(null);
+      return;
+    }
     setLoadingProgressionPreview(true);
     setProgressionPreview(null);
-    setConfirmGraduation(false);
     try {
-      const preview = await collegeApi.previewStudentProgression();
+      const preview = await collegeApi.previewStudentProgression({
+        departmentId: deptId === "ALL" ? undefined : deptId,
+        courseProgramId: programId === "ALL" ? undefined : programId,
+        fromSemester: fromSem === "ALL" ? undefined : Number.parseInt(fromSem, 10),
+      });
       setProgressionPreview(preview);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to load progression preview.", "error");
@@ -170,11 +190,32 @@ export const StudentManagementView: React.FC = () => {
     }
   };
 
+  const handleOpenProgressionModal = () => {
+    setShowProgressionModal(true);
+    setShowProgressionConfirm(false);
+    setProgressionPreview(null);
+    setProgDeptId("");
+    setProgProgramId("");
+    setProgFromSemester("");
+    setProgFilterAction("All");
+    setProgExcludedIds(new Set());
+  };
+
   const handleExecuteProgression = async () => {
     setExecutingProgression(true);
     try {
-      const res = await collegeApi.executeStudentProgression(confirmGraduation);
+      const res = await collegeApi.executeStudentProgression({
+        confirmGraduation,
+        departmentId: progDeptId && progDeptId !== "ALL" ? progDeptId : undefined,
+        courseProgramId: progProgramId && progProgramId !== "ALL" ? progProgramId : undefined,
+        fromSemester:
+          progFromSemester && progFromSemester !== "ALL"
+            ? Number.parseInt(progFromSemester, 10)
+            : undefined,
+        excludedStudentIds: Array.from(progExcludedIds),
+      });
       showToast(res.message, "success");
+      setShowProgressionConfirm(false);
       setShowProgressionModal(false);
       await loadData();
     } catch (err: unknown) {
@@ -294,13 +335,16 @@ export const StudentManagementView: React.FC = () => {
   };
 
   const handleOpenEditStudent = (student: StudentRow) => {
+    const matchedDept = departments.find((d) => d.id === student.departmentId);
     setEditingStudent(student);
     setEditName(student.fullName);
     setEditEmail(student.email);
-    setEditStudentNumber(student.enrollmentOrEmployeeCode || "");
+    setEditStudentNumber(student.employeeCode || student.enrollmentOrEmployeeCode || "");
     setEditDeptId(student.departmentId?.toString() || "");
-    setEditAdmissionYear(student.admissionYear || "");
-    setEditSemester(student.currentSemesterTerm?.toString() || "1");
+    setEditProgramId(student.courseProgramId || matchedDept?.courseProgramId || "");
+    setEditAdmissionYear(student.admissionBatch || student.admissionYear || "");
+    setEditSemester((student.currentSemester ?? student.currentSemesterTerm)?.toString() || "1");
+    setEditAcademicStatus(student.academicStatus || "Active");
     setShowEditStudentModal(true);
   };
 
@@ -311,12 +355,13 @@ export const StudentManagementView: React.FC = () => {
     try {
       const payload = {
         fullName: editName.trim(),
-        email: editEmail.trim().toLowerCase(),
         role: "Student" as RoleType,
-        enrollmentOrEmployeeCode: editStudentNumber.trim(),
+        employeeCode: editStudentNumber.trim().toUpperCase() || undefined,
         departmentId: editDeptId || undefined,
+        courseProgramId: editProgramId || undefined,
         admissionYear: editAdmissionYear.trim() || undefined,
-        currentSemester: parseInt(editSemester, 10) || undefined,
+        currentSemester: Number.parseInt(editSemester, 10) || undefined,
+        academicStatus: editAcademicStatus || undefined,
       };
 
       await collegeApi.updateStaffUser(editingStudent.id, payload);
@@ -656,9 +701,26 @@ export const StudentManagementView: React.FC = () => {
                             : u.currentSemesterTerm || "—"}
                         </td>
                         <td className="p-3 whitespace-nowrap">
-                          <span className="text-[11px] font-medium text-slate-700">
-                            {u.academicStatus || u.status || "Active"}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                u.academicStatus === "Detained"
+                                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                  : u.academicStatus === "Graduated"
+                                  ? "bg-blue-50 text-blue-800 border border-blue-200"
+                                  : u.academicStatus === "Withdrawn"
+                                  ? "bg-rose-50 text-rose-800 border border-rose-200"
+                                  : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              }`}
+                            >
+                              {u.academicStatus || "Active"}
+                            </span>
+                            {!u.isActive ? (
+                              <span className="text-[10px] font-medium text-rose-600">Suspended</span>
+                            ) : !u.isActivated ? (
+                              <span className="text-[10px] font-medium text-amber-700">Pending Activation</span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="p-3 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-1 whitespace-nowrap">
@@ -837,8 +899,7 @@ export const StudentManagementView: React.FC = () => {
             label="Official Email Address"
             type="email"
             value={editEmail}
-            onChange={(e) => setEditEmail(e.target.value)}
-            required
+            disabled
           />
           <Input
             label="Student Number / Roll Number"
@@ -849,12 +910,32 @@ export const StudentManagementView: React.FC = () => {
           <Select
             label="Academic Department"
             value={editDeptId || ""}
-            onChange={(e) => setEditDeptId(e.target.value)}
+            onChange={(e) => {
+              const deptId = e.target.value;
+              setEditDeptId(deptId);
+              const matchedDept = departments.find((d) => d.id === deptId);
+              if (matchedDept?.courseProgramId) {
+                setEditProgramId(matchedDept.courseProgramId);
+              }
+            }}
             options={[
               { label: "-- Select Department --", value: "" },
               ...departments.map((d) => ({
                 label: `${d.name} (${d.code})`,
                 value: d.id,
+              })),
+            ]}
+          />
+
+          <Select
+            label="Program"
+            value={editProgramId || ""}
+            onChange={(e) => setEditProgramId(e.target.value)}
+            options={[
+              { label: "-- Default / Select Program --", value: "" },
+              ...programs.map((p) => ({
+                label: `${p.name} (${p.code})`,
+                value: p.id,
               })),
             ]}
           />
@@ -882,6 +963,18 @@ export const StudentManagementView: React.FC = () => {
               { label: "10", value: "10" },
               { label: "11", value: "11" },
               { label: "12", value: "12" },
+            ]}
+          />
+
+          <Select
+            label="Academic Status"
+            value={editAcademicStatus}
+            onChange={(e) => setEditAcademicStatus(e.target.value)}
+            options={[
+              { label: "Active", value: "Active" },
+              { label: "Detained", value: "Detained" },
+              { label: "Graduated", value: "Graduated" },
+              { label: "Withdrawn", value: "Withdrawn" },
             ]}
           />
 
@@ -1133,93 +1226,280 @@ export const StudentManagementView: React.FC = () => {
         isOpen={showProgressionModal}
         onClose={() => setShowProgressionModal(false)}
         title="Academic Semester Progression"
-        description={
-          progressionPreview?.activeSessionLabel
-            ? `Active Session: ${progressionPreview.activeSessionLabel}`
-            : "Preview and execute safe semester progression across all enrolled students."
-        }
-        maxWidth="lg"
+        maxWidth="2xl"
       >
-        {loadingProgressionPreview ? (
-          <div className="py-8 text-center text-xs text-slate-500">Evaluating student enrollments...</div>
-        ) : progressionPreview ? (
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
-                <div className="text-[11px] font-semibold text-emerald-700">Eligible to Promote</div>
-                <div className="text-xl font-bold text-emerald-900 mt-0.5 tabular-nums">
-                  {progressionPreview.eligibleToPromoteCount}
-                </div>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-[11px] font-semibold text-slate-600">Graduating</div>
-                <div className="text-xl font-bold text-slate-900 mt-0.5 tabular-nums">
-                  {progressionPreview.graduatingCount}
-                </div>
-              </div>
-              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
-                <div className="text-[11px] font-semibold text-amber-700">Excluded / Exceptions</div>
-                <div className="text-xl font-bold text-amber-900 mt-0.5 tabular-nums">
-                  {progressionPreview.excludedCount}
-                </div>
-              </div>
-            </div>
+        <div className="space-y-4 text-xs">
+          {/* Scope Filters */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <select
+              value={progDeptId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setProgDeptId(next);
+                void loadProgressionPreview(next, progProgramId, progFromSemester);
+              }}
+              aria-label="Select department"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="">-- Select Department --</option>
+              <option value="ALL">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.code})
+                </option>
+              ))}
+            </select>
 
-            {progressionPreview.items.filter((i) => i.action === "Exclude").length > 0 && (
-              <div className="space-y-1.5">
-                <div className="font-semibold text-slate-800">Exceptions &amp; Excluded Students</div>
-                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                  {progressionPreview.items
-                    .filter((i) => i.action === "Exclude")
-                    .map((item) => (
-                      <div key={item.studentUserId} className="px-3 py-2 flex items-center justify-between gap-2">
-                        <div>
-                          <span className="font-semibold text-slate-900">{item.fullName}</span>
-                          {item.enrollmentNumber && (
-                            <span className="ml-2 font-mono text-[11px] text-slate-500">{item.enrollmentNumber}</span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-amber-700 font-medium">{item.reason}</span>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            )}
+            <select
+              value={progProgramId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setProgProgramId(next);
+                void loadProgressionPreview(progDeptId, next, progFromSemester);
+              }}
+              aria-label="Select program"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="">-- Select Program --</option>
+              <option value="ALL">All Programs</option>
+              {programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.code})
+                </option>
+              ))}
+            </select>
 
-            {progressionPreview.graduatingCount > 0 && (
-              <label className="flex items-start gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={confirmGraduation}
-                  onChange={(e) => setConfirmGraduation(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
-                />
-                <span className="text-slate-700">
-                  Confirm graduation for <strong>{progressionPreview.graduatingCount}</strong> final-semester student(s).
-                  If unchecked, final-semester students remain Active.
-                </span>
-              </label>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <Button size="sm" variant="secondary" onClick={() => setShowProgressionModal(false)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                isLoading={executingProgression}
-                disabled={
-                  executingProgression ||
-                  (progressionPreview.eligibleToPromoteCount === 0 && progressionPreview.graduatingCount === 0)
-                }
-                onClick={handleExecuteProgression}
-              >
-                Confirm &amp; Execute Progression
-              </Button>
-            </div>
+            <select
+              value={progFromSemester}
+              onChange={(e) => {
+                const next = e.target.value;
+                setProgFromSemester(next);
+                void loadProgressionPreview(progDeptId, progProgramId, next);
+              }}
+              aria-label="Select current semester"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="">-- Select Semester --</option>
+              <option value="ALL">All Semesters</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((sem) => (
+                <option key={sem} value={String(sem)}>
+                  From Semester {sem}
+                </option>
+              ))}
+            </select>
           </div>
-        ) : null}
+
+          {!progDeptId || !progProgramId || !progFromSemester ? (
+            <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+              Select Department, Program, and Semester (or choose All) to preview eligible students.
+            </div>
+          ) : loadingProgressionPreview ? (
+            <div className="py-8 text-center text-xs text-slate-500">Evaluating student enrollments...</div>
+          ) : progressionPreview ? (
+            (() => {
+              const effectivePromote = progressionPreview.items.filter(
+                (i) => i.action === "Promote" && !progExcludedIds.has(i.studentUserId)
+              ).length;
+              const effectiveGraduate = progressionPreview.items.filter(
+                (i) => i.action === "Graduate" && !progExcludedIds.has(i.studentUserId)
+              ).length;
+              const effectiveExcluded =
+                progressionPreview.items.filter((i) => i.action === "Exclude").length + progExcludedIds.size;
+
+              const visibleItems = progressionPreview.items.filter((i) =>
+                progFilterAction === "All" ? true : i.action === progFilterAction
+              );
+
+              return (
+                <>
+                  {progressionPreview.activeSessionLabel && (
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 px-1">
+                      <span>
+                        Active Session: <strong className="text-slate-900">{progressionPreview.activeSessionLabel}</strong>
+                      </span>
+                      <span>{progressionPreview.totalEvaluated} student(s) evaluated</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                      <div className="text-[11px] font-semibold text-emerald-700">To Promote</div>
+                      <div className="text-xl font-bold text-emerald-900 mt-0.5 tabular-nums">
+                        {effectivePromote}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+                      <div className="text-[11px] font-semibold text-blue-700">Graduating</div>
+                      <div className="text-xl font-bold text-blue-900 mt-0.5 tabular-nums">
+                        {effectiveGraduate}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                      <div className="text-[11px] font-semibold text-amber-700">Excluded</div>
+                      <div className="text-xl font-bold text-amber-900 mt-0.5 tabular-nums">
+                        {effectiveExcluded}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Filter pills + Review list */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {(["All", "Promote", "Graduate", "Exclude"] as const).map((act) => (
+                          <button
+                            key={act}
+                            type="button"
+                            onClick={() => setProgFilterAction(act)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                              progFilterAction === act
+                                ? "bg-emerald-700 text-white"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            {act}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setProgExcludedIds(new Set())}
+                          className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          Select All
+                        </button>
+                        <span className="text-slate-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allEligible = progressionPreview.items
+                              .filter((i) => i.action !== "Exclude")
+                              .map((i) => i.studentUserId);
+                            setProgExcludedIds(new Set(allEligible));
+                          }}
+                          className="font-semibold text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                        >
+                          Clear All
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {visibleItems.length === 0 ? (
+                        <div className="p-4 text-center text-slate-400">No students in this category.</div>
+                      ) : (
+                        visibleItems.map((item) => {
+                          const isExcludedAction = item.action === "Exclude";
+                          const isManuallyExcluded = progExcludedIds.has(item.studentUserId);
+                          const isChecked = !isExcludedAction && !isManuallyExcluded;
+
+                          return (
+                            <label
+                              key={item.studentUserId}
+                              className={`px-3 py-2 flex items-center justify-between gap-3 ${
+                                isExcludedAction ? "bg-slate-50/60" : "hover:bg-slate-50 cursor-pointer"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  disabled={isExcludedAction}
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    const next = new Set(progExcludedIds);
+                                    if (e.target.checked) next.delete(item.studentUserId);
+                                    else next.add(item.studentUserId);
+                                    setProgExcludedIds(next);
+                                  }}
+                                  className="h-3.5 w-3.5 accent-emerald-700 rounded"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-900 truncate">
+                                    {item.fullName}
+                                    {item.departmentCode && (
+                                      <span className="ml-1.5 text-[10px] font-medium text-slate-500">
+                                        ({item.departmentCode})
+                                      </span>
+                                    )}
+                                  </div>
+                                  {item.enrollmentNumber && (
+                                    <div className="font-mono text-[10px] text-slate-500">
+                                      {item.enrollmentNumber}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 text-[11px] font-medium ${
+                                  isExcludedAction || isManuallyExcluded
+                                    ? "text-amber-700"
+                                    : item.action === "Graduate"
+                                    ? "text-blue-700"
+                                    : "text-emerald-700"
+                                }`}
+                              >
+                                {isManuallyExcluded ? "Skipped by Admin" : item.reason}
+                              </span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {effectiveGraduate > 0 && (
+                    <label className="flex items-start gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmGraduation}
+                        onChange={(e) => setConfirmGraduation(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
+                      />
+                      <span className="text-slate-700">
+                        Confirm graduation for <strong>{effectiveGraduate}</strong> final-semester student(s).
+                        If unchecked, final-semester students remain Active.
+                      </span>
+                    </label>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <Button size="sm" variant="secondary" onClick={() => setShowProgressionModal(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      isLoading={executingProgression}
+                      disabled={
+                        executingProgression ||
+                        (effectivePromote === 0 && (effectiveGraduate === 0 || !confirmGraduation))
+                      }
+                      onClick={() => setShowProgressionConfirm(true)}
+                    >
+                      Review &amp; Execute
+                    </Button>
+                  </div>
+
+                  <ConfirmationDialog
+                    isOpen={showProgressionConfirm}
+                    onClose={() => !executingProgression && setShowProgressionConfirm(false)}
+                    onConfirm={handleExecuteProgression}
+                    title="Confirm Academic Semester Progression"
+                    description={`You are about to promote ${effectivePromote} student(s)${
+                      confirmGraduation && effectiveGraduate > 0
+                        ? ` and graduate ${effectiveGraduate} final-semester student(s)`
+                        : ""
+                    } in ${progressionPreview.activeSessionLabel || "the active session"}. This updates student semester enrollments immediately.`}
+                    confirmText="Yes, Execute Progression"
+                    variant="warning"
+                    isLoading={executingProgression}
+                  />
+                </>
+              );
+            })()
+          ) : null}
+        </div>
       </Modal>
 
       {/* Roster Import History Modal */}
@@ -1278,8 +1558,8 @@ export const StudentManagementView: React.FC = () => {
         }
         description={
           studentToToggleStatus?.isActive
-            ? `Deactivate ${studentToToggleStatus.fullName} (${studentToToggleStatus.enrollmentOrEmployeeCode || studentToToggleStatus.email})? They will not be able to sign in until reactivated.`
-            : `Reactivate ${studentToToggleStatus?.fullName || "this student"} (${studentToToggleStatus?.enrollmentOrEmployeeCode || studentToToggleStatus?.email || ""})? They will regain access to their student account.`
+            ? `Deactivate ${studentToToggleStatus.fullName} (${studentToToggleStatus.employeeCode || studentToToggleStatus.enrollmentOrEmployeeCode || studentToToggleStatus.email})? They will not be able to sign in until reactivated.`
+            : `Reactivate ${studentToToggleStatus?.fullName || "this student"} (${studentToToggleStatus?.employeeCode || studentToToggleStatus?.enrollmentOrEmployeeCode || studentToToggleStatus?.email || ""})? They will regain access to their student account.`
         }
         confirmText={studentToToggleStatus?.isActive ? "Deactivate" : "Activate"}
         variant={studentToToggleStatus?.isActive ? "warning" : "primary"}
@@ -1291,7 +1571,7 @@ export const StudentManagementView: React.FC = () => {
         onClose={() => setStudentToDelete(null)}
         onConfirm={confirmDeleteStudent}
         title="Delete Student Account"
-        description={`Are you sure you want to permanently delete ${studentToDelete?.fullName || "this student"} (${studentToDelete?.enrollmentOrEmployeeCode || studentToDelete?.email || ""}) from the institutional student directory?`}
+        description={`Are you sure you want to permanently delete ${studentToDelete?.fullName || "this student"} (${studentToDelete?.employeeCode || studentToDelete?.enrollmentOrEmployeeCode || studentToDelete?.email || ""}) from the institutional student directory?`}
         confirmText="Delete Student"
         variant="danger"
         isLoading={isDeletingStudent}

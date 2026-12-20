@@ -401,10 +401,18 @@ export const HodProjectsView: React.FC = () => {
             <EvaluationPlanEditor
               trackId={selectedWindow.id}
               trackName={selectedWindow.name}
+              mode="plan"
               onSaved={() => {
                 showToast("Evaluation plan saved.");
                 loadData();
               }}
+            />
+          ) : selectedWindow && windowInnerTab === "marking" ? (
+            <EvaluationPlanEditor
+              trackId={selectedWindow.id}
+              trackName={selectedWindow.name}
+              mode="marking"
+              onGoToPlan={() => setWindowInnerTab("evaluation")}
             />
           ) : selectedWindow && windowInnerTab === "ideas" ? (
             <ProjectBankManager trackId={selectedWindow.id} defaultAuthorLabel="HOD" />

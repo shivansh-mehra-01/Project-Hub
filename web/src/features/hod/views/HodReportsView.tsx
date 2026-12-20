@@ -12,7 +12,8 @@ import { Button } from "@/design-system/components/Button";
 import { Card, CardContent } from "@/design-system/components/Card";
 import { Input } from "@/design-system/components/Input";
 import { hodApi, CollegeTrackDto, HodProjectDto } from "@/lib/api";
-import { dynamicEvalApi, DynamicTrackResultsDto } from "@/lib/api/dynamicEvalApi";
+import { DynamicTrackResultsDto } from "@/lib/api/dynamicEvalApi";
+import { evaluationWorkflowApi } from "@/lib/api/evaluationWorkflowApi";
 import { showToast } from "@/lib/toast";
 
 export const HodReportsView: React.FC = () => {
@@ -37,7 +38,7 @@ export const HodReportsView: React.FC = () => {
     queryKey: ["hod", "track-results", effectiveTrackId],
     queryFn: async () => {
       const [data, projectsList] = await Promise.all([
-        dynamicEvalApi.getTrackResults(effectiveTrackId),
+        evaluationWorkflowApi.getTrackResults(effectiveTrackId),
         hodApi.getProjects({ trackId: effectiveTrackId }).catch(() => [] as HodProjectDto[]),
       ]);
       return { results: data, trackTeams: projectsList || [] };
@@ -99,7 +100,7 @@ export const HodReportsView: React.FC = () => {
     if (!effectiveTrackId) return;
     try {
       setPublishing(true);
-      await dynamicEvalApi.publishTrackResults(effectiveTrackId);
+      await evaluationWorkflowApi.publishTrackResults(effectiveTrackId);
       showToast("Results published to students.", "success");
       setConfirmPublishOpen(false);
       await loadResults(effectiveTrackId);

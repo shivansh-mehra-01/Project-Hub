@@ -1822,12 +1822,20 @@ public class CollegeController : ControllerBase
             .ToListAsync();
 
         var studentIds = students.Select(s => s.Id).ToList();
-        var enrollments = await _context.StudentAcademicEnrollments
+        var enrollmentRows = await _context.StudentAcademicEnrollments
             .AsNoTracking()
             .Include(e => e.CurrentSemesterTerm)
             .Include(e => e.CourseProgram)
             .Where(e => e.CollegeId == collegeId && !e.IsDeleted && studentIds.Contains(e.StudentUserId))
-            .ToDictionaryAsync(e => e.StudentUserId);
+            .ToListAsync();
+
+        var enrollments = enrollmentRows
+            .GroupBy(e => e.StudentUserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(e => e.AcademicStatus == AcademicStatus.Active ? 0 : 1)
+                      .ThenByDescending(e => e.UpdatedAtUtc)
+                      .First());
 
         var enriched = students.Select(s =>
         {
@@ -1842,6 +1850,7 @@ public class CollegeController : ControllerBase
                 CurrentSemester = sem,
                 AcademicYear = year,
                 CourseProgramName = enr.CourseProgram?.Name,
+                CourseProgramId = enr.CourseProgramId,
                 AcademicStatus = enr.AcademicStatus.ToString()
             };
         }).ToList();
@@ -1850,7 +1859,7 @@ public class CollegeController : ControllerBase
     }
 
     [HttpPost("students/progression/preview")]
-    public async Task<ActionResult<StudentProgressionPreviewDto>> PreviewStudentProgression()
+    public async Task<ActionResult<StudentProgressionPreviewDto>> PreviewStudentProgression([FromBody] StudentProgressionPreviewRequest? request = null)
     {
         var collegeId = _tenantContext.CollegeId!.Value;
         var activeSession = await _context.AcademicSessions
@@ -1862,22 +1871,24 @@ public class CollegeController : ControllerBase
             return BadRequest(new { message = "No active academic session found. Activate an academic session before previewing progression." });
         }
 
-        var sessionMarker = $"\"sessionId\":\"{activeSession.Id}\"";
         var alreadyProgressedLogs = await _context.PlatformAuditLogs
             .AsNoTracking()
             .Where(l => l.TargetTenantId == collegeId &&
-                        l.Action == "STUDENT_PROGRESSION_APPLIED" &&
-                        l.MetadataJson.Contains(sessionMarker))
+                        l.Action == "STUDENT_PROGRESSION_APPLIED")
             .Select(l => l.MetadataJson)
             .ToListAsync();
 
         var alreadyProgressedTransitions = new HashSet<(Guid StudentUserId, int FromSemester, int ToSemester)>();
         foreach (var json in alreadyProgressedLogs)
         {
+            if (string.IsNullOrWhiteSpace(json)) continue;
             try
             {
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
+                if (doc.RootElement.TryGetProperty("sessionId", out var sesProp) &&
+                    Guid.TryParse(sesProp.GetString(), out var logSessionId) &&
+                    logSessionId == activeSession.Id &&
+                    doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
                     Guid.TryParse(sidProp.GetString(), out var sid) &&
                     doc.RootElement.TryGetProperty("fromSemester", out var fromProp) &&
                     fromProp.TryGetInt32(out var fromSem) &&
@@ -1890,13 +1901,28 @@ public class CollegeController : ControllerBase
             catch { /* ignore malformed historical metadata */ }
         }
 
-        var enrollments = await _context.StudentAcademicEnrollments
+        var enrollmentsQuery = _context.StudentAcademicEnrollments
             .AsNoTracking()
             .Include(e => e.StudentUser)
             .Include(e => e.Department)
             .Include(e => e.CourseProgram)
             .Include(e => e.CurrentSemesterTerm)
-            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted)
+            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted);
+
+        if (request?.DepartmentId.HasValue == true)
+        {
+            enrollmentsQuery = enrollmentsQuery.Where(e => e.DepartmentId == request.DepartmentId.Value);
+        }
+        if (request?.CourseProgramId.HasValue == true)
+        {
+            enrollmentsQuery = enrollmentsQuery.Where(e => e.CourseProgramId == request.CourseProgramId.Value);
+        }
+        if (request?.FromSemester.HasValue == true)
+        {
+            enrollmentsQuery = enrollmentsQuery.Where(e => e.CurrentSemesterTerm != null && e.CurrentSemesterTerm.SemesterNumber == request.FromSemester.Value);
+        }
+
+        var enrollments = await enrollmentsQuery
             .OrderBy(e => e.StudentUser!.FullName)
             .ToListAsync();
 
@@ -2044,22 +2070,24 @@ public class CollegeController : ControllerBase
                 $"SELECT \"Id\" FROM \"StudentAcademicEnrollments\" WHERE \"CollegeId\" = {collegeId} AND NOT \"IsDeleted\" FOR UPDATE;");
         }
 
-        var sessionMarker = $"\"sessionId\":\"{activeSession.Id}\"";
         var alreadyProgressedLogs = await _context.PlatformAuditLogs
             .AsNoTracking()
             .Where(l => l.TargetTenantId == collegeId &&
-                        l.Action == "STUDENT_PROGRESSION_APPLIED" &&
-                        l.MetadataJson.Contains(sessionMarker))
+                        l.Action == "STUDENT_PROGRESSION_APPLIED")
             .Select(l => l.MetadataJson)
             .ToListAsync();
 
         var alreadyProgressedTransitions = new HashSet<(Guid StudentUserId, int FromSemester, int ToSemester)>();
         foreach (var json in alreadyProgressedLogs)
         {
+            if (string.IsNullOrWhiteSpace(json)) continue;
             try
             {
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
+                if (doc.RootElement.TryGetProperty("sessionId", out var sesProp) &&
+                    Guid.TryParse(sesProp.GetString(), out var logSessionId) &&
+                    logSessionId == activeSession.Id &&
+                    doc.RootElement.TryGetProperty("studentUserId", out var sidProp) &&
                     Guid.TryParse(sidProp.GetString(), out var sid) &&
                     doc.RootElement.TryGetProperty("fromSemester", out var fromProp) &&
                     fromProp.TryGetInt32(out var fromSem) &&
@@ -2072,12 +2100,26 @@ public class CollegeController : ControllerBase
             catch { /* ignore malformed historical metadata */ }
         }
 
-        var enrollments = await _context.StudentAcademicEnrollments
+        var enrollmentsQuery = _context.StudentAcademicEnrollments
             .Include(e => e.StudentUser)
             .Include(e => e.CourseProgram)
             .Include(e => e.CurrentSemesterTerm)
-            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted)
-            .ToListAsync();
+            .Where(e => e.CollegeId == collegeId && !e.IsDeleted && e.StudentUser != null && !e.StudentUser.IsDeleted);
+
+        if (request?.DepartmentId.HasValue == true)
+        {
+            enrollmentsQuery = enrollmentsQuery.Where(e => e.DepartmentId == request.DepartmentId.Value);
+        }
+        if (request?.CourseProgramId.HasValue == true)
+        {
+            enrollmentsQuery = enrollmentsQuery.Where(e => e.CourseProgramId == request.CourseProgramId.Value);
+        }
+
+        var enrollments = await enrollmentsQuery.ToListAsync();
+
+        var excludedIds = request?.ExcludedStudentIds != null
+            ? new HashSet<Guid>(request.ExcludedStudentIds)
+            : new HashSet<Guid>();
 
         var existingTerms = await _context.SemesterTerms
             .Where(t => t.CollegeId == collegeId && !t.IsDeleted)
@@ -2087,6 +2129,12 @@ public class CollegeController : ControllerBase
 
         foreach (var e in enrollments)
         {
+            if (excludedIds.Contains(e.StudentUserId))
+            {
+                excluded++;
+                continue;
+            }
+
             if (e.AcademicStatus != AcademicStatus.Active)
             {
                 excluded++;
@@ -2606,6 +2654,39 @@ public class CollegeController : ControllerBase
             return BadRequest(new { message = "College administrators cannot assign the SuperAdmin platform role." });
         }
 
+        var effectiveRole = request.Role ?? user.Role;
+        if (effectiveRole == UserRole.Student)
+        {
+            if (!string.IsNullOrWhiteSpace(request.EmployeeCode))
+            {
+                var normalizedCode = request.EmployeeCode.Trim().ToUpperInvariant();
+                var duplicateCode = await _context.Users.IgnoreQueryFilters().AnyAsync(u =>
+                    u.CollegeId == collegeId &&
+                    u.Id != user.Id &&
+                    !u.IsDeleted &&
+                    u.EnrollmentOrEmployeeCode != null &&
+                    u.EnrollmentOrEmployeeCode.ToUpper() == normalizedCode);
+                if (duplicateCode)
+                {
+                    return Conflict(new { message = $"StudentNumber '{normalizedCode}' is already registered to another account." });
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.AdmissionYear))
+            {
+                var yrStr = request.AdmissionYear.Trim();
+                if (!int.TryParse(yrStr, out var yr) || yr < 1990 || yr > 2100)
+                {
+                    return BadRequest(new { message = "AdmissionYear must be a valid 4-digit year (1990-2100)." });
+                }
+            }
+
+            if (request.CurrentSemester.HasValue && (request.CurrentSemester.Value < 1 || request.CurrentSemester.Value > 12))
+            {
+                return BadRequest(new { message = "CurrentSemester must be between 1 and 12." });
+            }
+        }
+
         var previousRole = user.Role;
         var requiresAnotherActiveAdmin =
             previousRole == UserRole.CollegeAdmin &&
@@ -2613,23 +2694,135 @@ public class CollegeController : ControllerBase
             request.Role.HasValue &&
             request.Role.Value != UserRole.CollegeAdmin;
 
+        Department? updatedDept = null;
+        CourseProgram? updatedProgram = null;
+        SemesterTerm? updatedTerm = null;
+        StudentAcademicEnrollment? updatedEnrollment = null;
+
         var blocked = await ExecuteCollegeAdminMutationAsync(collegeId, user.Id, requiresAnotherActiveAdmin, async () =>
         {
             if (!string.IsNullOrWhiteSpace(request.FullName)) user.FullName = request.FullName.Trim();
             if (request.Role.HasValue) user.Role = request.Role.Value;
             if (request.Designation.HasValue) user.Designation = request.Designation.Value;
             if (request.DelegatedResponsibility.HasValue) user.DelegatedResponsibility = request.DelegatedResponsibility.Value;
-            if (request.EmployeeCode != null) user.EnrollmentOrEmployeeCode = request.EmployeeCode.Trim();
-            user.DepartmentId = request.DepartmentId;
+            if (!string.IsNullOrWhiteSpace(request.EmployeeCode))
+            {
+                user.EnrollmentOrEmployeeCode = user.Role == UserRole.Student
+                    ? request.EmployeeCode.Trim().ToUpperInvariant()
+                    : request.EmployeeCode.Trim();
+            }
+            if (request.DepartmentId.HasValue)
+            {
+                user.DepartmentId = request.DepartmentId.Value;
+            }
+            else if (user.Role != UserRole.Student)
+            {
+                user.DepartmentId = request.DepartmentId;
+            }
+
+            if (user.DepartmentId.HasValue)
+            {
+                updatedDept = await _context.Departments
+                    .Include(d => d.CourseProgram)
+                    .FirstOrDefaultAsync(d => d.Id == user.DepartmentId.Value && d.CollegeId == collegeId && !d.IsDeleted);
+            }
 
             // If updated to HOD and departmentId is specified, also set as department's HodUserId
-            if (user.Role == UserRole.HOD && user.DepartmentId.HasValue)
+            if (user.Role == UserRole.HOD && updatedDept != null)
             {
-                var dept = await _context.Departments.FirstOrDefaultAsync(d => d.Id == user.DepartmentId.Value && d.CollegeId == collegeId && !d.IsDeleted);
-                if (dept != null) dept.HodUserId = user.Id;
+                updatedDept.HodUserId = user.Id;
+            }
+
+            if (user.Role == UserRole.Student && updatedDept != null)
+            {
+                updatedEnrollment = await _context.StudentAcademicEnrollments
+                    .Include(e => e.CurrentSemesterTerm)
+                    .Include(e => e.CourseProgram)
+                    .Where(e => e.CollegeId == collegeId && e.StudentUserId == user.Id && !e.IsDeleted)
+                    .OrderBy(e => e.AcademicStatus == AcademicStatus.Active ? 0 : 1)
+                    .ThenByDescending(e => e.UpdatedAtUtc)
+                    .FirstOrDefaultAsync();
+
+                if (request.CourseProgramId.HasValue)
+                {
+                    updatedProgram = await _context.CoursePrograms
+                        .FirstOrDefaultAsync(p => p.Id == request.CourseProgramId.Value && p.CollegeId == collegeId && !p.IsDeleted);
+                }
+                else
+                {
+                    updatedProgram = updatedEnrollment?.CourseProgram
+                        ?? updatedDept.CourseProgram
+                        ?? await _context.CoursePrograms.FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.IsActive && !p.IsDeleted);
+                }
+
+                var targetSem = request.CurrentSemester ?? updatedEnrollment?.CurrentSemesterTerm?.SemesterNumber;
+                if (targetSem.HasValue)
+                {
+                    var activeSession = await _context.AcademicSessions
+                        .AsNoTracking()
+                        .Where(s => s.CollegeId == collegeId && s.IsActive && !s.IsDeleted)
+                        .OrderByDescending(s => s.StartDate)
+                        .FirstOrDefaultAsync();
+
+                    updatedTerm = await _context.SemesterTerms
+                        .FirstOrDefaultAsync(t =>
+                            t.CollegeId == collegeId &&
+                            t.DepartmentId == updatedDept.Id &&
+                            t.SemesterNumber == targetSem.Value &&
+                            t.IsActive &&
+                            !t.IsDeleted &&
+                            (activeSession == null || t.AcademicSessionId == activeSession.Id || t.AcademicSessionId == null));
+
+                    if (updatedTerm == null)
+                    {
+                        updatedTerm = new SemesterTerm
+                        {
+                            CollegeId = collegeId,
+                            DepartmentId = updatedDept.Id,
+                            AcademicSessionId = activeSession?.Id,
+                            SemesterNumber = targetSem.Value,
+                            SemesterName = $"Semester {targetSem.Value}",
+                            Parity = (targetSem.Value % 2 == 1) ? SemesterParity.Odd : SemesterParity.Even,
+                            IsActive = true
+                        };
+                        await _context.SemesterTerms.AddAsync(updatedTerm);
+                    }
+                }
+
+                if (updatedEnrollment != null)
+                {
+                    updatedEnrollment.DepartmentId = updatedDept.Id;
+                    if (updatedProgram != null) updatedEnrollment.CourseProgramId = updatedProgram.Id;
+                    if (updatedTerm != null) updatedEnrollment.CurrentSemesterTermId = updatedTerm.Id;
+                    if (request.AcademicStatus.HasValue) updatedEnrollment.AcademicStatus = request.AcademicStatus.Value;
+                    if (!string.IsNullOrWhiteSpace(request.AdmissionYear))
+                    {
+                        updatedEnrollment.AdmissionBatch = request.AdmissionYear.Trim();
+                    }
+                }
+                else if (updatedProgram != null && updatedTerm != null)
+                {
+                    updatedEnrollment = new StudentAcademicEnrollment
+                    {
+                        CollegeId = collegeId,
+                        StudentUserId = user.Id,
+                        CourseProgramId = updatedProgram.Id,
+                        DepartmentId = updatedDept.Id,
+                        CurrentSemesterTermId = updatedTerm.Id,
+                        AdmissionBatch = string.IsNullOrWhiteSpace(request.AdmissionYear)
+                            ? DateTime.UtcNow.Year.ToString()
+                            : request.AdmissionYear.Trim(),
+                        AcademicStatus = request.AcademicStatus ?? AcademicStatus.Active
+                    };
+                    await _context.StudentAcademicEnrollments.AddAsync(updatedEnrollment);
+                }
             }
         });
         if (blocked != null) return blocked;
+
+        var semResult = updatedTerm?.SemesterNumber ?? updatedEnrollment?.CurrentSemesterTerm?.SemesterNumber;
+        var yearResult = semResult.HasValue && semResult.Value > 0 ? (semResult.Value + 1) / 2 : (int?)null;
+
         return Ok(new CollegeStaffDto
         {
             Id = user.Id,
@@ -2639,12 +2832,18 @@ public class CollegeController : ControllerBase
             Designation = user.Designation,
             DelegatedResponsibility = user.DelegatedResponsibility,
             DepartmentId = user.DepartmentId,
-            DepartmentCode = user.Department?.Code,
-            DepartmentName = user.Department?.Name,
+            DepartmentCode = updatedDept?.Code ?? user.Department?.Code,
+            DepartmentName = updatedDept?.Name ?? user.Department?.Name,
             EmployeeCode = user.EnrollmentOrEmployeeCode,
             IsActive = user.IsActive,
             IsActivated = user.IsActivated,
-            CreatedAtUtc = user.CreatedAtUtc
+            CreatedAtUtc = user.CreatedAtUtc,
+            AdmissionBatch = updatedEnrollment?.AdmissionBatch,
+            CurrentSemester = semResult,
+            AcademicYear = yearResult,
+            CourseProgramName = updatedProgram?.Name ?? updatedEnrollment?.CourseProgram?.Name,
+            CourseProgramId = updatedProgram?.Id ?? updatedEnrollment?.CourseProgramId,
+            AcademicStatus = updatedEnrollment?.AcademicStatus.ToString()
         });
     }
 
