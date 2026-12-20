@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,7 +64,7 @@ function getDomainIcon(domain?: string) {
   return Monitor;
 }
 
-type ExploreTab = "teams" | "ideas" | "create";
+type ExploreTab = "teams" | "ideas";
 
 export function StudentExploreStudio() {
   const router = useRouter();
@@ -95,20 +95,6 @@ export function StudentExploreStudio() {
     maxSimilarity?: number;
     matches?: { title: string; similarityScore: number }[];
   } | null>(null);
-
-  // Create Team Form
-  const [selectedBankIdeaId, setSelectedBankIdeaId] = useState("");
-  const [teamTitle, setTeamTitle] = useState("");
-  const [teamName, setTeamName] = useState("");
-  const [teamAbstract, setTeamAbstract] = useState("");
-  const [teamDomain, setTeamDomain] = useState("");
-  const [teamTrackId, setTeamTrackId] = useState("");
-  const [creatorRole, setCreatorRole] = useState("");
-  const [yourSkills, setYourSkills] = useState<string[]>([""]);
-  const [requiredRoles, setRequiredRoles] = useState<string[]>([""]);
-  const [requiredSkills, setRequiredSkills] = useState<string[]>([""]);
-  const [teamNote, setTeamNote] = useState("");
-  const [publishImmediately, setPublishImmediately] = useState(true);
 
   const dashboardQuery = useQuery({
     queryKey: ["student", "dashboard"],
@@ -143,9 +129,9 @@ export function StudentExploreStudio() {
   });
 
   const ideasQuery = useQuery({
-    queryKey: ["student", "project-ideas", teamTrackId || trackFilter],
-    queryFn: () => studentApi.getProjectIdeas((teamTrackId || trackFilter) || undefined),
-    enabled: tab === "ideas" || tab === "create",
+    queryKey: ["student", "project-ideas", trackFilter],
+    queryFn: () => studentApi.getProjectIdeas(trackFilter || undefined),
+    enabled: tab === "ideas",
   });
 
   const archiveQuery = useQuery({
@@ -160,12 +146,6 @@ export function StudentExploreStudio() {
     Boolean(dashboard?.activeProject) ||
     dashboard?.allocationState === "Allocated" ||
     dashboard?.allocationState === "PendingGuide";
-
-  useEffect(() => {
-    if (isAllocated && tab === "create") {
-      setTab("teams");
-    }
-  }, [isAllocated, tab]);
 
   const handleSendJoinRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -287,82 +267,6 @@ export function StudentExploreStudio() {
     }
   };
 
-  const bankIdeas = React.useMemo(() => {
-    const data = ideasQuery.data;
-    if (!data) return [];
-    const ownApproved = (data.myIdeas || []).filter((i) => i.status === "Approved" && !i.claimedByTeamId);
-    const seen = new Set(ownApproved.map((i) => i.id));
-    return [...ownApproved, ...(data.existingIdeas || []).filter((i) => !seen.has(i.id))];
-  }, [ideasQuery.data]);
-
-  const selectedBankIdea = React.useMemo(
-    () => bankIdeas.find((i) => i.id === selectedBankIdeaId) || null,
-    [bankIdeas, selectedBankIdeaId]
-  );
-
-  const submitExploreCreateTeam = async (publishNow: boolean) => {
-    if (teamName.trim().length < 2) {
-      showToast("Team Name is required.", "warning");
-      return;
-    }
-    if (!selectedBankIdeaId) {
-      showToast("Please select a project from the bank or enter custom project details.", "warning");
-      return;
-    }
-    if (creatorRole.trim().length < 2) {
-      showToast("Your Role is required.", "warning");
-      return;
-    }
-    const cleanYourSkills = yourSkills.map((s) => s.trim()).filter(Boolean);
-    if (cleanYourSkills.length === 0) {
-      showToast("Please add at least one skill in Your Skills.", "warning");
-      return;
-    }
-    if (!selectedBankIdea && (!teamTitle.trim() || teamAbstract.trim().length < 20)) {
-      showToast("Project title and description (min 20 chars) are required.", "warning");
-      return;
-    }
-    setBusy(true);
-    try {
-      const baseAbstract = selectedBankIdea
-        ? selectedBankIdea.abstract || `${selectedBankIdea.problemStatement || ""}\n${selectedBankIdea.proposedSolution || ""}`.trim()
-        : teamAbstract.trim();
-      const finalAbstract =
-        selectedBankIdea && teamNote.trim()
-          ? `${baseAbstract}\n\nTeam Note: ${teamNote.trim()}`
-          : baseAbstract;
-      const cleanReqRoles = requiredRoles.map((r) => r.trim()).filter(Boolean);
-      const cleanReqSkills = requiredSkills.map((s) => s.trim()).filter(Boolean);
-      const combinedLookingFor = Array.from(new Set([...cleanReqRoles, ...cleanReqSkills]));
-
-      await studentApi.createTeam({
-        academicTrackId: teamTrackId || tracks[0]?.id || undefined,
-        projectIdeaId: selectedBankIdea?.id,
-        teamName: teamName.trim(),
-        title: selectedBankIdea ? selectedBankIdea.title : teamTitle.trim(),
-        abstract: finalAbstract,
-        domainTag: selectedBankIdea ? selectedBankIdea.domainTag : teamDomain.trim() || undefined,
-        sdgCode: selectedBankIdea ? selectedBankIdea.sdgCode : undefined,
-        creatorRole: creatorRole.trim(),
-        requiredSkillsCsv: publishNow && combinedLookingFor.length > 0 ? combinedLookingFor.join(",") : undefined,
-        publishImmediately: publishNow,
-      });
-      studentApi.updateProfile({ skills: cleanYourSkills }).catch(() => {});
-      showToast(publishNow ? "Team published! Redirecting to your workspace..." : "Draft team saved! Redirecting to your workspace...", "success");
-      queryClient.invalidateQueries({ queryKey: ["student"] });
-      router.push("/student");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not create team.", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreateTeam = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await submitExploreCreateTeam(publishImmediately);
-  };
-
   return (
     <StudioShell
       studentName={dashboard?.identity.fullName}
@@ -374,7 +278,7 @@ export function StudentExploreStudio() {
       <div className="space-y-6">
         <PageHeader
           title="Explore Teams & Project Bank"
-          description="Discover open teams, browse approved ideas, or launch your own project team."
+          description="Discover open teams and browse approved project ideas."
         />
 
         <TabBar
@@ -384,15 +288,11 @@ export function StudentExploreStudio() {
           tabs={[
             { id: "teams", label: "Open Teams", icon: <Users className="h-3.5 w-3.5" /> },
             { id: "ideas", label: "Project Bank", icon: <Lightbulb className="h-3.5 w-3.5" /> },
-            ...(!isAllocated
-              ? [{ id: "create", label: "Start a Team", icon: <PlusCircle className="h-3.5 w-3.5" /> }]
-              : []),
           ]}
         />
 
         {/* Search & Track Filter Bar (for Teams & Ideas) */}
-        {tab !== "create" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3 shadow-2xs">
             <div className="flex flex-1 flex-wrap items-center gap-2.5">
               <div className="relative min-w-[240px] flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -443,7 +343,6 @@ export function StudentExploreStudio() {
               </StudioButton>
             )}
           </div>
-        )}
 
         {/* TAB 1: Open Teams */}
         {tab === "teams" && (
@@ -542,11 +441,17 @@ export function StudentExploreStudio() {
               <StudioEmptyState
                 icon={<Users className="h-5 w-5" />}
                 title="No open teams found"
-                description="Try clearing your filters or start your own team in the Start a Team tab."
+                description={
+                  !isAllocated
+                    ? "Try clearing your filters or start your own team from your Workspace."
+                    : "Try clearing your filters to view other open teams."
+                }
                 action={
-                  <StudioButton size="sm" onClick={() => setTab("create")}>
-                    Start a Team
-                  </StudioButton>
+                  !isAllocated ? (
+                    <StudioButton size="sm" onClick={() => router.push("/student?startTeam=1")}>
+                      Start a Team
+                    </StudioButton>
+                  ) : undefined
                 }
               />
             ) : (
@@ -872,448 +777,6 @@ export function StudentExploreStudio() {
             )}
           </div>
         )}
-
-        {/* TAB 3: Start a Team */}
-        {tab === "create" && (
-          <StudioCard className="mx-auto max-w-5xl space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-lg font-semibold text-[#0F172A]">Create Team</h2>
-                <p className="mt-0.5 text-sm text-[#64748B]">
-                  Pick a project, add your role &amp; skills, and choose who can join your team.
-                </p>
-              </div>
-              <StudioBadge tone={publishImmediately ? "emerald" : "neutral"}>
-                {publishImmediately ? "Open Team" : "Private Draft"}
-              </StudioBadge>
-            </div>
-
-            <form
-              onSubmit={handleCreateTeam}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
-                ) {
-                  e.preventDefault();
-                }
-              }}
-              className="grid gap-7 lg:grid-cols-12"
-            >
-              {/* Left 7 Columns: Step 1 & Step 2 */}
-              <div className="space-y-6 lg:col-span-7">
-                {/* Step 1: Project & Team Identity */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-xs font-bold text-[#047857]">
-                      1
-                    </span>
-                    <h3 className="text-sm font-semibold text-[#0F172A]">
-                      Project &amp; Team Identity
-                    </h3>
-                  </div>
-
-                <div className={tracks.length > 1 ? "grid gap-4 sm:grid-cols-2" : ""}>
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                      Team Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={teamName}
-                      onChange={(e) => setTeamName(e.target.value)}
-                      placeholder="e.g., CodeCrafters"
-                      className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                    />
-                  </div>
-                  {tracks.length > 1 && (
-                    <div>
-                      <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                        Academic Track
-                      </label>
-                      <select
-                        value={teamTrackId}
-                        onChange={(e) => setTeamTrackId(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                      >
-                        <option value="">Default Active Track</option>
-                        {tracks.map((tr) => (
-                          <option key={tr.id} value={tr.id}>
-                            {tr.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                    Select Project <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={selectedBankIdeaId}
-                    onChange={(e) => setSelectedBankIdeaId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                  >
-                    <option value="">Select a project...</option>
-                    {bankIdeas.length > 0 && (
-                      <optgroup label="Department Project Bank & Approved Ideas">
-                        {bankIdeas.map((idea) => (
-                          <option key={idea.id} value={idea.id}>
-                            {idea.title} ({idea.domainTag})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <option value="__custom__">+ Enter Custom Project Details</option>
-                  </select>
-                </div>
-
-                {selectedBankIdea ? (
-                  <div className="space-y-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      <StudioBadge tone="emerald">Selected Project</StudioBadge>
-                      <span className="font-medium text-[#047857]">{selectedBankIdea.domainTag}</span>
-                      {selectedBankIdea.sdgCode && (
-                        <StudioBadge tone="sky">{selectedBankIdea.sdgCode}</StudioBadge>
-                      )}
-                    </div>
-                    <p className="text-sm font-semibold text-[#0F172A]">{selectedBankIdea.title}</p>
-                    <p className="line-clamp-3 text-[13px] leading-relaxed text-[#475569]">
-                      {selectedBankIdea.problemStatement || selectedBankIdea.abstract}
-                    </p>
-                  </div>
-                ) : selectedBankIdeaId === "__custom__" ? (
-                  <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                          Project Title <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={teamTitle}
-                          onChange={(e) => setTeamTitle(e.target.value)}
-                          placeholder="e.g., AI-Based Attendance System"
-                          className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857]"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                          Domain Tag
-                        </label>
-                        <input
-                          type="text"
-                          value={teamDomain}
-                          onChange={(e) => setTeamDomain(e.target.value)}
-                          placeholder="e.g., FinTech, IoT, AI/ML"
-                          className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857]"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                        Project Description <span className="text-rose-500">*</span>
-                      </label>
-                      <textarea
-                        rows={3}
-                        required
-                        value={teamAbstract}
-                        onChange={(e) => setTeamAbstract(e.target.value)}
-                        placeholder="Describe the problem, architecture, and expected outcomes (min 20 chars)..."
-                        className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857]"
-                      />
-                    </div>
-                  </div>
-                ) : null}
-                </div>
-
-                {/* Step 2: Your Role & Skills */}
-                <div className="space-y-4 border-t border-slate-100 pt-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-xs font-bold text-[#047857]">
-                      2
-                    </span>
-                    <h3 className="text-sm font-semibold text-[#0F172A]">
-                      Your Role &amp; Skills
-                    </h3>
-                  </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                    Your Role <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={creatorRole}
-                    onChange={(e) => setCreatorRole(e.target.value)}
-                    placeholder="e.g., Backend Developer"
-                    className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-[13px] font-semibold text-slate-800">
-                      Your Skills <span className="text-rose-500">*</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setYourSkills([...yourSkills, ""])}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add Skill
-                    </button>
-                  </div>
-                  <div className={yourSkills.length > 1 ? "grid gap-2.5 sm:grid-cols-2" : "space-y-2"}>
-                    {yourSkills.map((sk, idx) => (
-                      <div key={idx} className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={sk}
-                          onChange={(e) => {
-                            const next = [...yourSkills];
-                            next[idx] = e.target.value;
-                            setYourSkills(next);
-                          }}
-                          placeholder={`Skill ${idx + 1} (e.g., React)`}
-                          className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (yourSkills.length === 1) setYourSkills([""]);
-                            else setYourSkills(yourSkills.filter((_, i) => i !== idx));
-                          }}
-                          className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          aria-label="Remove skill"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {selectedBankIdea && (
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-semibold text-slate-800">
-                      Description / Team Note <span className="font-normal text-slate-400">(Optional)</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={teamNote}
-                      onChange={(e) => setTeamNote(e.target.value)}
-                      placeholder="Optional note about tech stack or expectations for teammates..."
-                      className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857] focus:ring-2 focus:ring-emerald-500/15"
-                    />
-                  </div>
-                )}
-                </div>
-              </div>
-
-              {/* Right 5 Columns: Step 3 (Team Visibility) + Launch Summary & Actions */}
-              <div className="space-y-6 lg:col-span-5 lg:border-l lg:border-slate-100 lg:pl-7">
-                {/* Step 3: Team Visibility */}
-                <div className="space-y-3.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-xs font-bold text-[#047857]">
-                      3
-                    </span>
-                    <h3 className="text-sm font-semibold text-[#0F172A]">
-                      Team Visibility
-                    </h3>
-                  </div>
-
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setPublishImmediately(true)}
-                      className={`rounded-xl border p-3.5 text-left transition ${
-                        publishImmediately
-                          ? "border-[#047857] bg-emerald-50/60 ring-1 ring-[#047857]/20"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <p className="text-[13px] font-semibold text-[#0F172A]">Open for Joining</p>
-                      <p className="mt-1 text-xs leading-snug text-[#64748B]">
-                        Listed in Open Teams so classmates can request to join.
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPublishImmediately(false)}
-                      className={`rounded-xl border p-3.5 text-left transition ${
-                        !publishImmediately
-                          ? "border-[#047857] bg-emerald-50/60 ring-1 ring-[#047857]/20"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <p className="text-[13px] font-semibold text-[#0F172A]">Private (Invite Only)</p>
-                      <p className="mt-1 text-xs leading-snug text-[#64748B]">
-                        Hidden from Open Teams. Invite members by name or USN.
-                      </p>
-                    </button>
-                  </div>
-
-                  {publishImmediately && (
-                    <div className="space-y-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <label className="block text-[13px] font-semibold text-slate-800">
-                            Required Roles
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setRequiredRoles([...requiredRoles, ""])}
-                            className="text-xs font-semibold text-[#047857] hover:underline"
-                          >
-                            + Add Role
-                          </button>
-                        </div>
-                        {requiredRoles.map((role, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={role}
-                              onChange={(e) => {
-                                const next = [...requiredRoles];
-                                next[idx] = e.target.value;
-                                setRequiredRoles(next);
-                              }}
-                              placeholder={`Role ${idx + 1} (e.g., UI/UX Designer)`}
-                              className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (requiredRoles.length === 1) setRequiredRoles([""]);
-                                else setRequiredRoles(requiredRoles.filter((_, i) => i !== idx));
-                              }}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              aria-label="Remove required role"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <label className="block text-[13px] font-semibold text-slate-800">
-                            Required Skills
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setRequiredSkills([...requiredSkills, ""])}
-                            className="text-xs font-semibold text-[#047857] hover:underline"
-                          >
-                            + Add Skill
-                          </button>
-                        </div>
-                        {requiredSkills.map((sk, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={sk}
-                              onChange={(e) => {
-                                const next = [...requiredSkills];
-                                next[idx] = e.target.value;
-                                setRequiredSkills(next);
-                              }}
-                              placeholder={`Skill ${idx + 1} (e.g., Python, React)`}
-                              className="w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#047857]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (requiredSkills.length === 1) setRequiredSkills([""]);
-                                else setRequiredSkills(requiredSkills.filter((_, i) => i !== idx));
-                              }}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              aria-label="Remove required skill"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Launch Summary */}
-                <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-5">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#0F172A]">Launch Summary</h3>
-                    <p className="text-xs text-[#64748B]">Live preview before creating team</p>
-                  </div>
-
-                  <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4 text-sm">
-                  <div>
-                    <span className="text-xs font-medium text-slate-500">
-                      Team Name
-                    </span>
-                    <p className="mt-0.5 font-semibold text-[#0F172A]">
-                      {teamName.trim() || "Untitled Team"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-slate-500">
-                      Project
-                    </span>
-                    <p className="mt-0.5 font-semibold text-[#0F172A]">
-                      {selectedBankIdea?.title || teamTitle.trim() || "Select or enter a project"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-slate-500">
-                      Your Role &amp; Skills
-                    </span>
-                    <p className="mt-0.5 font-medium text-slate-800">
-                      {creatorRole.trim() || "Not set"}
-                    </p>
-                    {yourSkills.some((s) => s.trim()) && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {yourSkills
-                          .filter((s) => s.trim())
-                          .map((s, i) => (
-                            <StudioBadge key={i} tone="emerald">
-                              {s.trim()}
-                            </StudioBadge>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2 pt-1">
-                  {publishImmediately && (
-                    <StudioButton type="submit" loading={busy} className="w-full justify-center">
-                      <CheckCircle2 className="h-4 w-4" /> Publish Team &amp; Open Workspace
-                    </StudioButton>
-                  )}
-                  <StudioButton
-                    type="button"
-                    variant={publishImmediately ? "secondary" : "primary"}
-                    loading={busy}
-                    onClick={() => void submitExploreCreateTeam(false)}
-                    className="w-full justify-center"
-                  >
-                    Save as Draft
-                  </StudioButton>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </StudioCard>
-        )}
       </div>
 
       {/* Join Request Modal */}
@@ -1522,9 +985,6 @@ export function StudentExploreStudio() {
                     <h3 className="text-base font-semibold text-[#0F172A]">
                       {editingIdeaId ? "Edit Project Idea" : "Propose Project Idea"}
                     </h3>
-                    <p className="mt-0.5 text-xs text-[#64748B]">
-                      Describe your problem &amp; solution, and check similarity against existing projects before submitting.
-                    </p>
                   </div>
                 </div>
                 <button
@@ -1772,10 +1232,15 @@ export function StudentExploreStudio() {
                     <StudioButton
                       size="sm"
                       onClick={() => {
-                        setSelectedBankIdeaId(selectedIdea.id);
-                        if (selectedIdea.academicTrackId) setTeamTrackId(selectedIdea.academicTrackId);
+                        const params = new URLSearchParams({
+                          startTeam: "1",
+                          ideaId: selectedIdea.id,
+                        });
+                        if (selectedIdea.academicTrackId) {
+                          params.set("trackId", selectedIdea.academicTrackId);
+                        }
                         setSelectedIdea(null);
-                        setTab("create");
+                        router.push(`/student?${params.toString()}`);
                       }}
                     >
                       Start Team with This Idea <ArrowRight className="h-3.5 w-3.5" />

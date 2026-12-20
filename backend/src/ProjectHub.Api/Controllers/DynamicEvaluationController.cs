@@ -1181,17 +1181,14 @@ public class DynamicEvaluationController : ControllerBase
             return team.GuideUserId == callerId;
         }
 
-        // VivaPanel: evaluator must be on a VivaPanel for this department and CANNOT be the team's own guide
+        // Independent evaluator: must be scheduled for this team/track and CANNOT be the team's own guide
         if (team.GuideUserId == callerId) return false;
 
-        return await _context.VivaPanelEvaluators
-            .Include(e => e.VivaPanel)
-            .AnyAsync(e => e.CollegeId == collegeId &&
-                           e.EvaluatorUserId == callerId &&
-                           !e.IsDeleted &&
-                           e.VivaPanel != null &&
-                           !e.VivaPanel.IsDeleted &&
-                           e.VivaPanel.DepartmentId == team.DepartmentId, ct);
+        return await _context.EvaluationScheduleEntries
+            .AnyAsync(s => s.CollegeId == collegeId &&
+                           (s.ProjectTeamId == team.Id || (s.ProjectTeamId == null && s.AcademicTrackId == team.AcademicTrackId)) &&
+                           !s.IsDeleted &&
+                           s.AssignedEvaluatorIdsJson.Contains(callerId.ToString()), ct);
     }
 
     private static string ComputeLetterGrade(decimal pct) => pct switch

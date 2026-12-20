@@ -16,21 +16,6 @@ export function prefetchWindowData(queryClient: QueryClient, trackId: string): v
     queryKey: ["shared", "project-ideas", trackId],
     queryFn: () => coordinatorApi.getProjectIdeas(trackId).then((res) => res || []),
   });
-  void queryClient.prefetchQuery({
-    queryKey: ["shared", "viva-panels", trackId],
-    queryFn: async () => {
-      const [panelsRes, teamsRes, facRes] = await Promise.all([
-        coordinatorApi.getPanels().catch(() => []),
-        coordinatorApi.getTeams(undefined, trackId).catch(() => []),
-        coordinatorApi.getFaculty().catch(() => []),
-      ]);
-      return {
-        panels: panelsRes || [],
-        teams: teamsRes || [],
-        faculty: facRes || [],
-      };
-    },
-  });
 }
 
 export function prefetchRouteData(queryClient: QueryClient, href: string): void {
@@ -133,19 +118,17 @@ export function prefetchRouteData(queryClient: QueryClient, href: string): void 
     void queryClient.prefetchQuery({
       queryKey: ["coordinator", "workspace-all"],
       queryFn: async () => {
-        const [tracksRes, teamsRes, ideasRes, facRes, panelsRes] = await Promise.all([
+        const [tracksRes, teamsRes, ideasRes, facRes] = await Promise.all([
           coordinatorApi.getTracks().catch(() => []),
           coordinatorApi.getTeams().catch(() => []),
           coordinatorApi.getProjectIdeas().catch(() => []),
           coordinatorApi.getFaculty().catch(() => []),
-          coordinatorApi.getPanels().catch(() => []),
         ]);
         return {
           assignedTracks: tracksRes || [],
           teams: teamsRes || [],
           projectIdeas: ideasRes || [],
           faculty: facRes || [],
-          panels: panelsRes || [],
         };
       },
     });

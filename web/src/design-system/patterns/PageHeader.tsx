@@ -86,11 +86,6 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           </h1>
           {badge}
         </div>
-        {description && (
-          <p className="text-xs sm:text-sm text-[#475569] leading-relaxed max-w-2xl">
-            {description}
-          </p>
-        )}
       </div>
 
       {actions && (

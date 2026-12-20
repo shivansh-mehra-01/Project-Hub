@@ -7,9 +7,7 @@ import {
   ProjectIdeaItemDto,
   ProjectProposalDto,
   ReviewProjectIdeaRequest,
-  ScheduleVivaPanelRequest,
   SubmitProjectIdeaRequest,
-  VivaPanelDto,
 } from "./types";
 
 export const coordinatorApi = {
@@ -43,11 +41,6 @@ export const coordinatorApi = {
       `/api/coordinator/teams/${teamId}/assign-guide`,
       data
     ),
-
-  getPanels: () => apiClient.get<VivaPanelDto[]>("/api/coordinator/panels"),
-
-  schedulePanel: (data: ScheduleVivaPanelRequest) =>
-    apiClient.post<VivaPanelDto>("/api/coordinator/panels", data),
 
   createException: (data: CreateExceptionRequest) =>
     apiClient.post<{ success: boolean; exceptionId?: string; status?: string }>("/api/coordinator/exceptions", data),

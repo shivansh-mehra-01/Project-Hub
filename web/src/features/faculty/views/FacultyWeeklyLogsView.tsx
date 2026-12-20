@@ -82,14 +82,9 @@ export const FacultyWeeklyLogsView: React.FC = () => {
       {/* Verification Queue Card */}
       <Card>
         <CardHeader className="p-4 pb-3 border-b border-[#E2E8F0] flex flex-row items-center justify-between">
-          <div>
             <CardTitle className="text-sm font-bold text-[#0F172A]">
               Pending Friday Logbooks ({logItems.length})
             </CardTitle>
-            <p className="text-xs text-[#64748B] mt-0.5">
-              Review weekly student engineering hours, tasks completed, and blockers
-            </p>
-          </div>
         </CardHeader>
         <CardContent className="p-0">
           {isLoading ? (

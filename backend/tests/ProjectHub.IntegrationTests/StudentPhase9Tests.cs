@@ -404,27 +404,22 @@ public class StudentPhase9Tests : IClassFixture<CustomWebApplicationFactory>
         Assert.NotNull(savedRubric);
         Assert.Equal(100, savedRubric.TotalMaxMarks);
 
-        // 3. Create VivaPanel and seed evaluators
+        // 3. Seed scheduled evaluators via EvaluationScheduleEntries
         var scheduledDate = DateTime.UtcNow.AddDays(2);
-        var panel = new VivaPanel
-        {
-            CollegeId = team.CollegeId,
-            DepartmentId = team.DepartmentId,
-            AcademicTrackId = team.AcademicTrackId,
-            PanelName = "CSE Senior Defense Panel A",
-            RoomOrLink = "https://meet.google.com/colabex-viva-room1",
-            ScheduledAtUtc = scheduledDate,
-            Evaluators = new List<VivaPanelEvaluator>
-            {
-                new() { CollegeId = team.CollegeId, EvaluatorUserId = evaluator1Id },
-                new() { CollegeId = team.CollegeId, EvaluatorUserId = evaluator2Id }
-            }
-        };
-
         using (var scope = CreateTenantScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ProjectHubDbContext>();
-            await db.VivaPanels.AddAsync(panel);
+            await db.EvaluationScheduleEntries.AddAsync(new EvaluationScheduleEntry
+            {
+                CollegeId = team.CollegeId,
+                AcademicTrackId = team.AcademicTrackId,
+                ProjectTeamId = team.Id,
+                ScheduledDateUtc = scheduledDate,
+                VenueOrMeetingLink = "https://meet.google.com/colabex-viva-room1",
+                AssignedEvaluatorIdsJson = System.Text.Json.JsonSerializer.Serialize(new[] { evaluator1Id, evaluator2Id }),
+                CreatedByUserId = DbInitializer.HodSharmaUserId,
+                CreatedByRole = "HOD"
+            });
             await db.SaveChangesAsync();
         }
 
@@ -433,7 +428,6 @@ public class StudentPhase9Tests : IClassFixture<CustomWebApplicationFactory>
         var schedulePayload = new ScheduleVivaRequest
         {
             ProjectTeamId = team.Id,
-            VivaPanelId = panel.Id,
             ScheduledDateUtc = scheduledDate,
             DurationMinutes = 45,
             VenueOrLink = "https://meet.google.com/colabex-viva-room1",
@@ -445,7 +439,6 @@ public class StudentPhase9Tests : IClassFixture<CustomWebApplicationFactory>
         var createdSchedule = await schedResp.Content.ReadFromJsonAsync<VivaScheduleDto>();
         Assert.NotNull(createdSchedule);
         Assert.Equal(VivaScheduleStatus.Scheduled, createdSchedule.Status);
-        Assert.Contains("Prof. Evaluator One", createdSchedule.EvaluatorNames);
 
         // 5. Student checks workspace: marks must be sealed, schedule must be visible
         var leadToken = GenerateToken(lead.Id, team.CollegeId, team.DepartmentId, UserRole.Student);

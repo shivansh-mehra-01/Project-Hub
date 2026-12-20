@@ -45,9 +45,9 @@ export const FacultyEvaluationsView: React.FC = () => {
       <Card>
         <CardContent className="py-12 text-center space-y-2">
           <Award className="w-8 h-8 mx-auto text-slate-400" />
-          <p className="text-sm font-semibold text-slate-900">No Assigned Viva Teams</p>
+          <p className="text-sm font-semibold text-slate-900">No Assigned Evaluation Teams</p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Teams will appear here once your Project Coordinator assigns you to a Viva Panel for their track.
+            Teams will appear here once you are assigned as an evaluator for their track.
           </p>
         </CardContent>
       </Card>
@@ -77,7 +77,7 @@ export const FacultyEvaluationsView: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-mono text-slate-500">{t.teamCode}</span>
                 <Badge variant={t.isGuideConflict ? "warning" : "info"} size="sm">
-                  {t.isGuideConflict ? "Own Mentored Team" : t.checkpointType || "Viva Panel"}
+                  {t.isGuideConflict ? "Own Mentored Team" : t.checkpointType || "Evaluator"}
                 </Badge>
               </div>
               <p className="text-sm font-semibold text-slate-900 mt-1 line-clamp-1">{t.title}</p>
@@ -100,7 +100,7 @@ export const FacultyEvaluationsView: React.FC = () => {
                 <div>
                   <p className="font-semibold">Conflict-of-Interest Guard Active</p>
                   <p className="mt-0.5">
-                    You are the Faculty Guide for this team, so Viva Panel scoring is locked for you.
+                    You are the Faculty Guide for this team, so independent evaluator scoring is locked for you.
                   </p>
                 </div>
               </div>

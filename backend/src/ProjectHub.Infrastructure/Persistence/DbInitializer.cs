@@ -1341,29 +1341,6 @@ public static class DbInitializer
         };
 
         await context.WeeklyLogbooks.AddRangeAsync(weeklyLogs);
-
-        // Scheduled Viva Defense Panel & Appointed Panel Evaluator (Dr. Nair appointed for CSE Minor Track)
-        var panel = new VivaPanel
-        {
-            Id = DefensePanel01Id,
-            CollegeId = SistecTenantId,
-            DepartmentId = CseDepartmentId,
-            AcademicTrackId = MinorTrackId,
-            PanelName = "CSE Minor Project Defense Panel 1",
-            ScheduledAtUtc = DateTime.UtcNow.AddDays(7),
-            RoomOrLink = "Seminar Hall B-204"
-        };
-        await context.VivaPanels.AddAsync(panel);
-
-        var panelEvaluator = new VivaPanelEvaluator
-        {
-            Id = DefenseEvaluatorNairId,
-            CollegeId = SistecTenantId,
-            VivaPanelId = DefensePanel01Id,
-            EvaluatorUserId = FacultyNairUserId
-        };
-        await context.VivaPanelEvaluators.AddAsync(panelEvaluator);
-
         await context.SaveChangesAsync();
     }
 

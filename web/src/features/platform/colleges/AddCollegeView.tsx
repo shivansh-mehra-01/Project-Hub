@@ -373,12 +373,7 @@ export const AddCollegeView: React.FC = () => {
             <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
               <CheckCircle2 className="w-5 h-5" />
             </div>
-            <div>
-              <h1 className="text-lg font-bold text-slate-900">College Provisioned Successfully</h1>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Tenant partition created and activation invitation dispatched to the primary College Administrator.
-              </p>
-            </div>
+            <h1 className="text-lg font-bold text-slate-900">College Provisioned Successfully</h1>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
@@ -439,9 +434,6 @@ export const AddCollegeView: React.FC = () => {
             Back to Colleges
           </Link>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Add New College</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Register an institution, provision an isolated tenant UUID, and invite its primary College Administrator.
-          </p>
         </div>
       </div>
 

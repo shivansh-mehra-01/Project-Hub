@@ -36,25 +36,6 @@ public record AssignGuideRequest
     public string? Reason { get; init; }
 }
 
-public record ScheduleVivaPanelRequest
-{
-    public Guid DepartmentId { get; init; }
-    public Guid AcademicTrackId { get; init; }
-    public string PanelName { get; init; } = string.Empty;
-    public DateTime ScheduledAtUtc { get; init; }
-    public string RoomOrLink { get; init; } = string.Empty;
-    public List<Guid> EvaluatorUserIds { get; init; } = new();
-}
-
-public record VivaPanelDto
-{
-    public Guid Id { get; init; }
-    public string PanelName { get; init; } = string.Empty;
-    public DateTime ScheduledAtUtc { get; init; }
-    public string RoomOrLink { get; init; } = string.Empty;
-    public List<string> EvaluatorNames { get; init; } = new();
-}
-
 public record CreateExceptionRequest
 {
     public Guid DepartmentId { get; init; }

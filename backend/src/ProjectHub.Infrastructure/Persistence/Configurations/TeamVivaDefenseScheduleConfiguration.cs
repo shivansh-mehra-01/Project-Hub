@@ -34,11 +34,6 @@ public class TeamVivaDefenseScheduleConfiguration : IEntityTypeConfiguration<Tea
             .HasForeignKey(s => s.ProjectTeamId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasOne(s => s.VivaPanel)
-            .WithMany()
-            .HasForeignKey(s => s.VivaPanelId)
-            .OnDelete(DeleteBehavior.SetNull);
-
         builder.HasOne(s => s.ScheduledByUser)
             .WithMany()
             .HasForeignKey(s => s.ScheduledByUserId)

@@ -248,38 +248,12 @@ public class EvaluationController : ControllerBase
             return BadRequest(new { message = $"Team is already scheduled for viva defense on {existingActive.ScheduledDateUtc:u} at venue '{existingActive.VenueOrLink}'. Please reschedule instead of creating a duplicate." });
         }
 
-        // Panel conflict detection
-        VivaPanel? panel = null;
-        if (request.VivaPanelId.HasValue)
-        {
-            panel = await _context.VivaPanels
-                .Include(p => p.Evaluators)
-                    .ThenInclude(e => e.EvaluatorUser)
-                .FirstOrDefaultAsync(p => p.Id == request.VivaPanelId.Value && p.CollegeId == collegeId && !p.IsDeleted);
-
-            if (panel == null)
-            {
-                return BadRequest(new { message = "Specified viva defense panel was not found." });
-            }
-
-            if (panel.DepartmentId != team.DepartmentId)
-            {
-                return BadRequest(new { message = "Specified viva panel belongs to a different department." });
-            }
-
-            if (team.GuideUserId.HasValue && panel.Evaluators.Any(e => e.EvaluatorUserId == team.GuideUserId.Value))
-            {
-                return BadRequest(new { message = "Domain Rule Violation: The assigned project guide cannot serve as panel evaluator for their own mentored team." });
-            }
-        }
-
         var session = new TeamVivaDefenseSchedule
         {
             CollegeId = collegeId,
             DepartmentId = team.DepartmentId,
             AcademicTrackId = team.AcademicTrackId,
             ProjectTeamId = team.Id,
-            VivaPanelId = panel?.Id,
             ScheduledDateUtc = request.ScheduledDateUtc,
             DurationMinutes = request.DurationMinutes,
             VenueOrLink = request.VenueOrLink.Trim(),
@@ -301,7 +275,6 @@ public class EvaluationController : ControllerBase
             {
                 sessionId = session.Id,
                 teamId = team.Id,
-                panelId = panel?.Id,
                 date = session.ScheduledDateUtc,
                 venue = session.VenueOrLink
             }),
@@ -322,14 +295,12 @@ public class EvaluationController : ControllerBase
             ProjectTeamId = session.ProjectTeamId,
             TeamCode = team.TeamCode,
             TeamTitle = team.Title,
-            VivaPanelId = session.VivaPanelId,
-            PanelName = panel?.PanelName,
             ScheduledDateUtc = session.ScheduledDateUtc,
             DurationMinutes = session.DurationMinutes,
             VenueOrLink = session.VenueOrLink,
             Status = session.Status,
             CandidateInstructions = session.CandidateInstructions,
-            EvaluatorNames = panel?.Evaluators.Select(e => e.EvaluatorUser?.FullName ?? "Evaluator").ToList() ?? new List<string>(),
+            EvaluatorNames = new List<string>(),
             ScheduledAtUtc = session.ScheduledAtUtc
         });
     }
@@ -352,9 +323,6 @@ public class EvaluationController : ControllerBase
                 .ThenInclude(t => t!.Department)
             .Include(s => s.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
-            .Include(s => s.VivaPanel)
-                .ThenInclude(p => p!.Evaluators)
-                    .ThenInclude(e => e.EvaluatorUser)
             .FirstOrDefaultAsync(s => s.Id == sessionId && s.CollegeId == collegeId && !s.IsDeleted);
 
         if (session == null) return NotFound(new { message = "Scheduled viva defense session not found." });
@@ -419,14 +387,12 @@ public class EvaluationController : ControllerBase
             ProjectTeamId = session.ProjectTeamId,
             TeamCode = session.ProjectTeam?.TeamCode ?? string.Empty,
             TeamTitle = session.ProjectTeam?.Title ?? string.Empty,
-            VivaPanelId = session.VivaPanelId,
-            PanelName = session.VivaPanel?.PanelName,
             ScheduledDateUtc = session.ScheduledDateUtc,
             DurationMinutes = session.DurationMinutes,
             VenueOrLink = session.VenueOrLink,
             Status = session.Status,
             CandidateInstructions = session.CandidateInstructions,
-            EvaluatorNames = session.VivaPanel?.Evaluators.Select(e => e.EvaluatorUser?.FullName ?? "Evaluator").ToList() ?? new List<string>(),
+            EvaluatorNames = new List<string>(),
             ScheduledAtUtc = session.ScheduledAtUtc,
             RescheduledAtUtc = session.RescheduledAtUtc
         });
@@ -504,9 +470,6 @@ public class EvaluationController : ControllerBase
                 .ThenInclude(t => t!.Department)
             .Include(s => s.ProjectTeam)
                 .ThenInclude(t => t!.AcademicTrack)
-            .Include(s => s.VivaPanel)
-                .ThenInclude(p => p!.Evaluators)
-                    .ThenInclude(e => e.EvaluatorUser)
             .Where(s => s.CollegeId == collegeId && !s.IsDeleted);
 
         if (departmentId.HasValue) query = query.Where(s => s.DepartmentId == departmentId.Value);
@@ -525,15 +488,13 @@ public class EvaluationController : ControllerBase
                 ProjectTeamId = s.ProjectTeamId,
                 TeamCode = s.ProjectTeam != null ? s.ProjectTeam.TeamCode : string.Empty,
                 TeamTitle = s.ProjectTeam != null ? s.ProjectTeam.Title : string.Empty,
-                VivaPanelId = s.VivaPanelId,
-                PanelName = s.VivaPanel != null ? s.VivaPanel.PanelName : null,
                 ScheduledDateUtc = s.ScheduledDateUtc,
                 DurationMinutes = s.DurationMinutes,
                 VenueOrLink = s.VenueOrLink,
                 Status = s.Status,
                 CandidateInstructions = s.CandidateInstructions,
                 CancellationReason = s.CancellationReason,
-                EvaluatorNames = s.VivaPanel != null ? s.VivaPanel.Evaluators.Where(e => !e.IsDeleted && e.EvaluatorUser != null).Select(e => e.EvaluatorUser!.FullName).ToList() : new List<string>(),
+                EvaluatorNames = new List<string>(),
                 ScheduledAtUtc = s.ScheduledAtUtc,
                 RescheduledAtUtc = s.RescheduledAtUtc
             })
@@ -559,11 +520,13 @@ public class EvaluationController : ControllerBase
         var facultyId = _tenantContext.UserId!.Value;
         var role = _tenantContext.Role;
 
-        // Find panels where caller is appointed evaluator
-        var panelIds = await _context.VivaPanelEvaluators
-            .Where(pe => pe.CollegeId == collegeId && pe.EvaluatorUserId == facultyId && !pe.IsDeleted)
-            .Select(pe => pe.VivaPanelId)
+        var scheduleEntries = await _context.EvaluationScheduleEntries
+            .AsNoTracking()
+            .Where(s => s.CollegeId == collegeId && !s.IsDeleted && s.AssignedEvaluatorIdsJson.Contains(facultyId.ToString()))
             .ToListAsync();
+
+        var scheduledTeamIds = scheduleEntries.Where(s => s.ProjectTeamId.HasValue).Select(s => s.ProjectTeamId!.Value).Distinct().ToList();
+        var scheduledTrackIds = scheduleEntries.Where(s => !s.ProjectTeamId.HasValue).Select(s => s.AcademicTrackId).Distinct().ToList();
 
         var query = _context.ProjectTeams
             .Include(t => t.GuideUser)
@@ -581,9 +544,7 @@ public class EvaluationController : ControllerBase
         }
         else
         {
-            // Must be appointed to a panel for the team, or explicitly scheduled with panel
-            query = query.Where(t => _context.TeamVivaDefenseSchedules.Any(s => s.ProjectTeamId == t.Id && s.VivaPanelId.HasValue && panelIds.Contains(s.VivaPanelId.Value) && !s.IsDeleted)
-                                  || _context.VivaPanels.Any(p => p.DepartmentId == t.DepartmentId && p.AcademicTrackId == t.AcademicTrackId && panelIds.Contains(p.Id) && !p.IsDeleted));
+            query = query.Where(t => scheduledTeamIds.Contains(t.Id) || scheduledTrackIds.Contains(t.AcademicTrackId));
         }
 
         var teams = await query.OrderBy(t => t.TeamCode).ToListAsync();
@@ -683,21 +644,17 @@ public class EvaluationController : ControllerBase
         }
         else
         {
-            var isAppointed = await _context.VivaPanelEvaluators
-                .Include(pe => pe.VivaPanel)
-                .AnyAsync(pe => pe.CollegeId == collegeId &&
-                               pe.EvaluatorUserId == evaluatorId &&
-                               !pe.IsDeleted &&
-                               pe.VivaPanel != null &&
-                               !pe.VivaPanel.IsDeleted &&
-                               pe.VivaPanel.DepartmentId == team.DepartmentId &&
-                               pe.VivaPanel.AcademicTrackId == team.AcademicTrackId);
+            var isAppointed = await _context.EvaluationScheduleEntries
+                .AnyAsync(s => s.CollegeId == collegeId &&
+                               (s.ProjectTeamId == team.Id || (s.ProjectTeamId == null && s.AcademicTrackId == team.AcademicTrackId)) &&
+                               !s.IsDeleted &&
+                               s.AssignedEvaluatorIdsJson.Contains(evaluatorId.ToString()));
 
             if (!isAppointed)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    message = "You are not appointed as a panel evaluator for this team's academic track."
+                    message = "You are not appointed as an evaluator for this team's academic track."
                 });
             }
         }

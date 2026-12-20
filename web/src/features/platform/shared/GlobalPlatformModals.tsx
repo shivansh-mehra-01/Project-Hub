@@ -155,7 +155,6 @@ export const PendingActionsDrawer: React.FC<PendingActionsDrawerProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title="Platform Pending Actions Queue"
-      subtitle="Administrative tasks requiring Super Admin review, endorsement or action"
       badge={
         <Badge variant="warning" size="sm" dot>
           {pendingItems.length} Pending

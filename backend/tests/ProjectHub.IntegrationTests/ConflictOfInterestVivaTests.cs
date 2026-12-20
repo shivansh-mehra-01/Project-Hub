@@ -71,16 +71,11 @@ public class ConflictOfInterestVivaTests : IClassFixture<CustomWebApplicationFac
 
         // 1. Independent Evaluator should pass without error
         ConflictOfInterestGuard.EnsureNoVivaGradingConflict(evaluatorUserId, guideUserId);
-        VivaPanelEvaluator.ValidateEvaluatorNotTeamGuide(evaluatorUserId, guideUserId);
 
         // 2. Guide attempting to grade own team must throw InvalidOperationException
         var ex1 = Assert.Throws<InvalidOperationException>(() =>
             ConflictOfInterestGuard.EnsureNoVivaGradingConflict(guideUserId, guideUserId));
         Assert.Contains("Conflict-of-Interest", ex1.Message);
-
-        var ex2 = Assert.Throws<InvalidOperationException>(() =>
-            VivaPanelEvaluator.ValidateEvaluatorNotTeamGuide(guideUserId, guideUserId));
-        Assert.Contains("strictly prohibited", ex2.Message);
     }
 
     [Fact]

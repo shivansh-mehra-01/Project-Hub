@@ -1373,9 +1373,6 @@ public class StudentController : ControllerBase
         if (team == null) return NotFound(new { message = "Active project team not found." });
 
         var schedule = await _context.TeamVivaDefenseSchedules
-            .Include(s => s.VivaPanel)
-                .ThenInclude(p => p!.Evaluators)
-                    .ThenInclude(e => e.EvaluatorUser)
             .Where(s => s.ProjectTeamId == team.Id && !s.IsDeleted)
             .OrderByDescending(s => s.ScheduledDateUtc)
             .FirstOrDefaultAsync();
@@ -1407,17 +1404,12 @@ public class StudentController : ControllerBase
                 ProjectTeamId = schedule.ProjectTeamId,
                 TeamCode = team.TeamCode,
                 TeamTitle = team.Title,
-                VivaPanelId = schedule.VivaPanelId,
-                PanelName = schedule.VivaPanel?.PanelName,
                 ScheduledDateUtc = schedule.ScheduledDateUtc,
                 DurationMinutes = schedule.DurationMinutes,
                 VenueOrLink = schedule.VenueOrLink,
                 Status = schedule.Status,
                 CandidateInstructions = schedule.CandidateInstructions,
-                EvaluatorNames = schedule.VivaPanel?.Evaluators
-                    .Where(e => !e.IsDeleted && e.EvaluatorUser != null)
-                    .Select(e => e.EvaluatorUser!.FullName)
-                    .ToList() ?? new List<string>(),
+                EvaluatorNames = new List<string>(),
                 ScheduledAtUtc = schedule.ScheduledAtUtc,
                 RescheduledAtUtc = schedule.RescheduledAtUtc
             };

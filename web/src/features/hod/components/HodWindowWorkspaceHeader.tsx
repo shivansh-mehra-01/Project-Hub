@@ -17,7 +17,7 @@ import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { AcademicTrackStatus, CollegeTrackDto, HodProjectDto } from "@/lib/api";
 
-export type WindowInnerTab = "teams" | "evaluation" | "ideas" | "panels" | "rules";
+export type WindowInnerTab = "teams" | "evaluation" | "ideas" | "rules";
 
 const STATUS_BADGE: Record<AcademicTrackStatus, "success" | "warning" | "neutral" | "danger"> = {
   Open: "success",
@@ -212,18 +212,6 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
           >
             <Lightbulb className="h-3.5 w-3.5" />
             <span>Project Bank</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onTabChange("panels")}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
-              activeTab === "panels"
-                ? "border-emerald-700 text-emerald-800"
-                : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>Viva Panels</span>
           </button>
           <button
             type="button"

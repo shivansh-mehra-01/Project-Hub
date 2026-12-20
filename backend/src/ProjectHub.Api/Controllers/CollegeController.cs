@@ -2218,15 +2218,176 @@ public class CollegeController : ControllerBase
     public async Task<ActionResult<CollegeStaffDto>> CreateStaffUser([FromBody] CreateCollegeStaffRequest request)
     {
         var collegeId = _tenantContext.CollegeId!.Value;
-        var email = request.Email.Trim().ToLowerInvariant();
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
 
         if (request.Role == UserRole.SuperAdmin)
         {
             return BadRequest(new { message = "College administrators cannot create or assign the SuperAdmin platform role." });
         }
 
+        if (request.Role == UserRole.Student)
+        {
+            if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length > 150)
+            {
+                return BadRequest(new { message = "Valid StudentName (1-150 chars) is required." });
+            }
+            if (!TryValidateInstitutionalEmail(request.Email ?? string.Empty, 254, null, out var normalizedEmail, out var emailErr))
+            {
+                return BadRequest(new { message = emailErr });
+            }
+            email = normalizedEmail;
+        }
+
         var exists = await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email && !u.IsDeleted);
         if (exists) return Conflict(new { message = $"User with email '{email}' already exists." });
+
+        Department? dept = null;
+        if (request.DepartmentId.HasValue)
+        {
+            dept = await _context.Departments
+                .Include(d => d.CourseProgram)
+                .FirstOrDefaultAsync(d => d.Id == request.DepartmentId.Value && d.CollegeId == collegeId && !d.IsDeleted);
+            if (dept == null)
+            {
+                return BadRequest(new { message = "Selected department was not found in this institution." });
+            }
+        }
+
+        string employeeCode;
+        CourseProgram? resolvedProgram = null;
+        SemesterTerm? matchedTerm = null;
+        string? admissionBatch = null;
+
+        if (request.Role == UserRole.Student)
+        {
+            employeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode)
+                ? $"STU-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
+                : request.EmployeeCode.Trim().ToUpperInvariant();
+
+            var numberExists = await _context.Users.IgnoreQueryFilters().AnyAsync(u =>
+                u.CollegeId == collegeId &&
+                !u.IsDeleted &&
+                u.EnrollmentOrEmployeeCode != null &&
+                u.EnrollmentOrEmployeeCode.ToUpper() == employeeCode);
+            if (numberExists)
+            {
+                return Conflict(new { message = $"StudentNumber '{employeeCode}' is already registered in this institution." });
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.AdmissionYear))
+            {
+                var yrStr = request.AdmissionYear.Trim();
+                if (!int.TryParse(yrStr, out var yr) || yr < 1990 || yr > 2100)
+                {
+                    return BadRequest(new { message = "AdmissionYear must be a valid 4-digit year (1990-2100)." });
+                }
+                admissionBatch = yrStr;
+            }
+            else
+            {
+                admissionBatch = DateTime.UtcNow.Year.ToString();
+            }
+
+            if (request.CurrentSemester.HasValue && (request.CurrentSemester.Value < 1 || request.CurrentSemester.Value > 12))
+            {
+                return BadRequest(new { message = "CurrentSemester must be between 1 and 12." });
+            }
+
+            if (dept != null && dept.IntakeQuota > 0)
+            {
+                var currentDeptStudents = await _context.Users.CountAsync(u =>
+                    u.CollegeId == collegeId &&
+                    u.DepartmentId == dept.Id &&
+                    u.Role == UserRole.Student &&
+                    !u.IsDeleted);
+                if (currentDeptStudents + 1 > dept.IntakeQuota)
+                {
+                    return BadRequest(new { message = $"Department '{dept.Code}' has reached its sanctioned intake quota ({dept.IntakeQuota} seats)." });
+                }
+            }
+
+            var programs = await _context.CoursePrograms
+                .AsNoTracking()
+                .Where(p => p.CollegeId == collegeId && p.IsActive && !p.IsDeleted)
+                .ToListAsync();
+
+            if (request.CourseProgramId.HasValue)
+            {
+                resolvedProgram = programs.FirstOrDefault(p => p.Id == request.CourseProgramId.Value);
+                if (resolvedProgram == null)
+                {
+                    return BadRequest(new { message = "Selected program was not found in this institution." });
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(request.Program))
+            {
+                var normalized = NormalizeProgramString(request.Program.Trim());
+                resolvedProgram = programs.FirstOrDefault(p => NormalizeProgramString(p.Code) == normalized)
+                    ?? programs.FirstOrDefault(p => NormalizeProgramString(p.Name) == normalized);
+                if (resolvedProgram == null)
+                {
+                    return BadRequest(new { message = $"Program '{request.Program}' not found in this institution." });
+                }
+            }
+            else
+            {
+                resolvedProgram = dept?.CourseProgram ?? programs.FirstOrDefault();
+            }
+
+            if (dept != null)
+            {
+                var activeSession = await _context.AcademicSessions
+                    .AsNoTracking()
+                    .Where(s => s.CollegeId == collegeId && s.IsActive && !s.IsDeleted)
+                    .OrderByDescending(s => s.StartDate)
+                    .FirstOrDefaultAsync();
+
+                var semTermsQuery = _context.SemesterTerms
+                    .Where(t => t.CollegeId == collegeId &&
+                                t.DepartmentId == dept.Id &&
+                                t.IsActive &&
+                                !t.IsDeleted);
+
+                if (activeSession != null)
+                {
+                    semTermsQuery = semTermsQuery.Where(t => t.AcademicSessionId == activeSession.Id);
+                }
+
+                if (request.CurrentSemester.HasValue)
+                {
+                    semTermsQuery = semTermsQuery.Where(t => t.SemesterNumber == request.CurrentSemester.Value);
+                }
+
+                var termCandidates = await semTermsQuery.ToListAsync();
+                if (termCandidates.Count > 1)
+                {
+                    return BadRequest(new { message = $"Ambiguous SemesterTerm: multiple active terms match department '{dept.Code}'{(request.CurrentSemester.HasValue ? $" Semester {request.CurrentSemester.Value}" : "")}." });
+                }
+
+                matchedTerm = termCandidates.FirstOrDefault();
+                if (matchedTerm == null && request.CurrentSemester.HasValue)
+                {
+                    var semNum = request.CurrentSemester.Value;
+                    matchedTerm = new SemesterTerm
+                    {
+                        CollegeId = collegeId,
+                        DepartmentId = dept.Id,
+                        AcademicSessionId = activeSession?.Id,
+                        SemesterNumber = semNum,
+                        SemesterName = $"Semester {semNum}",
+                        Parity = (semNum % 2 == 1) ? SemesterParity.Odd : SemesterParity.Even,
+                        IsActive = true
+                    };
+                    await _context.SemesterTerms.AddAsync(matchedTerm);
+                }
+            }
+        }
+        else
+        {
+            employeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode)
+                ? $"STAFF-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
+                : request.EmployeeCode.Trim();
+        }
 
         var rawActivationToken = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
             .Replace("+", "-").Replace("/", "_").TrimEnd('=');
@@ -2235,26 +2396,40 @@ public class CollegeController : ControllerBase
         var user = new UserAccount
         {
             CollegeId = collegeId,
-            DepartmentId = request.DepartmentId,
+            DepartmentId = dept?.Id ?? request.DepartmentId,
             FullName = request.FullName.Trim(),
             Email = email,
             Role = request.Role,
             Designation = request.Designation,
             DelegatedResponsibility = request.DelegatedResponsibility,
-            EnrollmentOrEmployeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode)
-                ? (request.Role == UserRole.Student
-                    ? $"STU-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
-                    : $"STAFF-{Guid.NewGuid().ToString("N")[..6].ToUpper()}")
-                : request.EmployeeCode.Trim(),
+            EnrollmentOrEmployeeCode = employeeCode,
             PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
             PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
             IsActive = true,
-            IsActivated = false
+            IsActivated = false,
+            IsEmailVerified = false
         };
 
         await _context.Users.AddAsync(user);
+
+        StudentAcademicEnrollment? createdEnrollment = null;
+        if (request.Role == UserRole.Student && dept != null && resolvedProgram != null && matchedTerm != null)
+        {
+            createdEnrollment = new StudentAcademicEnrollment
+            {
+                CollegeId = collegeId,
+                StudentUserId = user.Id,
+                CourseProgramId = resolvedProgram.Id,
+                DepartmentId = dept.Id,
+                CurrentSemesterTermId = matchedTerm.Id,
+                AdmissionBatch = admissionBatch ?? DateTime.UtcNow.Year.ToString(),
+                AcademicStatus = AcademicStatus.Active
+            };
+            await _context.StudentAcademicEnrollments.AddAsync(createdEnrollment);
+        }
+
         if (_emailOutbox != null)
         {
             _emailOutbox.QueueAccountActivation(user.Email, user.FullName, rawActivationToken, user.ActivationTokenExpiresAtUtc ?? DateTime.UtcNow.AddHours(24), collegeId);
@@ -2267,9 +2442,8 @@ public class CollegeController : ControllerBase
             await emailSender.SendAccountActivationAsync(user.Email, user.FullName, rawActivationToken);
         }
 
-        var dept = request.DepartmentId.HasValue 
-            ? await _context.Departments.FirstOrDefaultAsync(d => d.Id == request.DepartmentId.Value) 
-            : null;
+        var semNumResult = matchedTerm?.SemesterNumber;
+        var yearResult = semNumResult.HasValue && semNumResult.Value > 0 ? (semNumResult.Value + 1) / 2 : (int?)null;
 
         return Ok(new CollegeStaffDto
         {
@@ -2287,7 +2461,12 @@ public class CollegeController : ControllerBase
             IsActive = user.IsActive,
             IsActivated = user.IsActivated,
             CreatedAtUtc = user.CreatedAtUtc,
-            LastLoginAtUtc = null
+            LastLoginAtUtc = null,
+            AdmissionBatch = createdEnrollment?.AdmissionBatch,
+            CurrentSemester = semNumResult,
+            AcademicYear = yearResult,
+            CourseProgramName = resolvedProgram?.Name,
+            AcademicStatus = createdEnrollment?.AcademicStatus.ToString()
         });
     }
 

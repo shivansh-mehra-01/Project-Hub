@@ -1092,23 +1092,6 @@ public class FacultySecurityAndWorkflowTests : IClassFixture<CustomWebApplicatio
                 FullName = "Prof. ECE Evaluator",
                 Role = UserRole.Faculty
             });
-            db.VivaPanels.Add(new VivaPanel
-            {
-                Id = ecePanelId,
-                CollegeId = DbInitializer.SistecTenantId,
-                DepartmentId = DbInitializer.EceDepartmentId,
-                AcademicTrackId = DbInitializer.MinorTrackId,
-                PanelName = "ECE Defense Panel",
-                ScheduledAtUtc = DateTime.UtcNow.AddDays(3),
-                RoomOrLink = "ECE Hall"
-            });
-            db.VivaPanelEvaluators.Add(new VivaPanelEvaluator
-            {
-                Id = Guid.NewGuid(),
-                CollegeId = DbInitializer.SistecTenantId,
-                VivaPanelId = ecePanelId,
-                EvaluatorUserId = otherDeptEvaluatorId
-            });
             await db.SaveChangesAsync();
         }
 

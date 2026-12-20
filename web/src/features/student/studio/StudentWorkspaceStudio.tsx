@@ -17,8 +17,8 @@ import {
   MessageSquare,
   Check,
   X,
-  GraduationCap,
   Clock,
+  PlusCircle,
 } from "lucide-react";
 import { studentApi } from "@/lib/api/studentApi";
 import { dynamicEvalApi } from "@/lib/api/dynamicEvalApi";
@@ -42,6 +42,7 @@ import { WorkspaceTasksTab } from "./WorkspaceTasksTab";
 import { WorkspaceReviewsTab } from "./WorkspaceReviewsTab";
 import { WorkspaceLogsArtifactsTab } from "./WorkspaceLogsArtifactsTab";
 import { WorkspaceTeamGuideTab } from "./WorkspaceTeamGuideTab";
+import { StartTeamModal } from "./StartTeamModal";
 import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
 
 type WorkspaceTab = "overview" | "reviews" | "logs" | "tasks" | "team" | "chat";
@@ -68,6 +69,11 @@ export function StudentWorkspaceStudio() {
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [startTeamOpen, setStartTeamOpen] = useState(
+    () => searchParams?.get("startTeam") === "1"
+  );
+  const initialIdeaId = searchParams?.get("ideaId") || undefined;
+  const initialTrackId = searchParams?.get("trackId") || undefined;
 
   const dashboardQuery = useQuery({
     queryKey: ["student", "dashboard"],
@@ -266,25 +272,37 @@ export function StudentWorkspaceStudio() {
                   ? "Ready to join or start your project team"
                   : `Academic Status: ${dashboard?.allocationState}`}
               </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                {dashboard?.allocationState === "Unallocated"
-                  ? "Browse open teams looking for your skills, explore faculty project ideas, or form a new team with classmates."
-                  : "You don't have an active project workspace in this session. You can still review your verified portfolio or explore project ideas."}
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              <StudioButton onClick={() => setStartTeamOpen(true)}>
+                <PlusCircle className="h-4 w-4" /> Start a Team
+              </StudioButton>
               <Link href="/student/explore">
-                <StudioButton>
-                  <Compass className="h-4 w-4" /> Explore Teams & Ideas
-                </StudioButton>
-              </Link>
-              <Link href="/student/portfolio">
                 <StudioButton variant="secondary">
-                  <GraduationCap className="h-4 w-4" /> View Portfolio
+                  <Compass className="h-4 w-4" /> Explore Teams &amp; Ideas
                 </StudioButton>
               </Link>
             </div>
           </StudioCard>
+
+          <StartTeamModal
+            isOpen={startTeamOpen}
+            onClose={() => {
+              setStartTeamOpen(false);
+              if (searchParams?.get("startTeam")) {
+                router.replace(pathname, { scroll: false });
+              }
+            }}
+            initialIdeaId={initialIdeaId}
+            initialTrackId={initialTrackId}
+            onCreated={() => {
+              setStartTeamOpen(false);
+              if (searchParams?.get("startTeam")) {
+                router.replace(pathname, { scroll: false });
+              }
+              refreshAll();
+            }}
+          />
 
           {/* Pending Received Invitations */}
           {invitations.filter((i) => i.status === "Pending").length > 0 && (

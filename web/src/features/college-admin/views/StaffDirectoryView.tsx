@@ -825,10 +825,6 @@ export const StaffDirectoryView: React.FC = () => {
             onChange={(e) => setNewEmpCode(e.target.value)}
           />
 
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500">
-            Plaintext passwords are never generated or shown. An invitation link will be dispatched to the official email for secure user-directed setup.
-          </div>
-
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"

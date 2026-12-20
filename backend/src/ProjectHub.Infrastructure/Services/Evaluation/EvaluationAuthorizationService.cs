@@ -75,20 +75,6 @@ public class EvaluationAuthorizationService
         if (track == null && await IsAuthorizedHodAsync(collegeId, team.DepartmentId, callerId, ct))
             return true;
 
-        // Evaluator assigned on VivaPanel for this department (excluding team's own guide)
-        if (team.GuideUserId != callerId)
-        {
-            var isPanelEvaluator = await _context.VivaPanelEvaluators
-                .Include(e => e.VivaPanel)
-                .AnyAsync(e => e.CollegeId == collegeId &&
-                               e.EvaluatorUserId == callerId &&
-                               !e.IsDeleted &&
-                               e.VivaPanel != null &&
-                               !e.VivaPanel.IsDeleted &&
-                               e.VivaPanel.DepartmentId == team.DepartmentId, ct);
-            if (isPanelEvaluator) return true;
-        }
-
         // Evaluator explicitly scheduled for this team/stage
         var isScheduledEvaluator = await _context.EvaluationScheduleEntries
             .AnyAsync(s => s.CollegeId == collegeId &&
@@ -145,16 +131,6 @@ public class EvaluationAuthorizationService
         }
 
         if (team.GuideUserId == callerId) return false;
-
-        var isPanelEvaluator = await _context.VivaPanelEvaluators
-            .Include(e => e.VivaPanel)
-            .AnyAsync(e => e.CollegeId == collegeId &&
-                           e.EvaluatorUserId == callerId &&
-                           !e.IsDeleted &&
-                           e.VivaPanel != null &&
-                           !e.VivaPanel.IsDeleted &&
-                           e.VivaPanel.DepartmentId == team.DepartmentId, ct);
-        if (isPanelEvaluator) return true;
 
         return await _context.EvaluationScheduleEntries
             .AnyAsync(s => s.CollegeId == collegeId &&

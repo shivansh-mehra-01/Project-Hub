@@ -350,12 +350,7 @@ export const CollegeSettingsView: React.FC = () => {
                   className="rounded-xl border border-slate-200 bg-white p-5 space-y-5"
                 >
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900">Institution Identity</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Used on institutional dashboards, project reports, and student records.
-                      </p>
-                    </div>
+                    <h2 className="text-sm font-bold text-slate-900">Institution Identity</h2>
                     {hasGeneralChanges && (
                       <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
                         Unsaved changes
@@ -452,12 +447,7 @@ export const CollegeSettingsView: React.FC = () => {
 
                 {/* COLLEGE LOGO UPLOAD */}
                 <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">College Logo</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Upload a PNG, JPEG, or WEBP image (up to 2 MB).
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-bold text-slate-900">College Logo</h2>
 
                   {logoError && (
                     <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">

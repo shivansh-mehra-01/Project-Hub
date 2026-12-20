@@ -430,32 +430,28 @@ public class FacultyController : ControllerBase
         var collegeId = _tenantContext.CollegeId!.Value;
         var facultyId = _tenantContext.UserId!.Value;
 
-        // Find panels where faculty is appointed as evaluator
-        var panelEvaluations = await _context.VivaPanelEvaluators
-            .Include(pe => pe.VivaPanel)
-            .Where(pe => pe.CollegeId == collegeId && pe.EvaluatorUserId == facultyId && !pe.IsDeleted)
+        var scheduleEntries = await _context.EvaluationScheduleEntries
+            .AsNoTracking()
+            .Where(s => s.CollegeId == collegeId && !s.IsDeleted && s.AssignedEvaluatorIdsJson.Contains(facultyId.ToString()))
             .ToListAsync();
 
-        var panels = panelEvaluations
-            .Where(pe => pe.VivaPanel != null && !pe.VivaPanel.IsDeleted)
-            .Select(pe => pe.VivaPanel!)
-            .ToList();
+        var scheduledTeamIds = scheduleEntries.Where(s => s.ProjectTeamId.HasValue).Select(s => s.ProjectTeamId!.Value).Distinct().ToList();
+        var scheduledTrackIds = scheduleEntries.Where(s => !s.ProjectTeamId.HasValue).Select(s => s.AcademicTrackId).Distinct().ToList();
+
+        var teams = await _context.ProjectTeams
+            .Include(t => t.Members)
+                .ThenInclude(m => m.User)
+            .Include(t => t.GuideUser)
+            .Where(t => t.CollegeId == collegeId &&
+                        !t.IsDeleted &&
+                        (scheduledTeamIds.Contains(t.Id) || scheduledTrackIds.Contains(t.AcademicTrackId)))
+            .OrderBy(t => t.TeamCode)
+            .ToListAsync();
 
         var result = new List<AssignedDefenseTeamDto>();
 
-        foreach (var panel in panels)
+        if (teams.Count > 0)
         {
-            var teams = await _context.ProjectTeams
-                .Include(t => t.Members)
-                    .ThenInclude(m => m.User)
-                .Include(t => t.GuideUser)
-                .Where(t => t.CollegeId == collegeId &&
-                            t.DepartmentId == panel.DepartmentId &&
-                            t.AcademicTrackId == panel.AcademicTrackId &&
-                            !t.IsDeleted)
-                .OrderBy(t => t.TeamCode)
-                .ToListAsync();
-
             foreach (var team in teams)
             {
                 var eval = await _context.VivaEvaluations
@@ -464,6 +460,9 @@ public class FacultyController : ControllerBase
                                               !e.IsDeleted);
 
                 var isConflict = team.GuideUserId == facultyId;
+
+                var matchingSchedule = scheduleEntries.FirstOrDefault(s => s.ProjectTeamId == team.Id)
+                    ?? scheduleEntries.FirstOrDefault(s => !s.ProjectTeamId.HasValue && s.AcademicTrackId == team.AcademicTrackId);
 
                 result.Add(new AssignedDefenseTeamDto
                 {
@@ -477,8 +476,8 @@ public class FacultyController : ControllerBase
                     IsGuideConflict = isConflict,
                     CheckpointType = eval?.CheckpointType ?? CheckpointType.MidTermReview,
                     IsEvaluationLocked = eval != null && eval.IsLocked,
-                    ScheduledAtUtc = panel.ScheduledAtUtc,
-                    RoomOrLink = panel.RoomOrLink,
+                    ScheduledAtUtc = matchingSchedule?.ScheduledDateUtc,
+                    RoomOrLink = matchingSchedule?.VenueOrMeetingLink ?? string.Empty,
                     Members = team.Members
                         .Where(m => !m.IsDeleted)
                         .Select(m => new AssignedDefenseTeamMemberDto
@@ -527,21 +526,17 @@ public class FacultyController : ControllerBase
                 return BadRequest(new { message = ex.Message });
             }
 
-            var isAppointedEvaluator = await _context.VivaPanelEvaluators
-                .Include(pe => pe.VivaPanel)
-                .AnyAsync(pe => pe.CollegeId == collegeId &&
-                               pe.EvaluatorUserId == evaluatorId &&
-                               !pe.IsDeleted &&
-                               pe.VivaPanel != null &&
-                               !pe.VivaPanel.IsDeleted &&
-                               pe.VivaPanel.DepartmentId == team.DepartmentId &&
-                               pe.VivaPanel.AcademicTrackId == team.AcademicTrackId);
+            var isAppointedEvaluator = await _context.EvaluationScheduleEntries
+                .AnyAsync(s => s.CollegeId == collegeId &&
+                               (s.ProjectTeamId == team.Id || (s.ProjectTeamId == null && s.AcademicTrackId == team.AcademicTrackId)) &&
+                               !s.IsDeleted &&
+                               s.AssignedEvaluatorIdsJson.Contains(evaluatorId.ToString()));
 
             if (!isAppointedEvaluator && !isDeptHod && !isCollegeAdmin)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
-                    message = "Only appointed viva panel evaluators for this team's academic track, or authorized department authorities, can submit defense evaluation marks."
+                    message = "Only appointed evaluators for this team's academic track, or authorized department authorities, can submit defense evaluation marks."
                 });
             }
         }
@@ -726,15 +721,11 @@ public class FacultyController : ControllerBase
         var isDeptHod = caller.Role == UserRole.HOD && caller.DepartmentId.HasValue && caller.DepartmentId.Value == team.DepartmentId;
         var isCollegeAdmin = caller.Role == UserRole.CollegeAdmin;
 
-        var isAppointedEvaluator = await _context.VivaPanelEvaluators
-            .Include(pe => pe.VivaPanel)
-            .AnyAsync(pe => pe.CollegeId == collegeId &&
-                           pe.EvaluatorUserId == caller.Id &&
-                           !pe.IsDeleted &&
-                           pe.VivaPanel != null &&
-                           !pe.VivaPanel.IsDeleted &&
-                           pe.VivaPanel.DepartmentId == team.DepartmentId &&
-                           pe.VivaPanel.AcademicTrackId == team.AcademicTrackId);
+        var isAppointedEvaluator = await _context.EvaluationScheduleEntries
+            .AnyAsync(s => s.CollegeId == collegeId &&
+                           (s.ProjectTeamId == team.Id || (s.ProjectTeamId == null && s.AcademicTrackId == team.AcademicTrackId)) &&
+                           !s.IsDeleted &&
+                           s.AssignedEvaluatorIdsJson.Contains(caller.Id.ToString()));
 
         if (!isGuide && !isDeptHod && !isCollegeAdmin && !isAppointedEvaluator)
         {

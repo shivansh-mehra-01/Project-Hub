@@ -59,6 +59,7 @@ export const StudentManagementView: React.FC = () => {
   const [newStudentEmail, setNewStudentEmail] = useState("");
   const [newStudentNumber, setNewStudentNumber] = useState("");
   const [newDeptId, setNewDeptId] = useState("");
+  const [newProgramId, setNewProgramId] = useState("");
   const [newAdmissionYear, setNewAdmissionYear] = useState("");
   const [newSemester, setNewSemester] = useState("1");
   const [submitting, setSubmitting] = useState(false);
@@ -248,10 +249,12 @@ export const StudentManagementView: React.FC = () => {
   }, [filteredStudents, currentPage, pageSize]);
 
   const handleOpenAddStudent = () => {
+    const defaultDept = departments[0];
     setNewStudentName("");
     setNewStudentEmail("");
     setNewStudentNumber("");
-    setNewDeptId(departments[0]?.id || "");
+    setNewDeptId(defaultDept?.id || "");
+    setNewProgramId(defaultDept?.courseProgramId || programs[0]?.id || "");
     setNewAdmissionYear("");
     setNewSemester("1");
     setShowAddStudentModal(true);
@@ -266,8 +269,9 @@ export const StudentManagementView: React.FC = () => {
         fullName: newStudentName.trim(),
         email: newStudentEmail.trim().toLowerCase(),
         role: "Student" as RoleType,
-        enrollmentOrEmployeeCode: newStudentNumber.trim(),
+        employeeCode: newStudentNumber.trim().toUpperCase(),
         departmentId: newDeptId || undefined,
+        courseProgramId: newProgramId || undefined,
         admissionYear: newAdmissionYear.trim() || undefined,
         currentSemester: Number.parseInt(newSemester, 10) || undefined,
       };
@@ -736,12 +740,33 @@ export const StudentManagementView: React.FC = () => {
           <Select
             label="Academic Department"
             value={newDeptId}
-            onChange={(e) => setNewDeptId(e.target.value)}
+            onChange={(e) => {
+              const deptId = e.target.value;
+              setNewDeptId(deptId);
+              const matchedDept = departments.find((d) => d.id === deptId);
+              if (matchedDept?.courseProgramId) {
+                setNewProgramId(matchedDept.courseProgramId);
+              }
+            }}
+            required
             options={[
               { label: "-- Select Department --", value: "" },
               ...departments.map((d) => ({
                 label: `${d.name} (${d.code})`,
                 value: d.id,
+              })),
+            ]}
+          />
+
+          <Select
+            label="Program"
+            value={newProgramId}
+            onChange={(e) => setNewProgramId(e.target.value)}
+            options={[
+              { label: "-- Default / Select Program --", value: "" },
+              ...programs.map((p) => ({
+                label: `${p.name} (${p.code})`,
+                value: p.id,
               })),
             ]}
           />
@@ -773,10 +798,6 @@ export const StudentManagementView: React.FC = () => {
               { label: "12", value: "12" },
             ]}
           />
-
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500">
-            Plaintext passwords are never generated or shown. An invitation link will be dispatched to the official email for secure user-directed setup.
-          </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button

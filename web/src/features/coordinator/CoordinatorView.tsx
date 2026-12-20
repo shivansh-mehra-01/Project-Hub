@@ -36,13 +36,12 @@ import { EmptyState } from "@/design-system/patterns/EmptyState";
 import { PREDEFINED_DOMAINS, formatSdgLabel } from "@/features/shared/projectIdeaCatalog";
 import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import { ProjectBankManager } from "@/features/shared/ProjectBankManager";
-import { VivaPanelsManager } from "@/features/shared/VivaPanelsManager";
 import { WindowTeamsTable } from "@/features/shared/WindowTeamsTable";
 import { HodWindowWorkspaceHeader, WindowInnerTab } from "@/features/hod/components/HodWindowWorkspaceHeader";
 import { dynamicEvalApi, BatchTeamProgressDto } from "@/lib/api/dynamicEvalApi";
 import { coordinatorApi } from "@/lib/api";
 import { prefetchWindowData } from "@/lib/api/routePrefetch";
-import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto, VivaPanelDto } from "@/lib/api/types";
+import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto } from "@/lib/api/types";
 import { showToast } from "@/lib/toast";
 
 interface DepartmentFacultyItem {
@@ -62,11 +61,11 @@ export const CoordinatorView: React.FC = () => {
   const { currentPersona } = useProjectHubStore();
 
   const paramTab = searchParams?.get("tab");
-  const activeSubTab: "projects" | "teams" | "ideas" | "progress" | "panels" | "reports" =
-    paramTab === "teams" || paramTab === "ideas" || paramTab === "progress" || paramTab === "panels" || paramTab === "reports"
+  const activeSubTab: "projects" | "teams" | "ideas" | "progress" | "reports" =
+    paramTab === "teams" || paramTab === "ideas" || paramTab === "progress" || paramTab === "reports"
       ? paramTab
       : "projects";
-  const setActiveSubTab = (tab: "projects" | "teams" | "ideas" | "progress" | "panels" | "reports") => {
+  const setActiveSubTab = (tab: "projects" | "teams" | "ideas" | "progress" | "reports") => {
     router.replace(`/coordinator?tab=${tab}`, { scroll: false });
   };
 
@@ -123,34 +122,23 @@ export const CoordinatorView: React.FC = () => {
   const [guideSearch, setGuideSearch] = useState("");
   const [assigningGuide, setAssigningGuide] = useState(false);
 
-  // Schedule Panel Modal
-  const [isNewPanelModalOpen, setIsNewPanelModalOpen] = useState(false);
-  const [newPanelName, setNewPanelName] = useState("");
-  const [newPanelVenue, setNewPanelVenue] = useState("");
-  const [newPanelDate, setNewPanelDate] = useState("");
-  const [selectedEvaluators, setSelectedEvaluators] = useState<string[]>([""]);
-  const [newSelectedTeamId, setNewSelectedTeamId] = useState("");
-  const [schedulingPanel, setSchedulingPanel] = useState(false);
-
   // Export Marksheet
   const [downloadingMarksheet, setDownloadingMarksheet] = useState(false);
 
   const coordinatorQuery = useQuery({
     queryKey: ["coordinator", "workspace-all"],
     queryFn: async () => {
-      const [tracksRes, teamsRes, ideasRes, facRes, panelsRes] = await Promise.all([
+      const [tracksRes, teamsRes, ideasRes, facRes] = await Promise.all([
         coordinatorApi.getTracks().catch(() => [] as CollegeTrackDto[]),
         coordinatorApi.getTeams(),
         coordinatorApi.getProjectIdeas().catch(() => [] as ProjectIdeaItemDto[]),
         coordinatorApi.getFaculty().catch(() => [] as DepartmentFacultyItem[]),
-        coordinatorApi.getPanels().catch(() => [] as VivaPanelDto[]),
       ]);
       return {
         assignedTracks: tracksRes || [],
         teams: teamsRes || [],
         projectIdeas: ideasRes || [],
         faculty: facRes || [],
-        panels: panelsRes || [],
       };
     },
   });
@@ -159,7 +147,6 @@ export const CoordinatorView: React.FC = () => {
   const teams = coordinatorQuery.data?.teams ?? [];
   const projectIdeas = coordinatorQuery.data?.projectIdeas ?? [];
   const faculty = coordinatorQuery.data?.faculty ?? [];
-  const panels = coordinatorQuery.data?.panels ?? [];
   const loading = coordinatorQuery.isLoading;
   const teamsError = coordinatorQuery.error
     ? coordinatorQuery.error instanceof Error
@@ -352,47 +339,6 @@ export const CoordinatorView: React.FC = () => {
     }
   };
 
-  const targetTeam = teams.find((t) => t.teamId === newSelectedTeamId);
-  const hasConflict = Boolean(
-    targetTeam?.guideUserId && selectedEvaluators.includes(targetTeam.guideUserId)
-  );
-
-  const handleSchedulePanel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (hasConflict) return;
-    const evaluatorUserIds = Array.from(new Set(selectedEvaluators.filter(Boolean)));
-    if (evaluatorUserIds.length === 0) {
-      showToast("Select at least one evaluator.", "error");
-      return;
-    }
-    setSchedulingPanel(true);
-    try {
-      await coordinatorApi.schedulePanel({
-        departmentId,
-        academicTrackId:
-          progressTrackId ||
-          projectIdeas.find((i) => i.academicTrackId)?.academicTrackId ||
-          "00000000-0000-0000-0000-000000000000",
-        panelName: newPanelName.trim(),
-        scheduledAtUtc: newPanelDate ? new Date(newPanelDate).toISOString() : new Date().toISOString(),
-        roomOrLink: newPanelVenue.trim(),
-        evaluatorUserIds,
-      });
-      setIsNewPanelModalOpen(false);
-      setNewPanelName("");
-      setNewPanelVenue("");
-      setNewPanelDate("");
-      setSelectedEvaluators([""]);
-      setNewSelectedTeamId("");
-      showToast("Viva panel scheduled.", "success");
-      await loadAll();
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to schedule panel.", "error");
-    } finally {
-      setSchedulingPanel(false);
-    }
-  };
-
   const handleSubmitOverride = async () => {
     if (!overrideTeam || overrideReason.trim().length < 15) return;
     setSubmittingOverride(true);
@@ -518,12 +464,11 @@ export const CoordinatorView: React.FC = () => {
     }
   };
 
-  const tabs: { id: "projects" | "teams" | "ideas" | "progress" | "panels" | "reports"; label: string }[] = [
+  const tabs: { id: "projects" | "teams" | "ideas" | "progress" | "reports"; label: string }[] = [
     { id: "projects", label: `Projects (${assignedTracks.length})` },
     { id: "teams", label: `Teams & Approvals (${teamCounts.pending > 0 ? `${teamCounts.pending} pending` : teams.length})` },
     { id: "ideas", label: `Project Bank (${pendingIdeasCount > 0 ? `${pendingIdeasCount} pending` : projectIdeas.length})` },
     { id: "progress", label: "Stages & Evaluation" },
-    { id: "panels", label: `Viva Panels (${panels.length})` },
     { id: "reports", label: "Reports & Marksheets" },
   ];
 
@@ -613,10 +558,6 @@ export const CoordinatorView: React.FC = () => {
               <ProjectBankManager trackId={selectedWindow.id} defaultAuthorLabel="Coordinator" />
             )}
 
-            {windowInnerTab === "panels" && (
-              <VivaPanelsManager trackId={selectedWindow.id} />
-            )}
-
             {windowInnerTab === "rules" && (
               <Card className="border-slate-200/80 bg-white">
                 <CardContent className="p-5 space-y-4 text-xs">
@@ -654,12 +595,7 @@ export const CoordinatorView: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div>
               <h2 className="text-base font-bold text-slate-900">Assigned Project Windows</h2>
-              <p className="text-xs text-slate-500">
-                Select an assigned project window to manage its teams, evaluation plan, project bank, and viva panels.
-              </p>
-            </div>
             {loading ? (
               <div className="space-y-3">
                 {[1, 2].map((i) => (
@@ -732,12 +668,7 @@ export const CoordinatorView: React.FC = () => {
         <div className="space-y-4">
           {/* 1. Page Header */}
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
               <h2 className="text-lg font-bold text-slate-900">Approvals &amp; Guide Queue</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Review pending team proposals and assign faculty guides. View all teams inside Projects.
-              </p>
-            </div>
             {(teamTrackFilter !== "all" ? teamTrackFilter : trackOptions[0]) && (
               <Badge variant="neutral" size="sm">
                 {teamTrackFilter !== "all" ? teamTrackFilter : trackOptions[0]}
@@ -1043,12 +974,7 @@ export const CoordinatorView: React.FC = () => {
           {isPlanModalOpen && effectiveProgressTrackId ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
                   <h2 className="text-base font-bold text-slate-900">Evaluation Plan</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Configure assessment phases, criteria and evaluator roles.
-                  </p>
-                </div>
                 <Button size="sm" variant="secondary" onClick={() => setIsPlanModalOpen(false)}>
                   ← Back to Batch Progress
                 </Button>
@@ -1136,9 +1062,6 @@ export const CoordinatorView: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* Tab 4: Viva Panels */}
-      {activeSubTab === "panels" && <VivaPanelsManager />}
 
       {/* Tab 4: Exports */}
       {activeSubTab === "reports" && (

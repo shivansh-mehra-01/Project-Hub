@@ -325,12 +325,7 @@ export const HodTracksView: React.FC = () => {
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Evaluation Plan</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Configure assessment phases, criteria and evaluator roles ({evalPlanTrack.name}).
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-slate-900">Evaluation Plan ({evalPlanTrack.name})</h2>
           <Button
             variant="secondary"
             size="sm"
@@ -366,12 +361,7 @@ export const HodTracksView: React.FC = () => {
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Edit Project Track</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Update settings, coordinator, team bounds, and deadlines for {editingTrack.name}.
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-slate-900">Edit Project Track ({editingTrack.name})</h2>
           <Button
             variant="secondary"
             size="sm"

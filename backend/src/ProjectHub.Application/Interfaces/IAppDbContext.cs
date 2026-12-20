@@ -39,8 +39,6 @@ public interface IAppDbContext
     DbSet<SubmissionReviewHistory> SubmissionReviewHistories { get; }
     DbSet<TeamArtifact> TeamArtifacts { get; }
     DbSet<WeeklyLogbook> WeeklyLogbooks { get; }
-    DbSet<VivaPanel> VivaPanels { get; }
-    DbSet<VivaPanelEvaluator> VivaPanelEvaluators { get; }
     DbSet<VivaEvaluation> VivaEvaluations { get; }
     DbSet<IndividualStudentScore> IndividualStudentScores { get; }
     DbSet<TeamVivaDefenseSchedule> TeamVivaDefenseSchedules { get; }

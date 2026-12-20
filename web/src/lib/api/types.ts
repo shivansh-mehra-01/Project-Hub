@@ -409,6 +409,10 @@ export interface CreateCollegeStaffRequest {
   delegatedResponsibility?: InstitutionalResponsibility;
   departmentId?: string;
   employeeCode?: string;
+  program?: string;
+  courseProgramId?: string;
+  admissionYear?: string;
+  currentSemester?: number;
 }
 
 export interface UpdateCollegeStaffRequest {
@@ -925,23 +929,6 @@ export interface SingleStudentProvisionedResponse {
 export interface AssignGuideRequest {
   guideUserId: string;
   reason?: string;
-}
-
-export interface ScheduleVivaPanelRequest {
-  departmentId: string;
-  academicTrackId: string;
-  panelName: string;
-  scheduledAtUtc: string;
-  roomOrLink: string;
-  evaluatorUserIds: string[];
-}
-
-export interface VivaPanelDto {
-  id: string;
-  panelName: string;
-  scheduledAtUtc: string;
-  roomOrLink: string;
-  evaluatorNames: string[];
 }
 
 export interface CreateExceptionRequest {
@@ -2202,8 +2189,6 @@ export interface VivaScheduleDto {
   projectTeamId: string;
   teamCode: string;
   teamTitle: string;
-  vivaPanelId?: string;
-  panelName?: string;
   scheduledDateUtc: string;
   durationMinutes: number;
   venueOrLink: string;

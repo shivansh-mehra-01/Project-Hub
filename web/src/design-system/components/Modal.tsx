@@ -83,9 +83,6 @@ export const Modal: React.FC<ModalProps> = ({
                 {title}
               </h3>
             )}
-            {description && (
-              <p className="text-xs text-[#475569] leading-relaxed">{description}</p>
-            )}
           </div>
           <button
             type="button"

@@ -128,12 +128,7 @@ export const PlatformAdministratorsView: React.FC = () => {
       {/* 1. HEADER                                                               */}
       {/* ======================================================================= */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Platform Administrators</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage platform operator accounts, assigned operational responsibilities, and privileged session security.
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-slate-900 tracking-tight">Platform Administrators</h1>
 
         <button
           onClick={handleOpenInvite}

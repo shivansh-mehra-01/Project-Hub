@@ -366,12 +366,7 @@ export const CollegesView: React.FC = () => {
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
       {/* Minimal Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Colleges</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage affiliated institutions and onboarding applications.
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-slate-900 tracking-tight">Colleges</h1>
 
         <Link
           href="/platform/colleges/new"

@@ -441,12 +441,7 @@ export function StudentProfileStudio() {
             <form onSubmit={handleSave} className="space-y-4 lg:col-span-9">
               {/* Top Action Header */}
               <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                <div>
-                  <h2 className="text-lg font-bold text-[#0F172A]">Profile Overview</h2>
-                  <p className="text-xs text-[#64748B]">
-                    Keep your developer profile updated to get discovered by team leaders.
-                  </p>
-                </div>
+                <h2 className="text-lg font-bold text-[#0F172A]">Profile Overview</h2>
                 <div className="flex items-center gap-2.5">
                   <StudioButton
                     type="button"

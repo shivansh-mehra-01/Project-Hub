@@ -131,18 +131,4 @@ public class TenantIsolationTests : IClassFixture<CustomWebApplicationFactory>
 
         Assert.Throws<InvalidOperationException>(() => invalidWeightsTrack.ValidateWeights());
     }
-
-    [Fact]
-    public void VivaPanelEvaluator_EnsureEvaluatorNotGuide_EnforcesDomainGuard()
-    {
-        var guideUserId = Guid.NewGuid();
-        var externalUserId = Guid.NewGuid();
-
-        // Different user should pass
-        VivaPanelEvaluator.ValidateEvaluatorNotTeamGuide(externalUserId, guideUserId);
-
-        // Same user as guide should throw domain violation
-        Assert.Throws<InvalidOperationException>(() =>
-            VivaPanelEvaluator.ValidateEvaluatorNotTeamGuide(guideUserId, guideUserId));
-    }
 }

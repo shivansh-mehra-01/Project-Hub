@@ -193,12 +193,7 @@ export const ProjectBankManager: React.FC<ProjectBankManagerProps> = ({
     <>
       <Card>
         <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3 pb-3">
-          <div>
-            <CardTitle className="text-base">Project Bank &amp; Idea Approvals</CardTitle>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Add pre-approved project statements or review student-proposed ideas.
-            </p>
-          </div>
+          <CardTitle className="text-base">Project Bank &amp; Idea Approvals</CardTitle>
           <div className="flex items-center gap-2">
             <Button
               size="sm"

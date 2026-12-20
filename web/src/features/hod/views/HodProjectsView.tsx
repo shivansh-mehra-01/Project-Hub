@@ -24,7 +24,6 @@ import {
 } from "@/lib/api";
 import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import { ProjectBankManager } from "@/features/shared/ProjectBankManager";
-import { VivaPanelsManager } from "@/features/shared/VivaPanelsManager";
 import { HodTablePagination } from "../components/HodTablePagination";
 import { HodProjectWindowsGrid } from "../components/HodProjectWindowsGrid";
 import {
@@ -409,8 +408,6 @@ export const HodProjectsView: React.FC = () => {
             />
           ) : selectedWindow && windowInnerTab === "ideas" ? (
             <ProjectBankManager trackId={selectedWindow.id} defaultAuthorLabel="HOD" />
-          ) : selectedWindow && windowInnerTab === "panels" ? (
-            <VivaPanelsManager trackId={selectedWindow.id} />
           ) : selectedWindow && windowInnerTab === "rules" ? (
             /* Inner Tab: Rules & Deadlines */
             <Card className="border-slate-200/80 bg-white">

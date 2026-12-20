@@ -223,9 +223,6 @@ export function StudentPortfolioStudio() {
                   <h3 className="mt-4 text-base font-semibold text-[#0F172A]">
                     No verified projects yet
                   </h3>
-                  <p className="mt-1.5 text-sm text-[#64748B]">
-                    Once your project evaluation is finalized and verified by your Guide &amp; HOD, your official academic transcript and verification hash will appear here.
-                  </p>
                 </div>
 
                 {/* 3-Step Roadmap */}

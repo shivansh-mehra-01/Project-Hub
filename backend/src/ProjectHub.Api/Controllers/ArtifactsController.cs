@@ -68,14 +68,12 @@ public class ArtifactsController : ControllerBase
             return true;
         }
 
-        // Panel evaluator: check if userId is an evaluator for a VivaPanel in this team's department and track
-        var isEvaluator = await _context.VivaPanelEvaluators
-            .Include(e => e.VivaPanel)
-            .AnyAsync(e => e.EvaluatorUserId == userId &&
-                           e.VivaPanel != null &&
-                           e.VivaPanel.DepartmentId == team.DepartmentId &&
-                           e.VivaPanel.AcademicTrackId == team.AcademicTrackId &&
-                           !e.IsDeleted, cancellationToken);
+        // Scheduled evaluator: check if userId is assigned in EvaluationScheduleEntries for this team or track
+        var isEvaluator = await _context.EvaluationScheduleEntries
+            .AnyAsync(s => s.CollegeId == team.CollegeId &&
+                           (s.ProjectTeamId == team.Id || (s.ProjectTeamId == null && s.AcademicTrackId == team.AcademicTrackId)) &&
+                           !s.IsDeleted &&
+                           s.AssignedEvaluatorIdsJson.Contains(userId.ToString()), cancellationToken);
         if (isEvaluator)
         {
             return true;

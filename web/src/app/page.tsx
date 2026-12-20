@@ -578,7 +578,7 @@ export default function MarketingHomePage() {
                   Friday Logs, Viva &amp; NBA ZIP
                 </h3>
                 <p className="text-sm text-[#475569] leading-relaxed">
-                  Signed weekly logbooks, conflict-free viva panels, and 1-click SAR export.
+                  Signed weekly logbooks, conflict-free evaluations, and 1-click SAR export.
                 </p>
               </div>
               <ul className="text-sm text-[#64748B] space-y-2 pt-3 border-t border-[#E2E8F0]">

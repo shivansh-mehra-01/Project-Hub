@@ -18,8 +18,6 @@ public record VivaScheduleDto
     public Guid ProjectTeamId { get; init; }
     public string TeamCode { get; init; } = string.Empty;
     public string TeamTitle { get; init; } = string.Empty;
-    public Guid? VivaPanelId { get; init; }
-    public string? PanelName { get; init; }
     public DateTime ScheduledDateUtc { get; init; }
     public int DurationMinutes { get; init; }
     public string VenueOrLink { get; init; } = string.Empty;
@@ -36,8 +34,6 @@ public record ScheduleVivaRequest
 {
     [Required]
     public Guid ProjectTeamId { get; init; }
-
-    public Guid? VivaPanelId { get; init; }
 
     [Required]
     public DateTime ScheduledDateUtc { get; init; }

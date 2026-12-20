@@ -607,9 +607,6 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
                 <CardTitle className="text-sm font-bold text-[#0F172A]">
                   Proposal Waiting for Your Approval
                 </CardTitle>
-                <p className="text-xs text-[#64748B]">
-                  Review the project abstract and team roster below, then approve, return for revision, or reject.
-                </p>
               </CardHeader>
               <CardContent className="p-4 pt-2 flex flex-wrap items-center gap-2.5">
                 <Button
@@ -989,9 +986,6 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
             <CardTitle className="text-sm font-bold text-[#0F172A]">
               Official Capstone 4-Slot Vault
             </CardTitle>
-            <p className="text-xs text-[#64748B] mt-0.5">
-              Review and attest required academic deliverables (Synopsis, MidTerm PPT, Plagiarism Report, Final Thesis)
-            </p>
           </CardHeader>
           <CardContent className="p-0">
             <DeliverableVaultTable

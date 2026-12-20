@@ -299,16 +299,7 @@ export const HodStartProjectWindowView: React.FC<HodStartProjectWindowViewProps>
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight">Start New Project Window</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Initiate a new academic project cycle for{" "}
-            <span className="font-semibold text-slate-700">
-              {context?.departmentName || "your department"}
-            </span>
-            . Eligible students can form teams and submit ideas once registration opens.
-          </p>
-        </div>
+        <h2 className="text-lg font-bold text-slate-900 tracking-tight">Start New Project Window</h2>
       </div>
 
       {loadError && (

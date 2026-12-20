@@ -13,7 +13,6 @@ public class TeamVivaDefenseSchedule : BaseEntity, ITenantEntity
     public Guid DepartmentId { get; set; }
     public Guid AcademicTrackId { get; set; }
     public Guid ProjectTeamId { get; set; }
-    public Guid? VivaPanelId { get; set; }
 
     public DateTime ScheduledDateUtc { get; set; }
     public int DurationMinutes { get; set; } = 30;
@@ -29,6 +28,5 @@ public class TeamVivaDefenseSchedule : BaseEntity, ITenantEntity
 
     // Navigations
     public ProjectTeam? ProjectTeam { get; set; }
-    public VivaPanel? VivaPanel { get; set; }
     public UserAccount? ScheduledByUser { get; set; }
 }

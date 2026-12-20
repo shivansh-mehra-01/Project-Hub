@@ -218,6 +218,10 @@ public record CreateCollegeStaffRequest
     public InstitutionalResponsibility DelegatedResponsibility { get; init; } = InstitutionalResponsibility.None;
     public Guid? DepartmentId { get; init; }
     public string? EmployeeCode { get; init; }
+    public string? Program { get; init; }
+    public Guid? CourseProgramId { get; init; }
+    public string? AdmissionYear { get; init; }
+    public int? CurrentSemester { get; init; }
 }
 
 public record UpdateCollegeStaffRequest

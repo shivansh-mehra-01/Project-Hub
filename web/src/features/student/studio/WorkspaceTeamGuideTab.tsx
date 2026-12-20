@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Users,
@@ -307,7 +308,6 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Team Roster ({roster?.currentMemberCount ?? 0}/{roster?.maxTeamSize ?? 4})
                   </h3>
-                  {roster?.teamCode && <StudioBadge tone="indigo">{roster.teamCode}</StudioBadge>}
                   {roster?.isRosterLocked ? (
                     <StudioBadge tone="emerald" className="whitespace-nowrap">
                       <Lock className="mr-1 inline h-3 w-3" />
@@ -414,27 +414,6 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                 </StudioButton>
               )}
             </div>
-          </div>
-
-          {roster &&
-            roster.status === "Draft" &&
-            roster.currentMemberCount < roster.minTeamSize &&
-            !roster.isPublished && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
-                Invite peers directly or click <strong>Publish Team</strong> so classmates can send join requests.
-              </div>
-            )}
-
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
-            {roster?.isCallerLead ? (
-              <span>
-                <strong className="text-slate-800">Team Lead Permissions:</strong> You can edit project details, invite/remove members, approve join requests, request a guide, submit for approval, and create/assign sprint tasks.
-              </span>
-            ) : (
-              <span>
-                <strong className="text-slate-800">Member Permissions:</strong> You can submit deliverables &amp; weekly logs, update your task status, and collaborate in Team Chat. Roster, guide preference, and task creation are managed by your Team Lead.
-              </span>
-            )}
           </div>
 
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-[#F8FAFC]/40 dark:divide-slate-800 dark:border-slate-800">
@@ -612,7 +591,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
             <div className="flex items-center gap-2">
               <GraduationCap className="h-4 w-4 text-emerald-600" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {guidePref?.isOfficialGuideAssigned ? "Faculty Guide" : "Preferred Guide (Optional)"}
+                {guidePref?.isOfficialGuideAssigned ? "Faculty Guide" : "Preferred Guide"}
               </h3>
             </div>
             {guidePref?.guidePreferenceStatus && guidePref.guidePreferenceStatus !== "None" && (
@@ -675,11 +654,7 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
                 </p>
               )}
             </div>
-          ) : (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Optional: You can request a faculty guide early. If they accept, HOD/Coordinator can confirm your team directly without reassigning.
-            </p>
-          )}
+          ) : null}
 
           {guidePref?.canModifyPreference && (
             <StudioButton
@@ -905,46 +880,49 @@ export function WorkspaceTeamGuideTab({ onRefreshAll }: { onRefreshAll: () => vo
         }}
       />
 
-      {confirmAction && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-          onClick={() => !busy && setConfirmAction(null)}
-        >
+      {confirmAction &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
+            onClick={() => !busy && setConfirmAction(null)}
           >
-            <div>
-              <h3 className="text-base font-bold text-slate-900">{confirmAction.title}</h3>
-              <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                {confirmAction.description}
-              </p>
+            <div
+              className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div>
+                <h3 className="text-base font-bold text-slate-900">{confirmAction.title}</h3>
+                <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                  {confirmAction.description}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <StudioButton
+                  type="button"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => setConfirmAction(null)}
+                >
+                  Cancel
+                </StudioButton>
+                <StudioButton
+                  type="button"
+                  loading={busy}
+                  className={confirmAction.danger ? "bg-rose-600 hover:bg-rose-700 text-white" : undefined}
+                  onClick={async () => {
+                    const fn = confirmAction.onConfirm;
+                    setConfirmAction(null);
+                    await fn();
+                  }}
+                >
+                  {confirmAction.confirmLabel}
+                </StudioButton>
+              </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <StudioButton
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => setConfirmAction(null)}
-              >
-                Cancel
-              </StudioButton>
-              <StudioButton
-                type="button"
-                loading={busy}
-                className={confirmAction.danger ? "bg-rose-600 hover:bg-rose-700 text-white" : undefined}
-                onClick={async () => {
-                  const fn = confirmAction.onConfirm;
-                  setConfirmAction(null);
-                  await fn();
-                }}
-              >
-                {confirmAction.confirmLabel}
-              </StudioButton>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
