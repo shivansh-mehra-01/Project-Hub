@@ -18,7 +18,7 @@ using Xunit;
 
 namespace ProjectHub.IntegrationTests;
 
-public class FacultySecurityAndWorkflowTests : IClassFixture<CustomWebApplicationFactory>
+public class FacultySecurityAndWorkflowTests : IClassFixture<CustomWebApplicationFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client;
     private readonly CustomWebApplicationFactory _factory;
@@ -27,6 +27,84 @@ public class FacultySecurityAndWorkflowTests : IClassFixture<CustomWebApplicatio
     {
         _factory = factory;
         _client = factory.CreateClient();
+    }
+
+    public async Task InitializeAsync()
+    {
+        await EnsureNairScheduleAppointmentAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task EnsureNairScheduleAppointmentAsync()
+    {
+        var (db, _, scope) = CreateTestDbContext();
+        using (scope)
+        {
+            var nairId = DbInitializer.FacultyNairUserId.ToString();
+            var exists = await db.EvaluationScheduleEntries
+                .AnyAsync(s => s.CollegeId == DbInitializer.SistecTenantId &&
+                               s.AcademicTrackId == DbInitializer.MinorTrackId &&
+                               s.ProjectTeamId == null &&
+                               !s.IsDeleted &&
+                               s.AssignedEvaluatorIdsJson.Contains(nairId));
+            if (exists) return;
+
+            var planId = Guid.NewGuid();
+            var versionId = Guid.NewGuid();
+            var stageId = Guid.NewGuid();
+
+            db.EvaluationPlans.Add(new EvaluationPlan
+            {
+                Id = planId,
+                CollegeId = DbInitializer.SistecTenantId,
+                DepartmentId = DbInitializer.CseDepartmentId,
+                AcademicTrackId = DbInitializer.MinorTrackId,
+                Title = "CSE Minor Evaluation Plan (Test Fixture)",
+                Status = EvaluationPlanStatus.Published,
+                CreatedByUserId = DbInitializer.HodSharmaUserId,
+                CreatedByRole = "HOD"
+            });
+
+            db.EvaluationPlanVersions.Add(new EvaluationPlanVersion
+            {
+                Id = versionId,
+                CollegeId = DbInitializer.SistecTenantId,
+                EvaluationPlanId = planId,
+                VersionNumber = 1,
+                Status = EvaluationPlanStatus.Published,
+                CreatedByUserId = DbInitializer.HodSharmaUserId,
+                CreatedByRole = "HOD"
+            });
+
+            db.EvaluationStageConfigs.Add(new EvaluationStageConfig
+            {
+                Id = stageId,
+                CollegeId = DbInitializer.SistecTenantId,
+                EvaluationPlanVersionId = versionId,
+                OrderIndex = 1,
+                Title = "Defense Evaluation",
+                MaxMarks = 100m,
+                IsGraded = true
+            });
+
+            db.EvaluationScheduleEntries.Add(new EvaluationScheduleEntry
+            {
+                Id = Guid.NewGuid(),
+                CollegeId = DbInitializer.SistecTenantId,
+                AcademicTrackId = DbInitializer.MinorTrackId,
+                StageConfigId = stageId,
+                ProjectTeamId = null,
+                ScheduledDateUtc = DateTime.UtcNow.AddDays(7),
+                TimeSlot = "10:00 AM - 12:00 PM",
+                VenueOrMeetingLink = "Seminar Hall B-204",
+                AssignedEvaluatorIdsJson = $"[\"{nairId}\"]",
+                CreatedByUserId = DbInitializer.HodSharmaUserId,
+                CreatedByRole = "HOD"
+            });
+
+            await db.SaveChangesAsync();
+        }
     }
 
     private static string GenerateToken(Guid userId, Guid collegeId, Guid? departmentId, UserRole role, bool isCoordinator = false)
