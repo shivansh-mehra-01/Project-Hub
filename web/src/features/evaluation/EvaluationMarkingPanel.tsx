@@ -433,11 +433,25 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
           </div>
           <h3 className="text-base font-bold text-slate-900 mt-1 truncate">{workspace.projectTitle}</h3>
         </div>
-        <div className="text-right shrink-0">
-          <div className="text-xs text-slate-500">Total Score</div>
-          <div className="font-mono tabular-nums text-xl font-bold text-slate-900">
-            {workspace.totalEarnedMarks}{" "}
-            <span className="text-sm font-normal text-slate-400">/ {workspace.totalMaxMarks}</span>
+        <div className="flex items-center gap-4 shrink-0">
+          {(!workspace.isStudentView ||
+            (workspace.stages.length > 0 && workspace.stages.every((s) => s.stageStatus === "Locked"))) && (
+            <a
+              href={evalApi.getRecordPdfUrl(workspace.teamId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download PDF
+            </a>
+          )}
+          <div className="text-right">
+            <div className="text-xs text-slate-500">Total Score</div>
+            <div className="font-mono tabular-nums text-xl font-bold text-slate-900">
+              {workspace.totalEarnedMarks}{" "}
+              <span className="text-sm font-normal text-slate-400">/ {workspace.totalMaxMarks}</span>
+            </div>
           </div>
         </div>
       </div>

@@ -242,6 +242,9 @@ export const evalApi = {
   getSubmissionDownloadUrl: (submissionId: string) =>
     `/api/proxy/api/eval/submissions/${submissionId}/download`,
 
+  getRecordPdfUrl: (teamId: string) =>
+    `/api/proxy/api/eval/marking/team/${teamId}/record-pdf`,
+
   getTrackResults: (trackId: string) =>
     apiClient.get<TrackResultsDto>(`/api/eval/results/track/${trackId}`),
 };

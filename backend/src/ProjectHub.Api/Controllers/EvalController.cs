@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ProjectHub.Api.Services;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
 using ProjectHub.Domain.Enums;
@@ -1646,6 +1647,274 @@ public class EvalController : ControllerBase
             Stages = MapPlan(plan).Stages,
             Rows = rows
         });
+    }
+
+    [HttpGet("marking/team/{teamId:guid}/record-pdf")]
+    public async Task<IActionResult> DownloadTeamRecordPdf(Guid teamId, CancellationToken ct)
+    {
+        var (collegeId, userId, role) = GetCaller();
+        if (collegeId == null || userId == null) return Unauthorized();
+
+        var team = await _context.ProjectTeams
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(t => t.College)
+            .Include(t => t.Department)
+            .Include(t => t.GuideUser)
+            .Include(t => t.Members.Where(m => !m.IsDeleted))
+                .ThenInclude(m => m.User)
+            .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId.Value && !t.IsDeleted, ct);
+
+        if (team == null) return NotFound(new { message = "Team not found." });
+
+        var track = await _context.AcademicTracks
+            .AsNoTracking()
+            .Include(t => t.CoordinatorUser)
+            .Include(t => t.AcademicSession)
+            .Include(t => t.SemesterTerm)
+            .FirstOrDefaultAsync(t => t.Id == team.AcademicTrackId && t.CollegeId == collegeId.Value && !t.IsDeleted, ct);
+
+        if (track == null) return NotFound(new { message = "Track not found." });
+
+        var isGuide = team.GuideUserId == userId.Value;
+        var canManage = await CanManageTrackAsync(collegeId.Value, track, userId.Value, ct);
+        var isMember = team.Members.Any(m => !m.IsDeleted && m.UserId == userId.Value);
+
+        if (!isGuide && !canManage && !isMember)
+            return Forbid();
+
+        var plan = await _context.EvalPlans
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
+            .FirstOrDefaultAsync(p => p.AcademicTrackId == track.Id && p.CollegeId == collegeId.Value && !p.IsDeleted, ct);
+
+        if (plan == null)
+            return NotFound(new { message = "No evaluation plan found for this track." });
+
+        var activeStages = plan.Stages
+            .Where(s => !s.IsDeleted)
+            .OrderBy(s => s.OrderIndex)
+            .ToList();
+
+        if (activeStages.Count == 0)
+            return BadRequest(new { message = "Evaluation plan has no stages yet." });
+
+        var stageIds = activeStages.Select(s => s.Id).ToList();
+
+        var submissions = await _context.EvalSubmissions
+            .AsNoTracking()
+            .Where(s => s.CollegeId == collegeId && s.TeamId == team.Id && stageIds.Contains(s.StageId) && !s.IsDeleted)
+            .ToListAsync(ct);
+
+        var scores = await _context.EvalScores
+            .AsNoTracking()
+            .Where(s => s.CollegeId == collegeId && s.TeamId == team.Id && stageIds.Contains(s.StageId))
+            .ToListAsync(ct);
+
+        var activeMembers = team.Members
+            .Where(m => !m.IsDeleted)
+            .OrderBy(m => m.User?.EnrollmentOrEmployeeCode ?? string.Empty)
+            .ThenBy(m => m.User?.FullName ?? string.Empty)
+            .ToList();
+
+        var memberIds = activeMembers.Select(m => m.UserId).ToList();
+
+        if (isMember && !isGuide && !canManage)
+        {
+            var allLocked = activeStages.All(st =>
+            {
+                var stScores = scores.Where(s => s.StageId == st.Id).ToList();
+                return stScores.Count > 0
+                    && IsStageFullyScored(st, stScores, memberIds)
+                    && stScores.All(s => s.Status == EvalScoreStatus.Locked);
+            });
+
+            if (!allLocked)
+                return Forbid();
+        }
+
+        var hodName = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.CollegeId == collegeId
+                        && u.DepartmentId == team.DepartmentId
+                        && u.Role == UserRole.HOD
+                        && !u.IsDeleted)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync(ct);
+
+        static string FormatScore(decimal value) =>
+            value == Math.Truncate(value)
+                ? ((int)value).ToString()
+                : value.ToString("0.##");
+
+        static string FormatPdfDate(DateTime? utc) =>
+            utc.HasValue
+                ? utc.Value.ToLocalTime().ToString("dd MMM yyyy")
+                : string.Empty;
+
+        var students = activeMembers
+            .Select(m => new EvalRecordStudent(
+                m.User?.FullName ?? "Student",
+                m.User?.EnrollmentOrEmployeeCode ?? "—"))
+            .ToList();
+
+        var stagePages = new List<EvalRecordStagePage>();
+        var consolidatedRows = new List<EvalRecordConsolidatedRow>();
+        var grandTotals = new decimal[students.Count];
+        var studentHasAnyScore = new bool[students.Count];
+        DateTime? latestOverallDate = null;
+
+        for (int sIdx = 0; sIdx < activeStages.Count; sIdx++)
+        {
+            var st = activeStages[sIdx];
+            var stScores = scores.Where(s => s.StageId == st.Id).ToList();
+            var stSubs = submissions.Where(s => s.StageId == st.Id).ToList();
+            var activeItems = st.Items.Where(i => !i.IsDeleted).OrderBy(i => i.OrderIndex).ToList();
+            var activeSlots = st.SubmissionSlots.Where(sl => !sl.IsDeleted).OrderBy(sl => sl.OrderIndex).ToList();
+
+            var stageLatestUtc = stScores
+                .Select(sc => (DateTime?)sc.UpdatedAtUtc)
+                .Max();
+            if (stageLatestUtc.HasValue && (!latestOverallDate.HasValue || stageLatestUtc > latestOverallDate))
+                latestOverallDate = stageLatestUtc;
+
+            var itemRows = new List<EvalRecordItemRow>();
+            for (int iIdx = 0; iIdx < activeItems.Count; iIdx++)
+            {
+                var item = activeItems[iIdx];
+                var cells = new List<string>(activeMembers.Count);
+
+                foreach (var member in activeMembers)
+                {
+                    if (item.Scope == EvalScope.Team)
+                    {
+                        var sc = stScores.FirstOrDefault(x => x.ItemId == item.Id && x.StudentId == null);
+                        if (sc == null) cells.Add(string.Empty);
+                        else if (sc.IsAbsent) cells.Add("AB");
+                        else if (sc.Marks.HasValue) cells.Add(FormatScore(sc.Marks.Value));
+                        else cells.Add(string.Empty);
+                    }
+                    else
+                    {
+                        var sc = stScores.FirstOrDefault(x => x.ItemId == item.Id && x.StudentId == member.UserId);
+                        if (sc == null) cells.Add(string.Empty);
+                        else if (sc.IsAbsent) cells.Add("AB");
+                        else if (sc.Marks.HasValue) cells.Add(FormatScore(sc.Marks.Value));
+                        else cells.Add(string.Empty);
+                    }
+                }
+
+                itemRows.Add(new EvalRecordItemRow(iIdx + 1, item.Title, item.MaxMarks, cells));
+            }
+
+            var studentTotals = new List<string>(activeMembers.Count);
+            var consolidatedCells = new List<string>(activeMembers.Count);
+
+            for (int mIdx = 0; mIdx < activeMembers.Count; mIdx++)
+            {
+                var member = activeMembers[mIdx];
+                var relevantScores = activeItems.Select(item =>
+                    item.Scope == EvalScope.Team
+                        ? stScores.FirstOrDefault(x => x.ItemId == item.Id && x.StudentId == null)
+                        : stScores.FirstOrDefault(x => x.ItemId == item.Id && x.StudentId == member.UserId))
+                    .Where(x => x != null)
+                    .ToList();
+
+                if (relevantScores.Count == 0)
+                {
+                    studentTotals.Add(string.Empty);
+                    consolidatedCells.Add(string.Empty);
+                    continue;
+                }
+
+                var allAbsent = relevantScores.Count == activeItems.Count && relevantScores.All(x => x!.IsAbsent);
+                if (allAbsent)
+                {
+                    studentTotals.Add("AB");
+                    consolidatedCells.Add("AB");
+                    studentHasAnyScore[mIdx] = true;
+                    continue;
+                }
+
+                var total = ComputeStageTotalForStudent(st, stScores, member.UserId);
+                var formatted = FormatScore(total);
+                studentTotals.Add(formatted);
+                consolidatedCells.Add(formatted);
+                grandTotals[mIdx] += total;
+                studentHasAnyScore[mIdx] = true;
+            }
+
+            var checklist = activeSlots.Select(slot =>
+            {
+                var latestSub = stSubs
+                    .Where(sub => sub.SubmissionSlotId == slot.Id)
+                    .OrderByDescending(sub => sub.SubmittedAtUtc)
+                    .FirstOrDefault();
+
+                var isChecked = latestSub != null
+                    && (latestSub.Status == EvalSubmissionStatus.Pending
+                        || latestSub.Status == EvalSubmissionStatus.Approved);
+
+                return new EvalRecordChecklistRow(slot.Label, isChecked);
+            }).ToList();
+
+            var stageRemark = stScores
+                .Where(sc => !string.IsNullOrWhiteSpace(sc.Remarks))
+                .OrderByDescending(sc => sc.UpdatedAtUtc)
+                .Select(sc => sc.Remarks!.Trim())
+                .FirstOrDefault();
+
+            var stageMax = activeItems.Sum(i => i.MaxMarks);
+            stagePages.Add(new EvalRecordStagePage(
+                st.Title,
+                FormatPdfDate(stageLatestUtc ?? st.DueDateUtc),
+                stageMax,
+                itemRows,
+                studentTotals,
+                checklist,
+                stageRemark));
+
+            consolidatedRows.Add(new EvalRecordConsolidatedRow(
+                sIdx + 1,
+                st.Title,
+                stageMax,
+                consolidatedCells));
+        }
+
+        var grandTotalCells = new List<string>(activeMembers.Count);
+        for (int mIdx = 0; mIdx < activeMembers.Count; mIdx++)
+        {
+            grandTotalCells.Add(studentHasAnyScore[mIdx] ? FormatScore(grandTotals[mIdx]) : string.Empty);
+        }
+
+        var deptCode = !string.IsNullOrWhiteSpace(team.Department?.Code)
+            ? team.Department.Code
+            : team.Department?.Name ?? "CSE";
+
+        var model = new EvalRecordPdfModel(
+            CollegeName: team.College?.Name ?? "College",
+            DepartmentCode: deptCode,
+            AcademicSession: track.AcademicSession?.Label ?? "—",
+            Semester: track.SemesterTerm?.SemesterName ?? track.Name,
+            GroupNo: team.TeamCode,
+            ProjectTitle: team.Title,
+            ConsolidatedDateText: FormatPdfDate(latestOverallDate ?? DateTime.UtcNow),
+            GuideName: team.GuideUser?.FullName ?? string.Empty,
+            CoordinatorName: track.CoordinatorUser?.FullName ?? string.Empty,
+            HodName: hodName ?? string.Empty,
+            TotalMaxMarks: plan.TotalMaxMarks,
+            Students: students,
+            StagePages: stagePages,
+            ConsolidatedRows: consolidatedRows,
+            GrandTotals: grandTotalCells);
+
+        var pdfBytes = EvalRecordPdfGenerator.Generate(model);
+        var safeCode = string.Concat(team.TeamCode.Select(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' ? ch : '_'));
+        return File(pdfBytes, "application/pdf", $"{safeCode}_Evaluation_Record.pdf");
     }
 
     #endregion
