@@ -1,17 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 import { collegeApi } from "./collegeApi";
 import { coordinatorApi } from "./coordinatorApi";
-import { dynamicEvalApi } from "./dynamicEvalApi";
 import { facultyApi } from "./facultyApi";
 import { hodApi } from "./hodApi";
 import { studentApi } from "./studentApi";
 
 export function prefetchWindowData(queryClient: QueryClient, trackId: string): void {
   if (!trackId) return;
-  void queryClient.prefetchQuery({
-    queryKey: ["track", "evaluation-plan", trackId],
-    queryFn: () => dynamicEvalApi.getTrackPlan(trackId),
-  });
   void queryClient.prefetchQuery({
     queryKey: ["shared", "project-ideas", trackId],
     queryFn: () => coordinatorApi.getProjectIdeas(trackId).then((res) => res || []),
@@ -105,13 +100,6 @@ export function prefetchRouteData(queryClient: QueryClient, href: string): void 
     });
     return;
   }
-  if (path === "/faculty/evaluations") {
-    void queryClient.prefetchQuery({
-      queryKey: ["faculty", "defense-teams"],
-      queryFn: () => facultyApi.getAssignedDefenseTeams().catch(() => []),
-    });
-    return;
-  }
 
   // Coordinator
   if (path === "/coordinator") {
@@ -202,14 +190,8 @@ export function prefetchRouteData(queryClient: QueryClient, href: string): void 
         const firstTrackId = tracks?.[0]?.id;
         if (!firstTrackId) return;
         void queryClient.prefetchQuery({
-          queryKey: ["hod", "track-results", firstTrackId],
-          queryFn: async () => {
-            const [data, projectsList] = await Promise.all([
-              dynamicEvalApi.getTrackResults(firstTrackId),
-              hodApi.getProjects({ trackId: firstTrackId }).catch(() => []),
-            ]);
-            return { results: data, trackTeams: projectsList || [] };
-          },
+          queryKey: ["hod", "projects", firstTrackId],
+          queryFn: () => hodApi.getProjects({ trackId: firstTrackId }).catch(() => []),
         });
       })
       .catch(() => null);

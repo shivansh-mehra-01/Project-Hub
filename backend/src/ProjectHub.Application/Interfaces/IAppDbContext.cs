@@ -28,6 +28,7 @@ public interface IAppDbContext
     DbSet<UserAccount> Users { get; }
     DbSet<UserSession> UserSessions { get; }
     DbSet<RefreshTokenRecord> RefreshTokenRecords { get; }
+    DbSet<DeviceToken> DeviceTokens { get; }
     DbSet<AcademicTrack> AcademicTracks { get; }
     DbSet<ProjectTeam> ProjectTeams { get; }
     DbSet<TeamMember> TeamMembers { get; }
@@ -73,6 +74,15 @@ public interface IAppDbContext
     DbSet<EvaluationScheduleEntry> EvaluationScheduleEntries { get; }
     DbSet<EvaluationAuditLog> EvaluationAuditLogs { get; }
     DbSet<TeamRequirementOverride> TeamRequirementOverrides { get; }
+
+    // Clean Evaluation & Marking System Entities
+    DbSet<EvalPlan> EvalPlans { get; }
+    DbSet<EvalStage> EvalStages { get; }
+    DbSet<EvalItem> EvalItems { get; }
+    DbSet<EvalSubmissionSlot> EvalSubmissionSlots { get; }
+    DbSet<EvalSubmission> EvalSubmissions { get; }
+    DbSet<EvalScore> EvalScores { get; }
+    DbSet<EvalScoreAudit> EvalScoreAudits { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

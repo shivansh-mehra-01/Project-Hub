@@ -672,17 +672,6 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     isSidebarItem: false,
     sidebarOrder: 99,
   },
-  {
-    path: "/faculty/evaluations",
-    label: "Viva Evaluations",
-    breadcrumbGroup: "Faculty & Guide Console",
-    breadcrumbTitle: "Defense Rubric & Examination Scoring",
-    iconName: "Award",
-    allowedRoles: ["Faculty", "HOD"],
-    description: "Dynamic viva panel phase scoring & individual student assessment",
-    isSidebarItem: true,
-    sidebarOrder: 4,
-  },
 
   // =========================================================================
   // 5. PROJECT COORDINATOR ROUTE (/coordinator)

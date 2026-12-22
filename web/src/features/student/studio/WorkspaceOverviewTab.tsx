@@ -26,7 +26,6 @@ import type {
   StudentWorkspaceDto,
   TeamInvitationDto,
 } from "@/lib/api/types";
-import type { TeamPhaseStatusDto } from "@/lib/api/dynamicEvalApi";
 import {
   StudioBadge,
   StudioButton,
@@ -40,7 +39,6 @@ export function WorkspaceOverviewTab({
   workspace,
   progress,
   milestones,
-  deliverablePhases = [],
   invitations,
   isTeamLead = false,
   isExecutionUnlocked = true,
@@ -50,7 +48,6 @@ export function WorkspaceOverviewTab({
   workspace: StudentWorkspaceDto;
   progress?: ProjectProgressDto;
   milestones: ProjectMilestoneDto[];
-  deliverablePhases?: TeamPhaseStatusDto[];
   invitations: TeamInvitationDto[];
   isTeamLead?: boolean;
   isExecutionUnlocked?: boolean;
@@ -93,11 +90,8 @@ export function WorkspaceOverviewTab({
     milestones.find((m) => m.status === "Pending" || m.status === "RevisionRequested") ||
     milestones[0];
 
-  const uploadedArtifacts =
-    deliverablePhases.length > 0
-      ? deliverablePhases.filter((p) => Boolean(p.submission)).length
-      : artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
-  const totalDeliverableSlots = deliverablePhases.length > 0 ? deliverablePhases.length : artifacts.length || 4;
+  const uploadedArtifacts = artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
+  const totalDeliverableSlots = artifacts.length || 4;
   const pendingInvites = invitations.filter((i) => i.status === "Pending");
   const latestLog =
     logs.length > 0 ? [...logs].sort((a, b) => b.weekNumber - a.weekNumber)[0] : null;
@@ -110,14 +104,6 @@ export function WorkspaceOverviewTab({
         source: `Milestone: ${m.title}`,
         note: m.reviewFeedback!,
         status: m.status,
-      })),
-    ...deliverablePhases
-      .filter((p) => Boolean(p.submission?.reviewerRemarks))
-      .map((p) => ({
-        id: `p-${p.phaseId}`,
-        source: `Deliverable: ${p.deliverableLabel || p.name}`,
-        note: p.submission!.reviewerRemarks!,
-        status: p.submission!.status,
       })),
   ].slice(0, 3);
 
@@ -276,21 +262,21 @@ export function WorkspaceOverviewTab({
               <FolderArchive className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="block text-xs font-medium text-[#64748B]">Reviews &amp; Documents</span>
+              <span className="block text-xs font-medium text-[#64748B]">Documents</span>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
                   {uploadedArtifacts}
                 </span>
-                <span className="text-xs text-[#64748B]">of {totalDeliverableSlots} checkpoints</span>
+                <span className="text-xs text-[#64748B]">of {totalDeliverableSlots} uploaded</span>
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab("reviews")}
+            onClick={() => onNavigateTab("logs")}
             className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
           >
-            Open reviews <ArrowRight className="h-3 w-3" />
+            Open documents <ArrowRight className="h-3 w-3" />
           </button>
         </StudioCard>
       </div>

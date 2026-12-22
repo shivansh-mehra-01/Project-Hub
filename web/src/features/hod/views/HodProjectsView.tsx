@@ -22,8 +22,9 @@ import {
   CollegeTrackDto,
   FacultyWorkloadDto,
 } from "@/lib/api";
-import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import { ProjectBankManager } from "@/features/shared/ProjectBankManager";
+import { EvaluationPlanBuilder } from "@/features/evaluation/EvaluationPlanBuilder";
+import { EvaluationMarkingPanel } from "@/features/evaluation/EvaluationMarkingPanel";
 import { HodTablePagination } from "../components/HodTablePagination";
 import { HodProjectWindowsGrid } from "../components/HodProjectWindowsGrid";
 import {
@@ -396,24 +397,14 @@ export const HodProjectsView: React.FC = () => {
             </div>
           )}
 
-          {/* Inner Tab: Evaluation Plan */}
           {selectedWindow && windowInnerTab === "evaluation" ? (
-            <EvaluationPlanEditor
+            <EvaluationPlanBuilder
               trackId={selectedWindow.id}
               trackName={selectedWindow.name}
-              mode="plan"
-              onSaved={() => {
-                showToast("Evaluation plan saved.");
-                loadData();
-              }}
+              onSaved={() => loadData()}
             />
           ) : selectedWindow && windowInnerTab === "marking" ? (
-            <EvaluationPlanEditor
-              trackId={selectedWindow.id}
-              trackName={selectedWindow.name}
-              mode="marking"
-              onGoToPlan={() => setWindowInnerTab("evaluation")}
-            />
+            <EvaluationMarkingPanel trackId={selectedWindow.id} />
           ) : selectedWindow && windowInnerTab === "ideas" ? (
             <ProjectBankManager trackId={selectedWindow.id} defaultAuthorLabel="HOD" />
           ) : selectedWindow && windowInnerTab === "rules" ? (
@@ -501,14 +492,10 @@ export const HodProjectsView: React.FC = () => {
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">Evaluation Plan</span>
-                        <button
-                          type="button"
-                          onClick={() => setWindowInnerTab("evaluation")}
-                          className="font-semibold text-emerald-700 hover:underline cursor-pointer"
-                        >
-                          Stages &amp; Evaluation →
-                        </button>
+                        <span className="text-slate-500 block">Status</span>
+                        <span className="font-semibold text-slate-900">
+                          {selectedWindow.status}
+                        </span>
                       </div>
                     </div>
                   </div>

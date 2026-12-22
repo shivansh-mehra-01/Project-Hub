@@ -246,14 +246,6 @@ export const getCommandPaletteItems = (
   } else if (role === "Faculty") {
     items.push(
       {
-        id: "act-eval-rubric",
-        title: "Grade Defense Viva Rubric",
-        subtitle: "Open 60/40 blended scoring matrix for assigned defense team",
-        category: "Actions",
-        iconName: "GraduationCap",
-        path: "/faculty/evaluations",
-      },
-      {
         id: "act-review-logs",
         title: "Sign-off Student Weekly Logs",
         subtitle: "Approve pending engineering diaries in mentorship queue",

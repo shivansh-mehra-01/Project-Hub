@@ -10,7 +10,7 @@ import {
   WeeklyLogDto,
 } from "@/lib/api/types";
 import { DeliverableVaultTable } from "../components/DeliverableVaultTable";
-import { TeamPhaseReviewPanel } from "../components/TeamPhaseReviewPanel";
+import { EvaluationMarkingPanel } from "@/features/evaluation/EvaluationMarkingPanel";
 import { TeamChatPanel } from "@/features/shared/TeamChatPanel";
 import { useTeamChatUnreadCount } from "@/features/shared/useTeamChatUnreadCount";
 import {
@@ -458,7 +458,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
           className="bg-white/80 rounded-t-xl px-1 [&_[role=tab]]:font-semibold [&_[role=tab]]:text-slate-700 [&_[role=tab]:hover]:text-slate-950 [&_[role=tab][aria-selected=true]]:text-[#047857] [&_[role=tab][aria-selected=true]]:bg-emerald-50"
           tabs={[
             { id: "overview", label: "Overview & Team" },
-            { id: "phases", label: "Reviews & Grading" },
+            { id: "phases", label: "Marking" },
             { id: "logs", label: "Weekly Logs", count: supervisedDetail?.weeklyLogs.length ?? 0 },
             { id: "chat", label: "Team Chat", count: chatUnreadCount > 0 ? chatUnreadCount : undefined },
           ]}
@@ -479,12 +479,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
 
       {activeTab === "phases" && team && (
         <div className="space-y-6">
-          <TeamPhaseReviewPanel
-            teamId={team.teamId}
-            members={(team.members && team.members.length > 0 ? team.members : supervisedDetail?.members) || []}
-            reviewRoleMode="guide"
-          />
-
+          <EvaluationMarkingPanel teamId={team.teamId} />
           {team.status !== "Draft" && team.status !== "PendingGuide" && (
             <div className="pt-2 border-t border-slate-200">
               <Card>

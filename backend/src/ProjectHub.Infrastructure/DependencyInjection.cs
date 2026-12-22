@@ -48,6 +48,10 @@ public static class DependencyInjection
         services.AddSingleton<EmailOutboxMetrics>();
         services.AddScoped<IEmailOutboxService, EmailOutboxService>();
         services.AddHostedService<EmailOutboxWorker>();
+        services.AddHttpClient<IPushNotificationService, ExpoPushNotificationService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
 
         var vaultProvider = configuration["Vault:Provider"];
         if (!string.IsNullOrWhiteSpace(vaultProvider) &&

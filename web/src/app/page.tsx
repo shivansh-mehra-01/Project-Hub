@@ -695,17 +695,17 @@ export default function MarketingHomePage() {
               </CardContent>
             </Card>
 
-            {/* 4. Faculty Guide & Evaluator */}
+            {/* 4. Faculty Guide */}
             <Card className="hover:border-brand-primary hover:shadow-xs transition-all flex flex-col justify-between">
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                   <Badge variant="role" role="Faculty" size="sm" dot />
                   <span className="text-[10px] text-[#64748B] font-mono">/faculty</span>
                 </div>
-                <CardTitle className="pt-2 text-base font-heading">Faculty Guide &amp; Evaluator</CardTitle>
+                <CardTitle className="pt-2 text-base font-heading">Faculty Guide</CardTitle>
                 <CardDescription>
                   Base instructor console: weekly Friday check-in verification, team sprint inspection drawer,
-                  and live rubric viva grading panel with auto-calculated CO scores.
+                  and phase review &amp; marking workflow for mentored teams.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0">

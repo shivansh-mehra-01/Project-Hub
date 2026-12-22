@@ -77,6 +77,7 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<StudentAcademicRecord> StudentAcademicRecords => Set<StudentAcademicRecord>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<RefreshTokenRecord> RefreshTokenRecords => Set<RefreshTokenRecord>();
+    public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
 
     // Dynamic Multi-Level Academic Hierarchy Entities
     public DbSet<AcademicSession> AcademicSessions => Set<AcademicSession>();
@@ -107,6 +108,15 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<EvaluationScheduleEntry> EvaluationScheduleEntries => Set<EvaluationScheduleEntry>();
     public DbSet<EvaluationAuditLog> EvaluationAuditLogs => Set<EvaluationAuditLog>();
     public DbSet<TeamRequirementOverride> TeamRequirementOverrides => Set<TeamRequirementOverride>();
+
+    // Clean Evaluation & Marking System Entities
+    public DbSet<EvalPlan> EvalPlans => Set<EvalPlan>();
+    public DbSet<EvalStage> EvalStages => Set<EvalStage>();
+    public DbSet<EvalItem> EvalItems => Set<EvalItem>();
+    public DbSet<EvalSubmissionSlot> EvalSubmissionSlots => Set<EvalSubmissionSlot>();
+    public DbSet<EvalSubmission> EvalSubmissions => Set<EvalSubmission>();
+    public DbSet<EvalScore> EvalScores => Set<EvalScore>();
+    public DbSet<EvalScoreAudit> EvalScoreAudits => Set<EvalScoreAudit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

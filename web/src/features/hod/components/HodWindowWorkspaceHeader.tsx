@@ -212,7 +212,7 @@ export const HodWindowWorkspaceHeader: React.FC<HodWindowWorkspaceHeaderProps> =
             }`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>Team Marking</span>
+            <span>Marking</span>
           </button>
           <button
             type="button"

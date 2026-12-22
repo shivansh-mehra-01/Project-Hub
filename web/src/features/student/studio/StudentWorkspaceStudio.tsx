@@ -21,7 +21,6 @@ import {
   PlusCircle,
 } from "lucide-react";
 import { studentApi } from "@/lib/api/studentApi";
-import { dynamicEvalApi } from "@/lib/api/dynamicEvalApi";
 import { useTeamFormationRealtime } from "@/lib/realtime/useTeamFormationRealtime";
 import { useTeamChatUnreadCount } from "@/features/shared/useTeamChatUnreadCount";
 import { showToast } from "@/lib/toast";
@@ -39,7 +38,7 @@ import {
 } from "./StudioPrimitives";
 import { WorkspaceOverviewTab } from "./WorkspaceOverviewTab";
 import { WorkspaceTasksTab } from "./WorkspaceTasksTab";
-import { WorkspaceReviewsTab } from "./WorkspaceReviewsTab";
+import { StudentEvaluationsTab } from "@/features/evaluation/StudentEvaluationsTab";
 import { WorkspaceLogsArtifactsTab } from "./WorkspaceLogsArtifactsTab";
 import { WorkspaceTeamGuideTab } from "./WorkspaceTeamGuideTab";
 import { StartTeamModal } from "./StartTeamModal";
@@ -50,7 +49,7 @@ type RawTabParam = WorkspaceTab | "milestones" | "board" | "vault" | "submission
 
 const TABS: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "reviews", label: "Reviews", icon: Flag },
+  { id: "reviews", label: "Submissions & Marks", icon: Flag },
   { id: "logs", label: "Weekly Log", icon: BookOpen },
   { id: "tasks", label: "Tasks", icon: CheckSquare },
   { id: "chat", label: "Team Chat", icon: MessageSquare },
@@ -112,12 +111,6 @@ export function StudentWorkspaceStudio() {
   const invitationsQuery = useQuery({
     queryKey: ["student", "received-invitations"],
     queryFn: () => studentApi.getReceivedInvitations(),
-  });
-
-  const phasesQuery = useQuery({
-    queryKey: ["student", "dynamic-phases"],
-    queryFn: () => dynamicEvalApi.getStudentPhases(),
-    enabled: isAllocated,
   });
 
   const refreshAll = () => {
@@ -462,7 +455,6 @@ export function StudentWorkspaceStudio() {
               workspace={workspace}
               progress={progressQuery.data}
               milestones={milestonesQuery.data || workspace.milestones || []}
-              deliverablePhases={(phasesQuery.data || []).filter((p) => p.requiresDeliverable)}
               invitations={invitations}
               isTeamLead={isTeamLead}
               isExecutionUnlocked={isExecutionUnlocked}
@@ -482,7 +474,9 @@ export function StudentWorkspaceStudio() {
 
           {isExecutionUnlocked && (
             <>
-              {activeTab === "reviews" && <WorkspaceReviewsTab />}
+              {activeTab === "reviews" && workspace?.teamId && (
+                <StudentEvaluationsTab teamId={workspace.teamId} />
+              )}
 
               {activeTab === "tasks" && (
                 <WorkspaceTasksTab

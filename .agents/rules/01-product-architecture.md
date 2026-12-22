@@ -7,7 +7,7 @@ Project Hub is a purpose-built B2B SaaS platform for engineering colleges to man
 - **Project Scope:** Minor Projects (Year 3 / Semester 5-6) and Major Projects (Year 4 / Semester 7-8) **ONLY**.
 - **Non-Goals / Exclusions:**
   - Strictly **NO** mini-projects, hobby projects, or hackathons.
-  - Strictly **NO** external / off-campus viva evaluators or guest accounts. All evaluators are internal verified faculty members.
+  - Strictly **NO** external / off-campus examiners or guest accounts. All project reviews and marking are handled by internal verified faculty members (Guide, Coordinator, HOD).
   - Strictly **NO** cross-college user mixing, cross-tenant projects, or cross-tenant collaboration.
   - Strictly **NO** public self-signup or guest self-registration.
 
@@ -33,8 +33,7 @@ CollegeAdmin (Institutional Level: Principal / Dean / IT Head)
 HOD (Department Executive Level)
   │
 Faculty (Base Teacher Role) ──[HOD Toggle]──> ProjectCoordinator (Batch Ops Authority)
-  ├── Guide (Assigned to teams)
-  └── Evaluator (Scheduled on viva/review panels)
+  └── Guide (Assigned to teams: logs, proposals, phase reviews & marking)
   │
 Student (Base Learner: Workspace, Explore, Portfolio, Profile)
   └── TeamLead (Contextual badge: Project invites, roster lock, proposal submission, GitHub/Jira links)
@@ -59,8 +58,7 @@ Student (Base Learner: Workspace, Explore, Portfolio, Profile)
 
 4. **`Faculty` (Base Teacher Role):**
    - Base instructor role within a department.
-   - Automatically acts as `Guide` for assigned student teams (reviews logs, approves weekly milestones).
-   - Automatically gains `Evaluator` grading capability when scheduled on a review panel or viva defense.
+   - Acts as `Guide` for assigned student teams (reviews logs, approves weekly milestones, and performs phase marking).
    - Gains the privileged `Batch Ops` tab **only** when granted `ProjectCoordinator = true` by their HOD.
 
 5. **`Student` (Base Learner):**

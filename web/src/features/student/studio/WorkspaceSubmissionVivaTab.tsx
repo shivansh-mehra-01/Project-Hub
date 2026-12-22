@@ -564,7 +564,7 @@ export function WorkspaceSubmissionVivaTab() {
 
               {viva.generalRemarks && (
                 <p className="rounded-xl bg-[#F8FAFC] p-3 text-xs text-slate-600">
-                  <strong className="text-[#0F172A]">Evaluator Remarks:</strong> {viva.generalRemarks}
+                  <strong className="text-[#0F172A]">Faculty Remarks:</strong> {viva.generalRemarks}
                 </p>
               )}
             </div>

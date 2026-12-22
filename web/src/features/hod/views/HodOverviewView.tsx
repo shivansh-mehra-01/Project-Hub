@@ -19,7 +19,6 @@ import { Badge } from "@/design-system/components/Badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/design-system/components/Card";
 import { Button } from "@/design-system/components/Button";
 import { hodApi } from "@/lib/api";
-import { evaluationWorkflowApi } from "@/lib/api/evaluationWorkflowApi";
 import { HodMetricCard } from "../components/HodMetricCard";
 
 export const HodOverviewView: React.FC = () => {
@@ -80,13 +79,11 @@ export const HodOverviewView: React.FC = () => {
 
   const primaryTrack = selectedTrack ?? firstOpenTrack;
 
-  const trackAnalyticsQuery = useQuery({
-    queryKey: ["hod", "overview-track-analytics", primaryTrack?.id],
-    staleTime: 15_000,
-    queryFn: () => evaluationWorkflowApi.getTrackAnalytics(primaryTrack!.id).catch(() => null),
-    enabled: Boolean(primaryTrack?.id),
-  });
-  const evalAnalytics = trackAnalyticsQuery.data ?? null;
+  const evalAnalytics = null as {
+    totalParticipatingTeams: number;
+    stageSummaries: Array<{ stageConfigId: string; orderIndex: number; stageTitle: string; completedTeamsCount: number; unlockedTeamsCount: number }>;
+    matrix: Array<{ teamId: string; teamName?: string; teamCode: string; projectTitle: string; guideName?: string; stages: Array<{ stageConfigId: string; status: string; isUnlocked: boolean; finalMarks: number; maxMarks: number }> }>;
+  } | null;
 
   const projects = useMemo(() => {
     if (!selectedTrack) return allProjects;

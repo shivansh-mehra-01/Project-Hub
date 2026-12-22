@@ -82,3 +82,4 @@ Thumbs.db
 # Project cleanup
 /api
 backend/src/ProjectHub.WebApi
+ProjectHub_E2E_Screenshots.pdf

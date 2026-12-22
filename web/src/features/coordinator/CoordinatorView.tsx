@@ -34,11 +34,11 @@ import { SdgMultiSelect } from "@/design-system/components/SdgMultiSelect";
 import { SlideOverDrawer } from "@/design-system/components/SlideOverDrawer";
 import { EmptyState } from "@/design-system/patterns/EmptyState";
 import { PREDEFINED_DOMAINS, formatSdgLabel } from "@/features/shared/projectIdeaCatalog";
-import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import { ProjectBankManager } from "@/features/shared/ProjectBankManager";
+import { EvaluationPlanBuilder } from "@/features/evaluation/EvaluationPlanBuilder";
+import { EvaluationMarkingPanel } from "@/features/evaluation/EvaluationMarkingPanel";
 import { WindowTeamsTable } from "@/features/shared/WindowTeamsTable";
 import { HodWindowWorkspaceHeader, WindowInnerTab } from "@/features/hod/components/HodWindowWorkspaceHeader";
-import { dynamicEvalApi, BatchTeamProgressDto } from "@/lib/api/dynamicEvalApi";
 import { coordinatorApi } from "@/lib/api";
 import { prefetchWindowData } from "@/lib/api/routePrefetch";
 import { BulkIdeaPreviewResponse, CollegeTrackDto, ExceptionActionType, ProjectIdeaItemDto, ProjectProposalDto } from "@/lib/api/types";
@@ -71,9 +71,6 @@ export const CoordinatorView: React.FC = () => {
 
   const [selectedWindowId, setSelectedWindowId] = useState<string | null>(null);
   const [windowInnerTab, setWindowInnerTab] = useState<WindowInnerTab>("teams");
-
-  const [progressTrackId, setProgressTrackId] = useState("");
-  const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
 
   // Add Approved Idea (Single & Bulk Excel) & Idea Revision modals
   const [isAddIdeaOpen, setIsAddIdeaOpen] = useState(false);
@@ -492,17 +489,6 @@ export const CoordinatorView: React.FC = () => {
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [projectIdeas]);
 
-  const effectiveProgressTrackId = progressTrackId || availableTracks[0]?.id || "";
-
-  const batchProgressQuery = useQuery({
-    queryKey: ["coordinator", "batch-progress", effectiveProgressTrackId],
-    queryFn: () => dynamicEvalApi.getBatchProgress(effectiveProgressTrackId).catch(() => [] as BatchTeamProgressDto[]),
-    enabled: activeSubTab === "progress" && Boolean(effectiveProgressTrackId),
-  });
-
-  const batchProgress = batchProgressQuery.data ?? [];
-  const batchLoading = batchProgressQuery.isLoading;
-
   return (
     <div className="space-y-5">
       {/* Tab 0: Assigned Project Windows (HOD-style Window-First Workspace) */}
@@ -544,24 +530,15 @@ export const CoordinatorView: React.FC = () => {
             )}
 
             {windowInnerTab === "evaluation" && (
-              <EvaluationPlanEditor
+              <EvaluationPlanBuilder
                 trackId={selectedWindow.id}
                 trackName={selectedWindow.name}
-                mode="plan"
-                onSaved={() => {
-                  showToast("Evaluation plan saved.", "success");
-                  void loadAll();
-                }}
+                onSaved={() => void loadAll()}
               />
             )}
 
             {windowInnerTab === "marking" && (
-              <EvaluationPlanEditor
-                trackId={selectedWindow.id}
-                trackName={selectedWindow.name}
-                mode="marking"
-                onGoToPlan={() => setWindowInnerTab("evaluation")}
-              />
+              <EvaluationMarkingPanel trackId={selectedWindow.id} />
             )}
 
             {windowInnerTab === "ideas" && (
@@ -978,99 +955,16 @@ export const CoordinatorView: React.FC = () => {
       {/* Tab 2: Project Ideas (Approvals & Approved Idea Bank) */}
       {activeSubTab === "ideas" && <ProjectBankManager defaultAuthorLabel="Coordinator" />}
 
-      {/* Tab 3: Batch Progress & Evaluation Plan */}
+      {/* Tab 3: Progress (evaluation & marking reset for fresh redesign) */}
       {activeSubTab === "progress" && (
-        <div className="space-y-4">
-          {isPlanModalOpen && effectiveProgressTrackId ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-slate-900">Evaluation Plan</h2>
-                <Button size="sm" variant="secondary" onClick={() => setIsPlanModalOpen(false)}>
-                  ← Back to Batch Progress
-                </Button>
-              </div>
-              <EvaluationPlanEditor
-                trackId={effectiveProgressTrackId}
-                onSaved={() => {
-                  setIsPlanModalOpen(false);
-                  loadAll();
-                }}
-              />
-            </div>
-          ) : (
-            <>
-              <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold text-slate-700">Project Track:</span>
-                  {availableTracks.length > 0 ? (
-                    <select
-                      value={effectiveProgressTrackId}
-                      onChange={(e) => setProgressTrackId(e.target.value)}
-                      className="h-8 text-xs border border-slate-200 rounded-md px-2.5 bg-white"
-                    >
-                      {availableTracks.map((tr) => (
-                        <option key={tr.id} value={tr.id}>{tr.name}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="text-xs text-slate-500">No active tracks with teams yet</span>
-                  )}
-                </div>
-                {effectiveProgressTrackId && (
-                  <Button size="sm" variant="primary" onClick={() => setIsPlanModalOpen(true)}>
-                    Edit Evaluation Plan
-                  </Button>
-                )}
-              </Card>
-
-              <Card>
-                <CardContent className="p-0 overflow-x-auto">
-                  {batchLoading ? (
-                    <p className="py-10 text-center text-xs text-slate-500">Loading batch progress...</p>
-                  ) : batchProgress.length === 0 ? (
-                    <p className="py-10 text-center text-xs text-slate-500">No teams found for this track.</p>
-                  ) : (
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                          <th className="py-2.5 px-4 font-semibold">Team</th>
-                          <th className="py-2.5 px-4 font-semibold">Guide</th>
-                          <th className="py-2.5 px-4 font-semibold">Status</th>
-                          <th className="py-2.5 px-4 font-semibold">Verified Logs</th>
-                          <th className="py-2.5 px-4 font-semibold">Deliverables</th>
-                          <th className="py-2.5 px-4 font-semibold">Evaluations</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {batchProgress.map((row) => (
-                          <tr key={row.teamId} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-4">
-                              <div className="font-semibold text-slate-900">{row.title}</div>
-                              <div className="text-[11px] font-mono text-slate-500">{row.teamCode} · {row.memberCount} members</div>
-                            </td>
-                            <td className="py-2.5 px-4 text-slate-700">{row.guideName || "Unassigned"}</td>
-                            <td className="py-2.5 px-4">
-                              <Badge variant={row.status === "ActiveBuild" ? "success" : "neutral"} size="sm">
-                                {row.status}
-                              </Badge>
-                            </td>
-                            <td className="py-2.5 px-4 font-mono">{row.verifiedLogsCount}</td>
-                            <td className="py-2.5 px-4 font-mono">
-                              {row.approvedSubmissionsCount} / {row.requiredSubmissionsCount}
-                            </td>
-                            <td className="py-2.5 px-4 font-mono">
-                              {row.completedEvaluationsCount} / {row.totalPhasesCount}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          )}
-        </div>
+        <Card className="border-dashed border-slate-300 bg-white">
+          <CardContent className="py-14 px-6 text-center space-y-2">
+            <h2 className="text-sm font-bold text-slate-900">Evaluation &amp; Marking Reset</h2>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              The previous evaluation plan and marking module has been removed so we can design a cleaner, simpler workflow from scratch.
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* Tab 4: Exports */}

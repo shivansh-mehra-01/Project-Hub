@@ -276,13 +276,6 @@ const AppShellInner: React.FC<AppShellProps> = ({
           desc: "Shivansh Mehra submitted Week 5 Logbook for review (Team 2026-CS-MIN-01).",
           path: "/faculty",
         },
-        {
-          id: "n-f2",
-          title: "Mid-Term Evaluation Panel",
-          time: "2 hours ago",
-          desc: "You are assigned to evaluate 3 Minor project teams in Lab-3.",
-          path: "/faculty/evaluations",
-        },
       ];
     }
     if (effectiveRole === "HOD") {

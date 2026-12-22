@@ -63,7 +63,7 @@ export const HodProjectWindowsGrid: React.FC<HodProjectWindowsGridProps> = ({
         <div>
           <h2 className="text-base font-bold text-slate-900">Project Windows</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Select a project window to manage its teams, guides, and evaluation plan.
+            Select a project window to manage its teams, guides, and schedule.
           </p>
         </div>
 

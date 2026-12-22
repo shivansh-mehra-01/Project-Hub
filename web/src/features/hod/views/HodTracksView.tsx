@@ -25,7 +25,6 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/des
 import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/design-system/components/Button";
 import { PageErrorState } from "@/design-system/patterns/PageStates";
-import { EvaluationPlanEditor } from "@/features/shared/EvaluationPlanEditor";
 import {
   hodApi,
   CollegeTrackDto,
@@ -101,7 +100,6 @@ export const HodTracksView: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [evalPlanTrack, setEvalPlanTrack] = useState<CollegeTrackDto | null>(null);
   const [editingTrack, setEditingTrack] = useState<CollegeTrackDto | null>(null);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [form, setForm] = useState<TrackFormState>(DEFAULT_FORM);
@@ -312,42 +310,6 @@ export const HodTracksView: React.FC = () => {
   };
 
   const openTracksCount = tracks.filter((t) => (t.status ?? (t.isActive ? "Open" : "Closed")) === "Open").length;
-
-  if (evalPlanTrack) {
-    return (
-      <div className="space-y-6">
-        <HodProjectsTabBar />
-        {toast && (
-          <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-            <span>{toast}</span>
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-slate-900">Evaluation Plan ({evalPlanTrack.name})</h2>
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-            onClick={() => setEvalPlanTrack(null)}
-            className="shrink-0"
-          >
-            Back to Tracks
-          </Button>
-        </div>
-
-        <EvaluationPlanEditor
-          trackId={evalPlanTrack.id}
-          trackName={evalPlanTrack.name}
-          onSaved={() => {
-            setEvalPlanTrack(null);
-            showToast("Evaluation plan saved.");
-          }}
-        />
-      </div>
-    );
-  }
 
   if (modalOpen && editingTrack) {
     return (
@@ -775,19 +737,8 @@ export const HodTracksView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                    <span className="text-[11px] text-slate-500">
-                      Dynamic Evaluation Plan
-                    </span>
-
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setEvalPlanTrack(track)}
-                      >
-                        Evaluation Plan
-                      </Button>
                       {status === "Draft" && (
                         <Button
                           variant="primary"

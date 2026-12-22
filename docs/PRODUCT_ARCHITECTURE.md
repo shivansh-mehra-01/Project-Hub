@@ -7,31 +7,30 @@ Project Hub is an institutional B2B SaaS platform engineered specifically for en
 
 ## 2. Complete Role-Permission Matrix
 
-| Capability / Action | SuperAdmin | CollegeAdmin | HOD | Coordinator (Faculty) | Guide (Faculty) | Evaluator (Faculty) | Student | TeamLead (Student) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Tenant Provisioning & Global Config** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Manage Pilot / Subscriptions** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Global NBA/SDG Taxonomy Templates** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **View Internal Student Marks** | ❌ *(Strict Zero)* | ❌ | ✅ | ✅ | ✅ | ✅ | Self Only | Self Only |
-| **Create Branches / Departments** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Appoint Department HODs** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **College Branding & SSO Config** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Cross-Department Analytics** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Toggle Faculty Coordinator Flag** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Sign-Off Project Allotments** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Approve Post-Lock Grade Unlocks** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Export Signed NBA Dossier (Crit 2 & 3)** | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Manage Cycles & Rubrics** | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Bulk Import Student/Faculty CSV** | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Schedule Viva / Review Panels** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Review Assigned Team Proposals** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **Review & Approve Weekly Logs** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **Grade Review / Viva Panels** | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| **Form Project Team & Invite Members**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Lock Team Roster & Submit Proposal**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Link Team GitHub / Jira Repositories**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Submit Weekly Logs & Tasks** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| **View Project Workspace & Portfolio** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Capability / Action | SuperAdmin | CollegeAdmin | HOD | Coordinator (Faculty) | Guide (Faculty) | Student | TeamLead (Student) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Tenant Provisioning & Global Config** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Manage Pilot / Subscriptions** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Global NBA/SDG Taxonomy Templates** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **View Internal Student Marks** | ❌ *(Strict Zero)* | ❌ | ✅ | ✅ | ✅ | Self Only | Self Only |
+| **Create Branches / Departments** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Appoint Department HODs** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **College Branding & SSO Config** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Cross-Department Analytics** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Toggle Faculty Coordinator Flag** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Sign-Off Project Allotments** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Approve Post-Lock Grade Unlocks** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Export Signed NBA Dossier (Crit 2 & 3)** | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Manage Cycles & Rubrics** | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Bulk Import Student/Faculty CSV** | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| **Review Assigned Team Proposals** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **Review & Approve Weekly Logs** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **Grade Phase Reviews & Rubrics** | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| **Form Project Team & Invite Members**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Lock Team Roster & Submit Proposal**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Link Team GitHub / Jira Repositories**| ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Submit Weekly Logs & Tasks** | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| **View Project Workspace & Portfolio** | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 
 ---
 
@@ -57,8 +56,7 @@ Project Hub is an institutional B2B SaaS platform engineered specifically for en
 - **Exceptions:** Post-lock grade unlock approval queue.
 
 ### 4. `Faculty`
-- **Guide Teams:** Assigned teams, milestone tracking, weekly log approvals.
-- **Evaluator Panels:** Scheduled review panels, viva scoring sheets, rubric evaluations.
+- **Guide Teams:** Assigned teams, milestone tracking, weekly log approvals, and phase review marking.
 - **Batch Ops (Coordinator Only):**
   - *Academic Cycles:* Minor/Major project cycle timelines and milestone dates.
   - *Rosters & CSV:* Bulk student import and team formation rules.
