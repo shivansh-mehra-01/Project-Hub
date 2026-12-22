@@ -397,14 +397,14 @@ export const HodOverviewView: React.FC = () => {
           label="Teams Without Guide"
           value={
             selectedTrack
-              ? projects.filter((p) => !p.guideUserId).length
-              : dashboard?.projectsWithoutGuide ?? projects.filter((p) => !p.guideUserId).length
+              ? projects.filter((p) => !p.guideUserId && p.status !== "Draft").length
+              : dashboard?.projectsWithoutGuide ?? projects.filter((p) => !p.guideUserId && p.status !== "Draft").length
           }
           subtitle="Awaiting guide assignment"
           icon={Clock}
           variant={
             (selectedTrack
-              ? projects.filter((p) => !p.guideUserId).length
+              ? projects.filter((p) => !p.guideUserId && p.status !== "Draft").length
               : dashboard?.projectsWithoutGuide ?? 0) > 0
               ? "amber"
               : "neutral"

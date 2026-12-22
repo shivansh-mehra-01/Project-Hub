@@ -438,9 +438,7 @@ export const FacultyTeamWorkspaceView: React.FC<FacultyTeamWorkspaceViewProps> =
 
             <div className="flex items-center gap-4 text-xs text-slate-700 font-medium">
               {team.sdgCode && (
-                <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)}>
-                  {team.sdgCode}
-                </Badge>
+                <Badge variant="sdg" sdgNumber={parseInt(team.sdgCode.replace(/\D/g, "") || "9", 10)} />
               )}
               <span className="flex items-center gap-1">
                 <Users className="w-3.5 h-3.5" />

@@ -543,7 +543,7 @@ export const CollegeDetailsView: React.FC<CollegeDetailsViewProps> = ({ id: prop
               <span className="font-mono text-slate-800 mt-0.5 block">{view.principalEmail}</span>
             </div>
             <div>
-              <span className="text-slate-500 block text-[11px]">Colabex Role</span>
+              <span className="text-slate-500 block text-[11px]">Collabex Role</span>
               <span className="text-slate-800 mt-0.5 block font-medium">CollegeAdmin</span>
             </div>
             <div>

@@ -154,6 +154,7 @@ export interface StudentResultRowDto {
   projectTitle: string;
   guideName?: string | null;
   stageMarks: Record<string, number | null>;
+  stageStatuses?: Record<string, string>;
   totalEarned: number;
   totalMax: number;
   allStagesLocked: boolean;

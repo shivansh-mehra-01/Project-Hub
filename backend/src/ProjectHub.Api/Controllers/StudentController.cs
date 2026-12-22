@@ -63,6 +63,7 @@ public class StudentController : ControllerBase
     private async Task<ProjectTeam?> GetCurrentStudentTeamAsync(Guid studentId)
     {
         var membership = await _context.TeamMembers
+            .AsSplitQuery()
             .Include(m => m.ProjectTeam)
                 .ThenInclude(t => t!.GuideUser)
             .Include(m => m.ProjectTeam)

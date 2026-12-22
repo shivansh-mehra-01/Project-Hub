@@ -46,7 +46,7 @@ function ActivateForm() {
       setAuthSession(null, auth.user);
       showToast("Account activated successfully!", "success");
       const role = auth.user.role;
-      if (role === "SuperAdmin") router.replace("/admin");
+      if (role === "SuperAdmin") router.replace("/platform/dashboard");
       else if (role === "CollegeAdmin") router.replace("/college");
       else if (role === "HOD") router.replace("/hod");
       else if (role === "Faculty") router.replace(auth.user.isProjectCoordinator ? "/coordinator" : "/faculty");
@@ -170,6 +170,15 @@ function ActivateForm() {
             <span>{isLoading ? "Activating..." : "Activate & Enter Workspace"}</span>
           </button>
         </form>
+
+        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+          <a href="/login" className="text-slate-600 hover:text-slate-900 hover:underline font-medium">
+            &larr; Back to Sign In
+          </a>
+          <a href="/onboarding" className="text-emerald-700 hover:underline font-semibold">
+            Need an activation link?
+          </a>
+        </div>
       </div>
     </div>
   );

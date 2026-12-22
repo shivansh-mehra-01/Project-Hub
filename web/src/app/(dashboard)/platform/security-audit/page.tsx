@@ -3,7 +3,7 @@ import { SecurityAuditView } from "@/features/platform/security-audit/SecurityAu
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Security & Audit | Colabex Super Admin",
+  title: "Security & Audit | Collabex Super Admin",
   description: "Monitor administrator access, review security events and track important platform activities.",
 };
 

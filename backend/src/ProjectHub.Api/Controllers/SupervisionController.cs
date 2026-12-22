@@ -148,6 +148,7 @@ public class SupervisionController : ControllerBase
         var role = _tenantContext.Role;
 
         var team = await _context.ProjectTeams
+            .AsSplitQuery()
             .Include(t => t.Members)
                 .ThenInclude(m => m.User!)
                     .ThenInclude(u => u.Department)

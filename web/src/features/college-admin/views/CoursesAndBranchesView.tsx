@@ -144,7 +144,7 @@ export const CoursesAndBranchesView: React.FC = () => {
         programs: progRes.status === "fulfilled" && progRes.value?.length ? progRes.value : [],
         departments: deptRes.status === "fulfilled" && deptRes.value?.length ? deptRes.value : [],
         errorMsg: hasRejection
-          ? "Unable to reach the Colabex central API server. Displaying cached academic structure."
+          ? "Unable to reach the Collabex central API server. Displaying cached academic structure."
           : null,
       };
     },

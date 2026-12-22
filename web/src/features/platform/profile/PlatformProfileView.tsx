@@ -426,12 +426,12 @@ export const PlatformProfileView: React.FC = () => {
   };
 
   const handleDownloadRecoveryCodes = (codesToDownload: string[]) => {
-    const content = `COLABEX SUPER ADMIN EMERGENCY RECOVERY CODES\nGenerated: ${new Date().toISOString()}\nAccount: ${profile?.email || ""}\n\nStore these single-use codes in a secure password manager.\n\n${codesToDownload.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n`;
+    const content = `COLLABEX SUPER ADMIN EMERGENCY RECOVERY CODES\nGenerated: ${new Date().toISOString()}\nAccount: ${profile?.email || ""}\n\nStore these single-use codes in a secure password manager.\n\n${codesToDownload.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n`;
     const blob = new Blob([content], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `colabex-recovery-codes-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `collabex-recovery-codes-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };

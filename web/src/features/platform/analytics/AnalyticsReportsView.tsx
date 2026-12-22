@@ -115,7 +115,7 @@ export const AnalyticsReportsView: React.FC = () => {
     ];
 
     const csv = rows.join("\n");
-    const filename = `Colabex_Platform_Usage_${range}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `Collabex_Platform_Usage_${range}_${new Date().toISOString().slice(0, 10)}.csv`;
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -135,7 +135,7 @@ export const AnalyticsReportsView: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Analytics &amp; Adoption</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Live platform-wide institutional counts and college usage across Colabex.
+            Live platform-wide institutional counts and college usage across Collabex.
           </p>
         </div>
 

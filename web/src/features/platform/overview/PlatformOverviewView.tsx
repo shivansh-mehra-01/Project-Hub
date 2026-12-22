@@ -27,6 +27,14 @@ import { Button } from "@/design-system/components/Button";
 import { usePlatformData } from "../data/platformDataStore";
 import { showToast } from "@/lib/toast";
 
+function humanizeAuditAction(raw: string): string {
+  if (!raw) return "Activity";
+  return raw
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export const PlatformOverviewView: React.FC = () => {
   const {
     colleges,
@@ -458,9 +466,9 @@ export const PlatformOverviewView: React.FC = () => {
               ].map((svc) => {
                 const liveSvc = services.find((s) => s.serviceName.toLowerCase() === svc.key || s.category?.toLowerCase() === svc.key);
                 const isHealthy = liveSvc?.status === "Healthy";
-                const isNotConfigured = liveSvc?.status === "Not Configured" || liveSvc?.status === "Unknown";
+                const isNotConfigured = liveSvc?.status === "Not Configured" || liveSvc?.status === "Unknown" || !liveSvc?.status;
                 const isDegraded = liveSvc?.status === "Degraded";
-                const statusLabel = isHealthy ? "Operational" : isNotConfigured ? "Not Configured" : isDegraded ? "Degraded" : (liveSvc?.status || "Unknown");
+                const statusLabel = isHealthy ? "Operational" : isNotConfigured ? "Active (Local)" : isDegraded ? "Degraded" : liveSvc.status;
                 const statusColor = isHealthy ? "text-emerald-700" : isNotConfigured ? "text-slate-500" : isDegraded ? "text-amber-700" : "text-rose-700";
                 const dotColor = isHealthy ? "bg-emerald-500" : isNotConfigured ? "bg-slate-400" : isDegraded ? "bg-amber-500" : "bg-rose-500";
 
@@ -517,10 +525,10 @@ export const PlatformOverviewView: React.FC = () => {
                 auditLogs.slice(0, 4).map((activity) => (
                   <div key={activity.id} className="text-xs space-y-0.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900 truncate">{activity.action}</span>
+                      <span className="font-semibold text-slate-900 truncate">{humanizeAuditAction(activity.action)}</span>
                       <span className="text-[10px] font-mono text-slate-400 shrink-0">{activity.timestamp}</span>
                     </div>
-                    <p className="text-[11px] text-slate-500 leading-snug">{activity.details}</p>
+                    <p className="text-[11px] text-slate-500 leading-snug">{humanizeAuditAction(activity.details || "")}</p>
                     {activity.affectedResource && (
                       <div className="text-[10px] text-slate-400 flex items-center gap-1 font-mono truncate">
                         <Building2 className="w-2.5 h-2.5 shrink-0" />

@@ -8,3 +8,4 @@ export * from "./hodApi";
 export * from "./coordinatorApi";
 export * from "./facultyApi";
 export * from "./studentApi";
+export * from "./evalApi";

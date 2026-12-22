@@ -66,12 +66,6 @@ public class ProjectHubDbContext : DbContext, IAppDbContext
     public DbSet<VivaEvaluation> VivaEvaluations => Set<VivaEvaluation>();
     public DbSet<IndividualStudentScore> IndividualStudentScores => Set<IndividualStudentScore>();
     public DbSet<TeamVivaDefenseSchedule> TeamVivaDefenseSchedules => Set<TeamVivaDefenseSchedule>();
-    public DbSet<EvaluationRubric> EvaluationRubrics => Set<EvaluationRubric>();
-    public DbSet<EvaluationRubricCriterion> EvaluationRubricCriteria => Set<EvaluationRubricCriterion>();
-    public DbSet<TrackEvaluationPhase> TrackEvaluationPhases => Set<TrackEvaluationPhase>();
-    public DbSet<TrackEvaluationCriterion> TrackEvaluationCriteria => Set<TrackEvaluationCriterion>();
-    public DbSet<TeamPhaseSubmission> TeamPhaseSubmissions => Set<TeamPhaseSubmission>();
-    public DbSet<TeamPhaseScore> TeamPhaseScores => Set<TeamPhaseScore>();
     public DbSet<ExceptionAuditLog> ExceptionAuditLogs => Set<ExceptionAuditLog>();
     public DbSet<ProjectClosureRecord> ProjectClosureRecords => Set<ProjectClosureRecord>();
     public DbSet<StudentAcademicRecord> StudentAcademicRecords => Set<StudentAcademicRecord>();

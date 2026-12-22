@@ -128,6 +128,9 @@ export const EvaluationPlanBuilder: React.FC<EvaluationPlanBuilderProps> = ({
     if (!draft.title.trim()) issues.push("Plan title is required.");
     if (!targetMax || targetMax <= 0) issues.push("Total marks must be greater than 0.");
     if (draft.stages.length === 0) issues.push("Add at least one stage.");
+    if (savedPlan?.status === "Published" && !isBalanced) {
+      issues.push(`Published stage marks total (${totalAssigned}) must equal ${targetMax}.`);
+    }
     draft.stages.forEach((s, idx) => {
       const label = s.title.trim() || `Stage ${idx + 1}`;
       const sd = toDateInput(s.startDateUtc);
@@ -682,9 +685,10 @@ export const EvaluationPlanBuilder: React.FC<EvaluationPlanBuilderProps> = ({
               <Input
                 type="number"
                 min={1}
+                disabled={savedPlan?.status === "Published"}
                 value={draft.totalMaxMarks}
                 onChange={(e) => updatePlan({ totalMaxMarks: Number(e.target.value) })}
-                className={`h-9 text-sm font-mono text-center bg-white ${targetMax <= 0 ? "border-red-400" : ""}`}
+                className={`h-9 text-sm font-mono text-center bg-white disabled:bg-slate-50 disabled:text-slate-500 ${targetMax <= 0 ? "border-red-400" : ""}`}
               />
             </div>
             <span
@@ -802,8 +806,8 @@ export const EvaluationPlanBuilder: React.FC<EvaluationPlanBuilderProps> = ({
                     className="w-full h-9 px-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer"
                   >
                     <option value="Guide">Guide</option>
-                    <option value="HodOrCoordinator">HOD / Coord</option>
-                    <option value="Any">Any Faculty</option>
+                    <option value="HodOrCoordinator">HOD / Coordinator</option>
+                    <option value="Any">Guide / Coord / HOD</option>
                   </select>
                 </div>
 
@@ -843,6 +847,17 @@ export const EvaluationPlanBuilder: React.FC<EvaluationPlanBuilderProps> = ({
                   Start date must be on or before end date.
                 </div>
               )}
+
+              {/* Optional Short Instructions */}
+              <div className="px-5 py-2.5 border-b border-slate-100 flex items-center gap-3">
+                <label className="text-[11px] font-medium text-slate-500 shrink-0">Instructions</label>
+                <Input
+                  value={st.instructions ?? ""}
+                  onChange={(e) => updateStage(sIdx, { instructions: e.target.value })}
+                  placeholder="Optional guidelines shown to students"
+                  className="h-8 text-xs bg-white flex-1"
+                />
+              </div>
 
               {/* Split Body: Left = Marking Items (7 cols), Right = Documents (5 cols) */}
               <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">

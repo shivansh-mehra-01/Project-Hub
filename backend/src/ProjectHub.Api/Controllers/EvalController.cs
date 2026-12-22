@@ -238,6 +238,7 @@ public class EvalController : ControllerBase
         public string ProjectTitle { get; set; } = string.Empty;
         public string? GuideName { get; set; }
         public Dictionary<string, decimal?> StageMarks { get; set; } = new();
+        public Dictionary<string, string> StageStatuses { get; set; } = new();
         public decimal TotalEarned { get; set; }
         public decimal TotalMax { get; set; }
         public bool AllStagesLocked { get; set; }
@@ -341,8 +342,19 @@ public class EvalController : ControllerBase
         Stages = plan.Stages.Where(s => !s.IsDeleted).OrderBy(s => s.OrderIndex).Select(MapStage).ToList()
     };
 
+    private static bool IsStudentAbsentInStage(IReadOnlyList<EvalScore> stageScores, Guid studentId) =>
+        stageScores.Any(s => s.StudentId == studentId && s.IsAbsent);
+
+    private static bool IsSafeHttpUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        !string.IsNullOrWhiteSpace(uri.Host) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     private static decimal ComputeStageTotalForStudent(EvalStage stage, IReadOnlyList<EvalScore> stageScores, Guid studentId)
     {
+        if (IsStudentAbsentInStage(stageScores, studentId))
+            return 0m;
+
         decimal total = 0m;
         foreach (var item in stage.Items.Where(i => !i.IsDeleted))
         {
@@ -353,6 +365,31 @@ public class EvalController : ControllerBase
                 total += match.Marks ?? 0m;
         }
         return total;
+    }
+
+    private static bool IsStageFullyScored(EvalStage stage, IReadOnlyList<EvalScore> stageScores, IReadOnlyList<Guid> memberIds)
+    {
+        var activeItems = stage.Items.Where(i => !i.IsDeleted).ToList();
+        if (activeItems.Count == 0) return false;
+
+        foreach (var item in activeItems)
+        {
+            if (item.Scope == EvalScope.Team)
+            {
+                var sc = stageScores.FirstOrDefault(s => s.ItemId == item.Id && s.StudentId == null);
+                if (sc == null || (!sc.IsAbsent && !sc.Marks.HasValue)) return false;
+            }
+            else
+            {
+                if (memberIds.Count == 0) return false;
+                foreach (var memberId in memberIds)
+                {
+                    var sc = stageScores.FirstOrDefault(s => s.ItemId == item.Id && s.StudentId == memberId);
+                    if (sc == null || (!sc.IsAbsent && !sc.Marks.HasValue)) return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static decimal ComputeStageTotalForTeamOverview(EvalStage stage, IReadOnlyList<EvalScore> stageScores, IReadOnlyList<Guid> memberIds)
@@ -389,12 +426,21 @@ public class EvalController : ControllerBase
         if (collegeId == null || userId == null) return Unauthorized();
 
         var plan = await _context.EvalPlans
+            .AsSplitQuery()
             .Include(p => p.Stages.Where(s => !s.IsDeleted))
                 .ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
             .Include(p => p.Stages.Where(s => !s.IsDeleted))
                 .ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.AcademicTrackId == trackId, ct);
+
+        if (plan != null && plan.Status != EvalPlanStatus.Published)
+        {
+            var track = await _context.AcademicTracks.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == trackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
+            if (track == null || !await CanManageTrackAsync(collegeId.Value, track, userId.Value, ct))
+                return Ok(new { plan = (object?)null });
+        }
 
         return Ok(new { plan = plan == null ? null : MapPlan(plan) });
     }
@@ -446,19 +492,41 @@ public class EvalController : ControllerBase
             : new HashSet<Guid>();
 
         plan.Title = request.Title.Trim();
-        if (lockedStageIds.Count == 0)
+        if (lockedStageIds.Count == 0 && plan.Status != EvalPlanStatus.Published)
         {
             plan.TotalMaxMarks = request.TotalMaxMarks;
+        }
+        else if (plan.Status == EvalPlanStatus.Published && Math.Abs(request.TotalMaxMarks - plan.TotalMaxMarks) > 0.001m)
+        {
+            return BadRequest(new { message = "Total max marks cannot be changed after a plan is published." });
         }
         plan.UpdatedAtUtc = DateTime.UtcNow;
 
         var incomingStageIds = request.Stages.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToHashSet();
-        foreach (var oldStage in plan.Stages.Where(s => !s.IsDeleted && !incomingStageIds.Contains(s.Id)))
+        var stagesToRemove = plan.Stages.Where(s => !s.IsDeleted && !incomingStageIds.Contains(s.Id)).ToList();
+        if (stagesToRemove.Count > 0)
         {
-            if (lockedStageIds.Contains(oldStage.Id))
-                return BadRequest(new { message = $"Stage '{oldStage.Title}' has locked marks and cannot be deleted." });
-            oldStage.IsDeleted = true;
-            oldStage.DeletedAtUtc = DateTime.UtcNow;
+            var removeIds = stagesToRemove.Select(s => s.Id).ToList();
+            var stagesWithSubs = (await _context.EvalSubmissions.AsNoTracking()
+                .Where(sub => sub.CollegeId == collegeId && removeIds.Contains(sub.StageId) && !sub.IsDeleted)
+                .Select(sub => sub.StageId)
+                .Distinct()
+                .ToListAsync(ct)).ToHashSet();
+            var stagesWithScores = (await _context.EvalScores.AsNoTracking()
+                .Where(sc => sc.CollegeId == collegeId && removeIds.Contains(sc.StageId))
+                .Select(sc => sc.StageId)
+                .Distinct()
+                .ToListAsync(ct)).ToHashSet();
+
+            foreach (var oldStage in stagesToRemove)
+            {
+                if (lockedStageIds.Contains(oldStage.Id))
+                    return BadRequest(new { message = $"Stage '{oldStage.Title}' has locked marks and cannot be deleted." });
+                if (stagesWithSubs.Contains(oldStage.Id) || stagesWithScores.Contains(oldStage.Id))
+                    return BadRequest(new { message = $"Stage '{oldStage.Title}' already has student submissions or entered marks and cannot be deleted." });
+                oldStage.IsDeleted = true;
+                oldStage.DeletedAtUtc = DateTime.UtcNow;
+            }
         }
 
         for (var i = 0; i < request.Stages.Count; i++)
@@ -547,8 +615,8 @@ public class EvalController : ControllerBase
                     var ir = sr.Items[j];
                     if (string.IsNullOrWhiteSpace(ir.Title))
                         return BadRequest(new { message = $"Item #{j + 1} title in '{stage.Title}' is required." });
-                    if (ir.MaxMarks < 0)
-                        return BadRequest(new { message = $"Item marks cannot be negative in '{stage.Title}'." });
+                    if (ir.MaxMarks <= 0)
+                        return BadRequest(new { message = $"Item marks must be greater than zero in '{stage.Title}'." });
 
                     var item = ir.Id.HasValue
                         ? stage.Items.FirstOrDefault(it => !it.IsDeleted && it.Id == ir.Id.Value)
@@ -576,6 +644,13 @@ public class EvalController : ControllerBase
 
                 stage.MaxMarks = stageSum;
             }
+        }
+
+        if (plan.Status == EvalPlanStatus.Published)
+        {
+            var publishedSum = plan.Stages.Where(s => !s.IsDeleted).Sum(s => s.MaxMarks);
+            if (Math.Abs(publishedSum - plan.TotalMaxMarks) > 0.001m)
+                return BadRequest(new { message = $"Published plan stage totals ({publishedSum:0.##}) must equal total max marks ({plan.TotalMaxMarks:0.##})." });
         }
 
         await _context.SaveChangesAsync(ct);
@@ -791,6 +866,13 @@ public class EvalController : ControllerBase
         plan.PublishedByUserId = userId.Value;
         plan.UpdatedAtUtc = DateTime.UtcNow;
 
+        if (plan.Status == EvalPlanStatus.Published)
+        {
+            var publishedSum = plan.Stages.Where(s => !s.IsDeleted).Sum(s => s.MaxMarks);
+            if (Math.Abs(publishedSum - plan.TotalMaxMarks) > 0.001m)
+                return BadRequest(new { message = $"Published plan stage totals ({publishedSum:0.##}) must equal total max marks ({plan.TotalMaxMarks:0.##})." });
+        }
+
         await _context.SaveChangesAsync(ct);
         return Ok(new { plan = MapPlan(plan) });
     }
@@ -852,7 +934,8 @@ public class EvalController : ControllerBase
             {
                 var stScores = teamScores.Where(s => s.StageId == st.Id).ToList();
                 earned += ComputeStageTotalForTeamOverview(st, stScores, memberIds);
-                if (stScores.Count > 0 && stScores.All(s => s.Status == EvalScoreStatus.Locked)) lockedCount++;
+                if (IsStageFullyScored(st, stScores, memberIds) && stScores.All(s => s.Status == EvalScoreStatus.Locked))
+                    lockedCount++;
             }
 
             return new MarkingTeamSummaryDto
@@ -899,6 +982,7 @@ public class EvalController : ControllerBase
         var isStudentView = role == UserRole.Student || (isMember && !isGuide && !canManage);
 
         var plan = await _context.EvalPlans.AsNoTracking()
+            .AsSplitQuery()
             .Include(p => p.Stages.Where(s => !s.IsDeleted)).ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
             .Include(p => p.Stages.Where(s => !s.IsDeleted)).ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
             .FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.AcademicTrackId == track.Id, ct);
@@ -1038,8 +1122,11 @@ public class EvalController : ControllerBase
         if (collegeId == null || userId == null) return Unauthorized();
 
         var team = await _context.ProjectTeams.AsNoTracking()
+            .Include(t => t.Members.Where(m => !m.IsDeleted))
             .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted, ct);
         if (team == null) return NotFound(new { message = "Team not found." });
+
+        var activeMemberIds = team.Members.Where(m => !m.IsDeleted).Select(m => m.UserId).ToHashSet();
 
         var track = await _context.AcademicTracks.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == team.AcademicTrackId && t.CollegeId == collegeId && !t.IsDeleted, ct);
@@ -1078,6 +1165,10 @@ public class EvalController : ControllerBase
         {
             if (!activeItems.TryGetValue(entry.ItemId, out var item))
                 return BadRequest(new { message = "Invalid evaluation item." });
+            if (item.Scope == EvalScope.Team && entry.StudentId.HasValue)
+                return BadRequest(new { message = $"'{item.Title}' is a Team item and cannot have a student ID." });
+            if (item.Scope == EvalScope.Individual && (!entry.StudentId.HasValue || !activeMemberIds.Contains(entry.StudentId.Value)))
+                return BadRequest(new { message = $"'{item.Title}' requires a valid member of this team." });
             if (!entry.IsAbsent && entry.Marks.HasValue && (entry.Marks.Value < 0 || entry.Marks.Value > item.MaxMarks))
                 return BadRequest(new { message = $"Marks for '{item.Title}' must be between 0 and {item.MaxMarks:0.##}." });
 
@@ -1096,8 +1187,24 @@ public class EvalController : ControllerBase
                 };
                 _context.EvalScores.Add(existing);
                 existingScores.Add(existing);
+                _context.EvalScoreAudits.Add(new EvalScoreAudit
+                {
+                    CollegeId = collegeId.Value,
+                    StageId = stageId,
+                    TeamId = teamId,
+                    ItemId = entry.ItemId,
+                    StudentId = entry.StudentId,
+                    Action = request.Submit ? "Submit" : "SaveDraft",
+                    OldMarks = null,
+                    NewMarks = normalizedMarks,
+                    Reason = entry.IsAbsent ? "Marked Absent" : request.Remarks?.Trim(),
+                    ActorUserId = userId.Value,
+                    ActorName = actorName,
+                    OccurredAtUtc = now,
+                    CreatedByUserId = userId.Value
+                });
             }
-            else if (existing.Marks != normalizedMarks)
+            else if (existing.Marks != normalizedMarks || existing.IsAbsent != entry.IsAbsent)
             {
                 _context.EvalScoreAudits.Add(new EvalScoreAudit
                 {
@@ -1109,7 +1216,7 @@ public class EvalController : ControllerBase
                     Action = request.Submit ? "Submit" : "SaveDraft",
                     OldMarks = existing.Marks,
                     NewMarks = normalizedMarks,
-                    Reason = request.Remarks?.Trim(),
+                    Reason = entry.IsAbsent != existing.IsAbsent ? (entry.IsAbsent ? "Marked Absent" : "Cleared Absent") : request.Remarks?.Trim(),
                     ActorUserId = userId.Value,
                     ActorName = actorName,
                     OccurredAtUtc = now,
@@ -1137,6 +1244,7 @@ public class EvalController : ControllerBase
         if (collegeId == null || userId == null) return Unauthorized();
 
         var team = await _context.ProjectTeams.AsNoTracking()
+            .Include(t => t.Members.Where(m => !m.IsDeleted))
             .FirstOrDefaultAsync(t => t.Id == teamId && t.CollegeId == collegeId && !t.IsDeleted, ct);
         if (team == null) return NotFound();
 
@@ -1145,11 +1253,17 @@ public class EvalController : ControllerBase
         if (track == null) return NotFound();
         if (!await CanManageTrackAsync(collegeId.Value, track, userId.Value, ct)) return Forbid();
 
+        var stage = await _context.EvalStages.AsNoTracking()
+            .Include(s => s.Items.Where(i => !i.IsDeleted))
+            .FirstOrDefaultAsync(s => s.Id == stageId && s.CollegeId == collegeId && !s.IsDeleted, ct);
+        if (stage == null) return NotFound(new { message = "Evaluation stage not found." });
+
         var scores = await _context.EvalScores
             .Where(s => s.CollegeId == collegeId && s.TeamId == teamId && s.StageId == stageId)
             .ToListAsync(ct);
-        if (scores.Count == 0)
-            return BadRequest(new { message = "Enter marks before locking this stage." });
+        var memberIds = team.Members.Where(m => !m.IsDeleted).Select(m => m.UserId).ToList();
+        if (!IsStageFullyScored(stage, scores, memberIds))
+            return BadRequest(new { message = "Complete all marks (or mark Absent) before locking this stage." });
 
         var actorName = await GetUserNameAsync(userId.Value, ct);
         var now = DateTime.UtcNow;
@@ -1197,6 +1311,8 @@ public class EvalController : ControllerBase
         var scores = await _context.EvalScores
             .Where(s => s.CollegeId == collegeId && s.TeamId == teamId && s.StageId == stageId)
             .ToListAsync(ct);
+        if (scores.Count == 0 || scores.All(s => s.Status != EvalScoreStatus.Locked))
+            return BadRequest(new { message = "This stage is not locked." });
 
         var actorName = await GetUserNameAsync(userId.Value, ct);
         var now = DateTime.UtcNow;
@@ -1274,6 +1390,11 @@ public class EvalController : ControllerBase
                 s.TeamId == teamId &&
                 s.SubmissionSlotId == slotId, ct);
 
+        var stageLocked = await _context.EvalScores.AsNoTracking()
+            .AnyAsync(sc => sc.CollegeId == collegeId && sc.StageId == stageId && sc.TeamId == teamId && sc.Status == EvalScoreStatus.Locked, ct);
+        if (stageLocked)
+            return BadRequest(new { message = "This stage is already locked and no longer accepts submissions." });
+
         var now = DateTime.UtcNow;
         var isRevision = existing?.Status == EvalSubmissionStatus.RevisionRequested;
         if (now < stage.StartDateUtc)
@@ -1296,8 +1417,8 @@ public class EvalController : ControllerBase
             return BadRequest(new { message = "Attach a file or provide a link before submitting." });
         }
 
-        if (trimmedUrl != null && !Uri.TryCreate(trimmedUrl, UriKind.Absolute, out _))
-            return BadRequest(new { message = "Please enter a valid URL (starting with https://)." });
+        if (trimmedUrl != null && !IsSafeHttpUrl(trimmedUrl))
+            return BadRequest(new { message = "Please enter a valid http:// or https:// URL." });
 
         string? storageKey = existing?.StorageKey;
         string? fileName = existing?.FileName;
@@ -1428,6 +1549,7 @@ public class EvalController : ControllerBase
         if (!await CanManageTrackAsync(collegeId.Value, track, userId.Value, ct)) return Forbid();
 
         var plan = await _context.EvalPlans.AsNoTracking()
+            .AsSplitQuery()
             .Include(p => p.Stages.Where(s => !s.IsDeleted)).ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
             .Include(p => p.Stages.Where(s => !s.IsDeleted)).ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
             .FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.AcademicTrackId == trackId, ct);
@@ -1449,6 +1571,7 @@ public class EvalController : ControllerBase
         var stageIds = stages.Select(s => s.Id).ToList();
 
         var teams = await _context.ProjectTeams.AsNoTracking()
+            .AsSplitQuery()
             .Include(t => t.GuideUser)
             .Include(t => t.Members.Where(m => !m.IsDeleted)).ThenInclude(m => m.User)
             .Where(t => t.CollegeId == collegeId && t.AcademicTrackId == trackId && !t.IsDeleted)
@@ -1466,9 +1589,11 @@ public class EvalController : ControllerBase
         foreach (var team in teams)
         {
             var teamScores = scores.Where(s => s.TeamId == team.Id).ToList();
+            var memberIds = team.Members.Where(m => !m.IsDeleted).Select(m => m.UserId).ToList();
             foreach (var member in team.Members.Where(m => !m.IsDeleted).OrderBy(m => m.User?.EnrollmentOrEmployeeCode))
             {
                 var stageMarks = new Dictionary<string, decimal?>();
+                var stageStatuses = new Dictionary<string, string>();
                 decimal totalEarned = 0m;
                 bool allLocked = stages.Count > 0;
 
@@ -1478,13 +1603,20 @@ public class EvalController : ControllerBase
                     if (stScores.Count == 0)
                     {
                         stageMarks[st.Id.ToString()] = null;
+                        stageStatuses[st.Id.ToString()] = "Empty";
                         allLocked = false;
                         continue;
                     }
+                    var stStatus = IsStageFullyScored(st, stScores, memberIds) && stScores.All(s => s.Status == EvalScoreStatus.Locked)
+                        ? "Locked"
+                        : stScores.Any(s => s.Status == EvalScoreStatus.Submitted)
+                            ? "Submitted"
+                            : "Draft";
+                    stageStatuses[st.Id.ToString()] = stStatus;
                     var earned = ComputeStageTotalForStudent(st, stScores, member.UserId);
                     stageMarks[st.Id.ToString()] = earned;
                     totalEarned += earned;
-                    if (!stScores.All(s => s.Status == EvalScoreStatus.Locked)) allLocked = false;
+                    if (stStatus != "Locked") allLocked = false;
                 }
 
                 rows.Add(new StudentResultRowDto
@@ -1497,6 +1629,7 @@ public class EvalController : ControllerBase
                     ProjectTitle = team.Title,
                     GuideName = team.GuideUser?.FullName,
                     StageMarks = stageMarks,
+                    StageStatuses = stageStatuses,
                     TotalEarned = Math.Round(totalEarned, 2),
                     TotalMax = plan.TotalMaxMarks,
                     AllStagesLocked = allLocked

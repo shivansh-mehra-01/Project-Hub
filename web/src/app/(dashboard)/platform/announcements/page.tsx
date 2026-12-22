@@ -3,7 +3,7 @@ import { AnnouncementsView } from "@/features/platform/announcements/Announcemen
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Announcements | Colabex Super Admin",
+  title: "Announcements | Collabex Super Admin",
   description: "Platform-wide communications, maintenance notices, and operational announcements for affiliated colleges.",
 };
 

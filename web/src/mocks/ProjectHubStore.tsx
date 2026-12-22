@@ -1069,33 +1069,7 @@ export const ProjectHubStoreProvider: React.FC<{ children: React.ReactNode }> = 
       )
     );
 
-    if (getAuthToken()) {
-      const totalScore = Object.values(scores).reduce((a, b) => a + b, 0);
-      runOptimisticMutation(
-        () =>
-          facultyApi.submitVivaEvaluation({
-            projectTeamId: evalId,
-            checkpointType: "MidTermReview",
-            sharedRubricScoresJson: JSON.stringify(scores),
-            sharedTotalScore: totalScore,
-            generalRemarks: feedback,
-            studentScores: [
-              {
-                studentUserId: "20000000-0000-0000-0000-000000000005",
-                moduleOwnershipScore: 35,
-                vivaQaScore: 35,
-                logDisciplineScore: 20,
-              },
-            ],
-          }),
-        () => setEvaluations(prevEvaluations),
-        "Viva evaluation submitted with 60/40 blended scoring.",
-        "success",
-        "Failed to submit viva evaluation."
-      );
-      return;
-    }
-    showToast("Viva evaluation submitted with 60/40 blended scoring.", "success");
+    showToast("Evaluation updated in local state.", "success");
   };
 
   const lockEvaluation = (evalId: string) => {

@@ -1041,6 +1041,12 @@ public class CollegeController : ControllerBase
     {
         var collegeId = _tenantContext.CollegeId!.Value;
 
+        var deptExists = await _context.Departments.AnyAsync(d => d.Id == request.DepartmentId && d.CollegeId == collegeId && !d.IsDeleted);
+        if (!deptExists) return BadRequest(new { message = "Valid departmentId is required." });
+
+        var sessionExists = await _context.AcademicSessions.AnyAsync(s => s.Id == request.AcademicSessionId && s.CollegeId == collegeId && !s.IsDeleted);
+        if (!sessionExists) return BadRequest(new { message = "Valid academicSessionId is required." });
+
         var exists = await _context.SemesterTerms.AnyAsync(t =>
             t.CollegeId == collegeId &&
             t.DepartmentId == request.DepartmentId &&
@@ -2451,7 +2457,7 @@ public class CollegeController : ControllerBase
             Designation = request.Designation,
             DelegatedResponsibility = request.DelegatedResponsibility,
             EnrollmentOrEmployeeCode = employeeCode,
-            PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+            PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))),
             PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
@@ -3161,7 +3167,7 @@ public class CollegeController : ControllerBase
                 Role = UserRole.Faculty,
                 Designation = designation,
                 EnrollmentOrEmployeeCode = employeeCode,
-                PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+                PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))),
                 PasswordChangedAtUtc = null,
                 ActivationTokenHashed = activationTokenHash,
                 ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
@@ -3696,7 +3702,7 @@ public class CollegeController : ControllerBase
                 Email = normalizedEmail,
                 EnrollmentOrEmployeeCode = studentNumber,
                 Role = UserRole.Student,
-                PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+                PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))),
                 PasswordChangedAtUtc = null,
                 ActivationTokenHashed = tokenHash,
                 ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),

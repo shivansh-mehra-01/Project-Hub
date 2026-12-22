@@ -30,6 +30,16 @@ function formatDate(iso?: string | null): string {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
+function safeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export const StudentEvaluationsTab: React.FC<StudentEvaluationsTabProps> = ({ teamId }) => {
   const queryClient = useQueryClient();
   const [filesBySlot, setFilesBySlot] = useState<Record<string, File | null>>({});
@@ -184,7 +194,9 @@ export const StudentEvaluationsTab: React.FC<StudentEvaluationsTabProps> = ({ te
                     const slotKey = slot.id ?? "";
                     const sub = sv.submissions.find((x) => x.submissionSlotId === slot.id);
                     const isRevision = sub?.status === "RevisionRequested";
-                    const canUpload = (isWindowOpen && (!sub || sub.status === "Pending")) || isRevision;
+                    const canUpload =
+                      sv.stageStatus !== "Locked" &&
+                      ((isWindowOpen && (!sub || sub.status === "Pending")) || isRevision);
 
                     return (
                       <div key={slotKey} className="p-4 sm:px-5 space-y-2.5">
@@ -234,9 +246,9 @@ export const StudentEvaluationsTab: React.FC<StudentEvaluationsTabProps> = ({ te
                                   {sub.fileName}
                                 </a>
                               )}
-                              {sub.externalUrl && (
+                              {sub.externalUrl && safeExternalUrl(sub.externalUrl) && (
                                 <a
-                                  href={sub.externalUrl}
+                                  href={safeExternalUrl(sub.externalUrl)!}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 font-medium text-indigo-700 hover:underline"

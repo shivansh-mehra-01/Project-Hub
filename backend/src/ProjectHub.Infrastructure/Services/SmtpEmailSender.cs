@@ -29,11 +29,11 @@ public class SmtpEmailSender : IEmailSender
 
     public Task SendPasswordResetOtpAsync(string recipientEmail, string recipientName, string otp, CancellationToken cancellationToken = default)
     {
-        var subject = "Colabex — Password Reset Verification Code";
+        var subject = "Collabex — Password Reset Verification Code";
         var body = $"""
             Hello {recipientName},
 
-            A password reset or account activation verification code was requested for your Colabex account.
+            A password reset or account activation verification code was requested for your Collabex account.
             Your 6-digit verification code is: {otp}
 
             This code expires in 15 minutes. If you did not request this code, please ignore this email and contact your institutional administrator.
@@ -70,11 +70,11 @@ public class SmtpEmailSender : IEmailSender
         var frontendBaseUrl = ResolveValidatedFrontendBaseUrl(_configuration, requireHttps: !_environment.IsDevelopment());
         var activationUrl = $"{frontendBaseUrl}/activate?email={Uri.EscapeDataString(recipientEmail)}&token={Uri.EscapeDataString(activationToken)}";
 
-        var subject = "Colabex — Activate Your Institutional Account";
+        var subject = "Collabex — Activate Your Institutional Account";
         var body = $"""
             Hello {recipientName},
 
-            Your institutional Colabex account has been provisioned.
+            Your institutional Collabex account has been provisioned.
             Activate your account and set your password using the link below (valid for 24 hours):
 
             {activationUrl}
@@ -87,11 +87,11 @@ public class SmtpEmailSender : IEmailSender
 
     public Task SendEmailChangeVerificationAsync(string recipientEmail, string recipientName, string otp, CancellationToken cancellationToken = default)
     {
-        var subject = "Colabex — Verify Your New Email Address";
+        var subject = "Collabex — Verify Your New Email Address";
         var body = $"""
             Hello {recipientName},
 
-            Use the following 6-digit code to verify your new Colabex email address: {otp}
+            Use the following 6-digit code to verify your new Collabex email address: {otp}
 
             This code expires in 10 minutes.
             """;
@@ -106,7 +106,7 @@ public class SmtpEmailSender : IEmailSender
         var user = _configuration["Email:SmtpUser"];
         var password = _configuration["Email:SmtpPassword"];
         var fromAddress = _configuration["Email:FromAddress"];
-        var fromName = _configuration["Email:FromName"] ?? "Colabex Security";
+        var fromName = _configuration["Email:FromName"] ?? "Collabex Security";
         var enableSsl = _configuration.GetValue<bool?>("Email:EnableSsl") ?? true;
         var timeoutSeconds = Math.Clamp(_configuration.GetValue<int?>("Email:TimeoutSeconds") ?? 15, 2, 120);
 

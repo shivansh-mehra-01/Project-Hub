@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ProjectHub.Application.Interfaces;
-using ProjectHub.Infrastructure.Data;
 using ProjectHub.Infrastructure.Interceptors;
 using ProjectHub.Infrastructure.Persistence;
 using ProjectHub.Infrastructure.Security;
@@ -92,27 +91,9 @@ public static class DependencyInjection
                 .AddInterceptors(auditInterceptor, rlsInterceptor)
                 .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
-
-            // Alias registration for AppDbContext
-            services.AddDbContext<AppDbContext>((serviceProvider, options) =>
-            {
-                var auditInterceptor = serviceProvider.GetRequiredService<AuditSaveChangesInterceptor>();
-                var rlsInterceptor = serviceProvider.GetRequiredService<TenantRlsConnectionInterceptor>();
-
-                options.UseNpgsql(connectionString, npgsqlOptions =>
-                {
-                    npgsqlOptions.MigrationsAssembly(typeof(ProjectHubDbContext).Assembly.FullName);
-                    npgsqlOptions.EnableRetryOnFailure(maxRetryCount: 3);
-                })
-                .AddInterceptors(auditInterceptor, rlsInterceptor)
-                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
-            });
         }
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<ProjectHubDbContext>());
-        services.AddScoped<Services.Evaluation.EvaluationAuthorizationService>();
-        services.AddScoped<Services.Evaluation.EvaluationPlanValidationService>();
-        services.AddScoped<Services.Evaluation.EvaluationDependencyAndMarkingService>();
 
         return services;
     }

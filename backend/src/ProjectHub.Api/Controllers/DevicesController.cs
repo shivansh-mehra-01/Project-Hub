@@ -69,10 +69,21 @@ public class DevicesController : ControllerBase
             return BadRequest(new { message = "Platform must be 'ios', 'android', or 'web'." });
         }
 
+        var now = DateTime.UtcNow;
+
+        // Deactivate any previous account's active row on this physical device token (shared-phone privacy)
+        var staleOtherOwners = await _context.DeviceTokens
+            .Where(d => d.Token == token && d.UserId != userId.Value && d.IsActive)
+            .ToListAsync(cancellationToken);
+        foreach (var stale in staleOtherOwners)
+        {
+            stale.IsActive = false;
+            stale.LastSeenAtUtc = now;
+        }
+
         var existing = await _context.DeviceTokens
             .FirstOrDefaultAsync(d => d.UserId == userId.Value && d.Token == token, cancellationToken);
 
-        var now = DateTime.UtcNow;
         if (existing != null)
         {
             existing.Platform = platform;

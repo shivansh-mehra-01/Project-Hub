@@ -105,6 +105,68 @@ public record StudentAcademicRecordDto
     public bool AllowPublicPortfolio { get; init; }
 }
 
+public record EvaluatorAssessmentCriterionScoreDto
+{
+    public string CriterionCode { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public decimal AwardedMarks { get; init; }
+    public decimal MaxMarks { get; init; }
+    public string? Remarks { get; init; }
+}
+
+public record StudentIndividualScoreDto
+{
+    public Guid StudentUserId { get; init; }
+    public string StudentName { get; init; } = string.Empty;
+    public string EnrollmentCode { get; init; } = string.Empty;
+    public decimal ModuleOwnershipScore { get; init; }
+    public decimal VivaQaScore { get; init; }
+    public decimal LogDisciplineScore { get; init; }
+    public decimal IndividualTotalScore { get; init; }
+    public decimal FinalComputedStudentMark { get; init; }
+}
+
+public record VivaScheduleDto
+{
+    public Guid Id { get; init; }
+    public Guid CollegeId { get; init; }
+    public Guid DepartmentId { get; init; }
+    public string DepartmentName { get; init; } = string.Empty;
+    public Guid AcademicTrackId { get; init; }
+    public string TrackName { get; init; } = string.Empty;
+    public Guid ProjectTeamId { get; init; }
+    public string TeamCode { get; init; } = string.Empty;
+    public string TeamTitle { get; init; } = string.Empty;
+    public DateTime ScheduledDateUtc { get; init; }
+    public int DurationMinutes { get; init; }
+    public string VenueOrLink { get; init; } = string.Empty;
+    public VivaScheduleStatus Status { get; init; }
+    public string? CandidateInstructions { get; init; }
+    public List<string> EvaluatorNames { get; init; } = new();
+    public DateTime? ScheduledAtUtc { get; init; }
+    public DateTime? RescheduledAtUtc { get; init; }
+}
+
+public record StudentVivaResultDto
+{
+    public Guid TeamId { get; init; }
+    public string TeamCode { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public ProjectStatus Status { get; init; }
+    public EvaluationStage EvaluationStage { get; init; }
+    public VivaScheduleDto? Schedule { get; init; }
+    public VivaOutcome Outcome { get; init; }
+    public bool IsPublished { get; init; }
+    public DateTime? PublishedAtUtc { get; init; }
+    public decimal? SharedTotalScore { get; init; }
+    public decimal? SharedMaxScore { get; init; }
+    public List<EvaluatorAssessmentCriterionScoreDto> CriteriaScores { get; init; } = new();
+    public StudentIndividualScoreDto? MyIndividualScore { get; init; }
+    public List<StudentIndividualScoreDto> TeamMembersScores { get; init; } = new();
+    public string? GeneralRemarks { get; init; }
+    public string? ModerationRemarks { get; init; }
+}
+
 public record PendingPortfolioProjectDto
 {
     public Guid ProjectTeamId { get; init; }

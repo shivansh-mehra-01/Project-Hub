@@ -4,11 +4,16 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardList, Download, Lock, Search } from "lucide-react";
 import { useDashboardHeader } from "@/design-system/patterns/AppShell";
-import { PageHeader } from "@/design-system/patterns/PageHeader";
 import { Button } from "@/design-system/components/Button";
 import { Input } from "@/design-system/components/Input";
 import { hodApi } from "@/lib/api";
 import { evalApi } from "@/lib/api/evalApi";
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 export const HodReportsView: React.FC = () => {
   useDashboardHeader({ title: "Results & Reports" });
@@ -57,7 +62,7 @@ export const HodReportsView: React.FC = () => {
       "Status",
     ];
     const csvRows = [
-      headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(","),
+      headers.map(escapeCsvCell).join(","),
       ...filteredRows.map((r) =>
         [
           r.enrollmentCode || "",
@@ -72,7 +77,7 @@ export const HodReportsView: React.FC = () => {
           String(r.totalEarned),
           r.allStagesLocked ? "Locked" : "Pending",
         ]
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .map(escapeCsvCell)
           .join(",")
       ),
     ];
@@ -86,12 +91,7 @@ export const HodReportsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Results & Reports"
-        description="Student-wise evaluation marksheet compiled directly from published stages."
-      />
-
+    <div className="space-y-4">
       {/* Toolbar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -155,7 +155,7 @@ export const HodReportsView: React.FC = () => {
                   <th className="py-3 px-4 font-semibold whitespace-nowrap">Student</th>
                   <th className="py-3 px-4 font-semibold whitespace-nowrap">Team</th>
                   {results.stages.map((st) => (
-                    <th key={st.id} className="py-3 px-3 font-semibold text-right whitespace-nowrap">
+                    <th key={st.id} className="py-3 px-2.5 font-semibold text-right max-w-[125px] whitespace-normal leading-tight align-bottom">
                       {st.title}
                       <span className="block font-mono text-[10px] font-normal text-slate-400">
                         /{st.maxMarks}
@@ -190,12 +190,19 @@ export const HodReportsView: React.FC = () => {
                     </td>
                     {results.stages.map((st) => {
                       const val = row.stageMarks[st.id];
+                      const stStatus = row.stageStatuses?.[st.id];
                       return (
                         <td
                           key={st.id}
-                          className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap"
+                          title={stStatus && stStatus !== "Empty" ? stStatus : undefined}
+                          className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                            stStatus === "Draft" ? "text-amber-600" : "text-slate-700"
+                          }`}
                         >
                           {val === null || val === undefined ? "—" : val}
+                          {stStatus === "Draft" && val !== null && val !== undefined && (
+                            <span className="ml-1 text-[9px] font-sans uppercase text-amber-500">D</span>
+                          )}
                         </td>
                       );
                     })}

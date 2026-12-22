@@ -10,7 +10,6 @@ using ProjectHub.Application.Common.Models;
 using ProjectHub.Application.Interfaces;
 using ProjectHub.Domain.Entities;
 using ProjectHub.Domain.Enums;
-using ProjectHub.Infrastructure.Data;
 using ProjectHub.Infrastructure.Persistence;
 using Xunit;
 

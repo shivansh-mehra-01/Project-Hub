@@ -3,7 +3,7 @@ import { PlatformOverviewView } from "@/features/platform/overview/PlatformOverv
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Platform Overview | Colabex Super Admin",
+  title: "Platform Overview | Collabex Super Admin",
   description: "Monitor your platform, manage pending actions and track important activities.",
 };
 

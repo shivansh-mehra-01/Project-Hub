@@ -93,7 +93,7 @@ export default function AccountPage() {
   const displayRole = profile?.role || "";
   const displayCollege =
     displayRole === "SuperAdmin"
-      ? "Colabex Platform Administration"
+      ? "Collabex Platform Administration"
       : profile?.collegeName || "Not assigned";
   const displayDepartment =
     displayRole === "SuperAdmin"

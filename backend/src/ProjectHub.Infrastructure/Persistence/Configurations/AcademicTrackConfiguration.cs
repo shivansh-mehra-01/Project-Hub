@@ -23,7 +23,8 @@ public class AcademicTrackConfiguration : IEntityTypeConfiguration<AcademicTrack
         builder.Property(t => t.Status)
             .HasConversion<string>()
             .HasMaxLength(20)
-            .HasDefaultValue(AcademicTrackStatus.Open);
+            .HasDefaultValue(AcademicTrackStatus.Open)
+            .HasSentinel((AcademicTrackStatus)(-1));
 
         builder.Property(t => t.AcademicYear)
             .IsRequired()

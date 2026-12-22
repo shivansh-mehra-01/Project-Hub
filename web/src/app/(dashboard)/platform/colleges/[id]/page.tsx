@@ -3,7 +3,7 @@ import { CollegeDetailsView } from "@/features/platform/colleges/CollegeDetailsV
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "College Profile | Colabex Super Admin",
+  title: "College Profile | Collabex Super Admin",
   description: "Institutional profile, subscription tier, administrator details, and audit history.",
 };
 

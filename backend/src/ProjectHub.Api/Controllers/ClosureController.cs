@@ -27,6 +27,48 @@ public class ClosureController : ControllerBase
         _tenantContext = tenantContext;
     }
 
+    private static bool IsEvalStageFullyScored(EvalStage stage, IReadOnlyList<EvalScore> stageScores, IReadOnlyList<Guid> memberIds)
+    {
+        var activeItems = stage.Items.Where(i => !i.IsDeleted).ToList();
+        if (activeItems.Count == 0) return false;
+        foreach (var item in activeItems)
+        {
+            if (item.Scope == EvalScope.Team)
+            {
+                var sc = stageScores.FirstOrDefault(s => s.ItemId == item.Id && s.StudentId == null);
+                if (sc == null || (!sc.IsAbsent && !sc.Marks.HasValue)) return false;
+            }
+            else
+            {
+                if (memberIds.Count == 0) return false;
+                foreach (var mid in memberIds)
+                {
+                    var sc = stageScores.FirstOrDefault(s => s.ItemId == item.Id && s.StudentId == mid);
+                    if (sc == null || (!sc.IsAbsent && !sc.Marks.HasValue)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static decimal ComputeEvalStudentTotal(IReadOnlyList<EvalStage> stages, IReadOnlyList<EvalScore> allScores, Guid studentId)
+    {
+        decimal total = 0m;
+        foreach (var st in stages)
+        {
+            var stScores = allScores.Where(s => s.StageId == st.Id).ToList();
+            if (stScores.Any(s => s.StudentId == studentId && s.IsAbsent)) continue;
+            foreach (var it in st.Items.Where(i => !i.IsDeleted))
+            {
+                var match = it.Scope == EvalScope.Team
+                    ? stScores.FirstOrDefault(s => s.ItemId == it.Id && s.StudentId == null)
+                    : stScores.FirstOrDefault(s => s.ItemId == it.Id && s.StudentId == studentId);
+                if (match != null && !match.IsAbsent) total += match.Marks ?? 0m;
+            }
+        }
+        return Math.Round(total, 2);
+    }
+
     [HttpGet("teams/{teamId}/readiness")]
     public async Task<ActionResult<ClosureReadinessDto>> GetClosureReadiness(Guid teamId)
     {
@@ -40,6 +82,7 @@ public class ClosureController : ControllerBase
         var role = _tenantContext.Role;
 
         var team = await _context.ProjectTeams
+            .AsSplitQuery()
             .Include(t => t.Department)
             .Include(t => t.AcademicTrack)
             .Include(t => t.Members)
@@ -82,35 +125,110 @@ public class ClosureController : ControllerBase
             }
         }
 
-        var eval = team.Evaluations.FirstOrDefault(e => e.CheckpointType == CheckpointType.FinalViva && !e.IsDeleted);
-        var sub = team.ReportSubmissions.OrderByDescending(s => s.VersionNumber).FirstOrDefault(s => !s.IsDeleted);
-
-        var blockingReasons = new List<string>();
-
-        var evalPublished = eval != null && eval.IsPublished;
-        if (!evalPublished)
-        {
-            blockingReasons.Add("Final defense viva evaluation is not yet formally published by Department Authority.");
-        }
-        else if (eval?.Outcome != VivaOutcome.Pass)
-        {
-            blockingReasons.Add($"Evaluation outcome is '{eval?.Outcome}'. Only teams with 'Pass' outcome are eligible for formal closure.");
-        }
-
-        var reportAccepted = sub != null && sub.Status == FinalSubmissionStatus.Accepted;
-        if (!reportAccepted)
-        {
-            blockingReasons.Add("Final project report submission is not accepted by the designated faculty guide.");
-        }
-
         var activeMembers = team.Members.Where(m => m.IsActive && !m.IsDeleted).ToList();
-        var indScores = eval?.IndividualScores.Where(s => !s.IsDeleted).ToList() ?? new List<IndividualStudentScore>();
-        var scoredCount = activeMembers.Count(m => indScores.Any(s => s.StudentUserId == m.UserId));
-        var indFinalized = activeMembers.Count > 0 && scoredCount == activeMembers.Count;
+        var blockingReasons = new List<string>();
+        bool evalPublished;
+        bool reportAccepted;
+        int scoredCount;
+        bool indFinalized;
+        VivaOutcome? evalOutcome = null;
+        string? reportFileName = null;
 
-        if (!indFinalized)
+        var evalPlan = await _context.EvalPlans.AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
+            .FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.AcademicTrackId == team.AcademicTrackId);
+
+        if (evalPlan != null)
         {
-            blockingReasons.Add($"Individual student contribution marks are finalized for {scoredCount}/{activeMembers.Count} enrolled members.");
+            var activeStages = evalPlan.Stages.Where(s => !s.IsDeleted).OrderBy(s => s.OrderIndex).ToList();
+            var stageIds = activeStages.Select(s => s.Id).ToList();
+            var scores = stageIds.Count > 0
+                ? await _context.EvalScores.AsNoTracking()
+                    .Where(sc => sc.CollegeId == collegeId && sc.TeamId == team.Id && stageIds.Contains(sc.StageId))
+                    .ToListAsync()
+                : new List<EvalScore>();
+            var subs = stageIds.Count > 0
+                ? await _context.EvalSubmissions.AsNoTracking()
+                    .Where(s => s.CollegeId == collegeId && s.TeamId == team.Id && stageIds.Contains(s.StageId) && !s.IsDeleted)
+                    .ToListAsync()
+                : new List<EvalSubmission>();
+
+            var allLocked = activeStages.Count > 0 && activeStages.All(st =>
+            {
+                var stScores = scores.Where(sc => sc.StageId == st.Id).ToList();
+                return IsEvalStageFullyScored(st, stScores, activeMembers.Select(m => m.UserId).ToList()) &&
+                       stScores.All(sc => sc.Status == EvalScoreStatus.Locked);
+            });
+
+            evalPublished = evalPlan.Status == EvalPlanStatus.Published && allLocked;
+            if (!evalPublished)
+            {
+                blockingReasons.Add("All evaluation plan stages must be published, fully scored, and locked before closure.");
+            }
+            else
+            {
+                evalOutcome = VivaOutcome.Pass;
+            }
+
+            var finalStage = activeStages.LastOrDefault();
+            var finalSlots = finalStage?.SubmissionSlots.Where(sl => !sl.IsDeleted).ToList() ?? new List<EvalSubmissionSlot>();
+            var subLegacy = team.ReportSubmissions.OrderByDescending(s => s.VersionNumber).FirstOrDefault(s => !s.IsDeleted);
+            var finalSlotsApproved = finalSlots.Count == 0 || finalSlots.All(sl =>
+                subs.Any(s => s.SubmissionSlotId == sl.Id && s.Status == EvalSubmissionStatus.Approved));
+
+            reportAccepted = (subLegacy != null && subLegacy.Status == FinalSubmissionStatus.Accepted) || finalSlotsApproved;
+            reportFileName = subLegacy?.ReportFileName ?? subs.LastOrDefault(s => s.StageId == finalStage?.Id && !string.IsNullOrWhiteSpace(s.FileName))?.FileName;
+            if (!reportAccepted)
+            {
+                blockingReasons.Add("All final-stage required document submissions must be approved prior to closure.");
+            }
+
+            scoredCount = activeMembers.Count(m =>
+                activeStages.Count > 0 && activeStages.All(st =>
+                {
+                    var stScores = scores.Where(sc => sc.StageId == st.Id).ToList();
+                    return IsEvalStageFullyScored(st, stScores, new[] { m.UserId });
+                }));
+            indFinalized = activeMembers.Count > 0 && scoredCount == activeMembers.Count;
+            if (!indFinalized)
+            {
+                blockingReasons.Add($"Individual evaluation marks are finalized for {scoredCount}/{activeMembers.Count} enrolled members.");
+            }
+        }
+        else
+        {
+            var eval = team.Evaluations.FirstOrDefault(e => e.CheckpointType == CheckpointType.FinalViva && !e.IsDeleted);
+            var sub = team.ReportSubmissions.OrderByDescending(s => s.VersionNumber).FirstOrDefault(s => !s.IsDeleted);
+
+            evalPublished = eval != null && eval.IsPublished;
+            evalOutcome = eval?.Outcome;
+            if (!evalPublished)
+            {
+                blockingReasons.Add("Final defense viva evaluation is not yet formally published by Department Authority.");
+            }
+            else if (eval?.Outcome != VivaOutcome.Pass)
+            {
+                blockingReasons.Add($"Evaluation outcome is '{eval?.Outcome}'. Only teams with 'Pass' outcome are eligible for formal closure.");
+            }
+
+            reportAccepted = sub != null && sub.Status == FinalSubmissionStatus.Accepted;
+            reportFileName = sub?.ReportFileName;
+            if (!reportAccepted)
+            {
+                blockingReasons.Add("Final project report submission is not accepted by the designated faculty guide.");
+            }
+
+            var indScores = eval?.IndividualScores.Where(s => !s.IsDeleted).ToList() ?? new List<IndividualStudentScore>();
+            scoredCount = activeMembers.Count(m => indScores.Any(s => s.StudentUserId == m.UserId));
+            indFinalized = activeMembers.Count > 0 && scoredCount == activeMembers.Count;
+            if (!indFinalized)
+            {
+                blockingReasons.Add($"Individual student contribution marks are finalized for {scoredCount}/{activeMembers.Count} enrolled members.");
+            }
         }
 
         var isAlreadyClosed = team.ClosureRecord != null && !team.ClosureRecord.IsReopened;
@@ -152,9 +270,9 @@ public class ClosureController : ControllerBase
             CanClose = blockingReasons.Count == 0 && !isAlreadyClosed,
             BlockingReasons = blockingReasons,
             EvaluationPublished = evalPublished,
-            EvaluationOutcome = eval?.Outcome,
+            EvaluationOutcome = evalOutcome,
             FinalReportAccepted = reportAccepted,
-            ReportFileName = sub?.ReportFileName,
+            ReportFileName = reportFileName,
             IndividualScoresFinalized = indFinalized,
             TotalMembersCount = activeMembers.Count,
             ScoredMembersCount = scoredCount,
@@ -177,6 +295,7 @@ public class ClosureController : ControllerBase
         var role = _tenantContext.Role;
 
         var team = await _context.ProjectTeams
+            .AsSplitQuery()
             .Include(t => t.College)
             .Include(t => t.Department)
             .Include(t => t.AcademicTrack)
@@ -239,32 +358,94 @@ public class ClosureController : ControllerBase
             });
         }
 
-        // Gate 1: Evaluation published with Pass outcome
-        var eval = team.Evaluations.FirstOrDefault(e => e.CheckpointType == CheckpointType.FinalViva && !e.IsDeleted);
-        if (eval == null || !eval.IsPublished || eval.Outcome != VivaOutcome.Pass)
-        {
-            return BadRequest(new { message = "Closure Gate Failed: Project viva defense evaluation must be published with 'Pass' outcome prior to closure." });
-        }
-
-        // Gate 2: Final Report Submission accepted
-        var sub = team.ReportSubmissions.OrderByDescending(s => s.VersionNumber).FirstOrDefault(s => !s.IsDeleted);
-        if (sub == null || sub.Status != FinalSubmissionStatus.Accepted)
-        {
-            return BadRequest(new { message = "Closure Gate Failed: Final project report submission must be formally accepted by faculty guide prior to closure." });
-        }
-
-        // Gate 3: Individual scores finalized for all active members
         var activeMembers = team.Members.Where(m => m.IsActive && !m.IsDeleted).ToList();
-        var indScores = eval.IndividualScores.Where(s => !s.IsDeleted).ToList();
-        if (activeMembers.Any(m => !indScores.Any(s => s.StudentUserId == m.UserId)))
+        var sub = team.ReportSubmissions.OrderByDescending(s => s.VersionNumber).FirstOrDefault(s => !s.IsDeleted);
+        var evalPlan = await _context.EvalPlans.AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.Items.Where(i => !i.IsDeleted))
+            .Include(p => p.Stages.Where(s => !s.IsDeleted))
+                .ThenInclude(s => s.SubmissionSlots.Where(sl => !sl.IsDeleted))
+            .FirstOrDefaultAsync(p => p.CollegeId == collegeId && p.AcademicTrackId == team.AcademicTrackId);
+
+        VivaOutcome outcomeToSave = VivaOutcome.Pass;
+        decimal sharedTotalToSave = 0m;
+        decimal sharedMaxToSave = evalPlan?.TotalMaxMarks ?? 50.0m;
+        string rubricJsonToSave = "[]";
+        string? reportFileNameToSave = sub?.ReportFileName;
+        string? reportChecksumToSave = sub?.ReportSha256Checksum;
+        string? verifiedRepoToSave = sub?.RepositoryUrl ?? team.RepoUrl;
+        Dictionary<Guid, (decimal IndScore, decimal FinalMark)> memberScoreMap = new();
+
+        if (evalPlan != null)
         {
-            return BadRequest(new { message = "Closure Gate Failed: Individual contribution marks must be finalized for every enrolled team member." });
+            var activeStages = evalPlan.Stages.Where(s => !s.IsDeleted).OrderBy(s => s.OrderIndex).ToList();
+            var stageIds = activeStages.Select(s => s.Id).ToList();
+            var scores = stageIds.Count > 0
+                ? await _context.EvalScores.AsNoTracking()
+                    .Where(sc => sc.CollegeId == collegeId && sc.TeamId == team.Id && stageIds.Contains(sc.StageId))
+                    .ToListAsync()
+                : new List<EvalScore>();
+            var subs = stageIds.Count > 0
+                ? await _context.EvalSubmissions.AsNoTracking()
+                    .Where(s => s.CollegeId == collegeId && s.TeamId == team.Id && stageIds.Contains(s.StageId) && !s.IsDeleted)
+                    .ToListAsync()
+                : new List<EvalSubmission>();
+
+            var memberIds = activeMembers.Select(m => m.UserId).ToList();
+            var allLocked = activeStages.Count > 0 && activeStages.All(st =>
+            {
+                var stScores = scores.Where(sc => sc.StageId == st.Id).ToList();
+                return IsEvalStageFullyScored(st, stScores, memberIds) && stScores.All(sc => sc.Status == EvalScoreStatus.Locked);
+            });
+            if (evalPlan.Status != EvalPlanStatus.Published || !allLocked)
+                return BadRequest(new { message = "Closure Gate Failed: All evaluation plan stages must be published, fully scored, and locked prior to closure." });
+
+            var finalStage = activeStages.LastOrDefault();
+            var finalSlots = finalStage?.SubmissionSlots.Where(sl => !sl.IsDeleted).ToList() ?? new List<EvalSubmissionSlot>();
+            var finalSlotsApproved = finalSlots.Count == 0 || finalSlots.All(sl =>
+                subs.Any(s => s.SubmissionSlotId == sl.Id && s.Status == EvalSubmissionStatus.Approved));
+            if (!(sub != null && sub.Status == FinalSubmissionStatus.Accepted) && !finalSlotsApproved)
+                return BadRequest(new { message = "Closure Gate Failed: All final-stage required document submissions must be approved prior to closure." });
+
+            reportFileNameToSave = sub?.ReportFileName ?? subs.LastOrDefault(s => s.StageId == finalStage?.Id && !string.IsNullOrWhiteSpace(s.FileName))?.FileName;
+            verifiedRepoToSave = sub?.RepositoryUrl ?? subs.LastOrDefault(s => !string.IsNullOrWhiteSpace(s.ExternalUrl))?.ExternalUrl ?? team.RepoUrl;
+            sharedTotalToSave = activeMembers.Count > 0
+                ? Math.Round(activeMembers.Average(m => ComputeEvalStudentTotal(activeStages, scores, m.UserId)), 2)
+                : 0m;
+            foreach (var m in activeMembers)
+            {
+                var total = ComputeEvalStudentTotal(activeStages, scores, m.UserId);
+                memberScoreMap[m.UserId] = (total, total);
+            }
+        }
+        else
+        {
+            // Gate 1: Evaluation published with Pass outcome
+            var eval = team.Evaluations.FirstOrDefault(e => e.CheckpointType == CheckpointType.FinalViva && !e.IsDeleted);
+            if (eval == null || !eval.IsPublished || eval.Outcome != VivaOutcome.Pass)
+                return BadRequest(new { message = "Closure Gate Failed: Project viva defense evaluation must be published with 'Pass' outcome prior to closure." });
+
+            // Gate 2: Final Report Submission accepted
+            if (sub == null || sub.Status != FinalSubmissionStatus.Accepted)
+                return BadRequest(new { message = "Closure Gate Failed: Final project report submission must be formally accepted by faculty guide prior to closure." });
+
+            // Gate 3: Individual scores finalized for all active members
+            var indScores = eval.IndividualScores.Where(s => !s.IsDeleted).ToList();
+            if (activeMembers.Any(m => !indScores.Any(s => s.StudentUserId == m.UserId)))
+                return BadRequest(new { message = "Closure Gate Failed: Individual contribution marks must be finalized for every enrolled team member." });
+
+            outcomeToSave = eval.Outcome;
+            sharedTotalToSave = eval.SharedTotalScore;
+            rubricJsonToSave = eval.SharedRubricScoresJson ?? "[]";
+            foreach (var s in indScores)
+                memberScoreMap[s.StudentUserId] = (s.IndividualTotalScore, s.FinalComputedStudentMark);
         }
 
         var closer = await _context.Users.FirstOrDefaultAsync(u => u.Id == callerId);
 
         // Generate cryptographic SHA-256 closure hash snapshot
-        var rawHashPayload = $"{collegeId}:{team.DepartmentId}:{team.AcademicTrackId}:{team.Id}:{team.TeamCode}:{eval.SharedTotalScore}:{sub.ReportSha256Checksum}:{DateTime.UtcNow.Ticks}";
+        var rawHashPayload = $"{collegeId}:{team.DepartmentId}:{team.AcademicTrackId}:{team.Id}:{team.TeamCode}:{sharedTotalToSave}:{reportChecksumToSave}:{DateTime.UtcNow.Ticks}";
         var closureHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawHashPayload)));
 
         // Create or update ProjectClosureRecord
@@ -299,7 +480,7 @@ public class ClosureController : ControllerBase
 
         foreach (var member in activeMembers)
         {
-            var studentScore = indScores.FirstOrDefault(s => s.StudentUserId == member.UserId);
+            var memberScore = memberScoreMap.TryGetValue(member.UserId, out var ms) ? ms : (IndScore: 0m, FinalMark: 0m);
             var memberUser = member.User;
 
             // Generate unique verification hash for certificate QR and external verification
@@ -332,16 +513,16 @@ public class ClosureController : ControllerBase
                     IsTeamLead = member.IsTeamLead,
                     GuideUserId = team.GuideUserId,
                     GuideName = team.GuideUser?.FullName ?? "Faculty Guide",
-                    FinalOutcome = eval.Outcome,
-                    SharedTotalScore = eval.SharedTotalScore,
-                    SharedMaxScore = 50.0m,
-                    IndividualContributionScore = studentScore?.IndividualTotalScore ?? 0m,
-                    FinalComputedMark = studentScore?.FinalComputedStudentMark ?? 0m,
-                    RubricCriteriaBreakdownJson = eval.SharedRubricScoresJson ?? "[]",
-                    VerifiedRepositoryUrl = sub.RepositoryUrl ?? team.RepoUrl,
-                    VerifiedDemoUrl = sub.DemoUrl,
-                    FinalReportFileName = sub.ReportFileName,
-                    FinalReportChecksum = sub.ReportSha256Checksum,
+                    FinalOutcome = outcomeToSave,
+                    SharedTotalScore = sharedTotalToSave,
+                    SharedMaxScore = sharedMaxToSave,
+                    IndividualContributionScore = memberScore.IndScore,
+                    FinalComputedMark = memberScore.FinalMark,
+                    RubricCriteriaBreakdownJson = rubricJsonToSave,
+                    VerifiedRepositoryUrl = verifiedRepoToSave,
+                    VerifiedDemoUrl = sub?.DemoUrl,
+                    FinalReportFileName = reportFileNameToSave,
+                    FinalReportChecksum = reportChecksumToSave,
                     VerificationHash = verificationHash,
                     IsVerified = true,
                     VerifiedAtUtc = DateTime.UtcNow,
@@ -364,10 +545,10 @@ public class ClosureController : ControllerBase
             else
             {
                 existingRecord.ProjectTitle = team.Title;
-                existingRecord.FinalOutcome = eval.Outcome;
-                existingRecord.SharedTotalScore = eval.SharedTotalScore;
-                existingRecord.IndividualContributionScore = studentScore?.IndividualTotalScore ?? existingRecord.IndividualContributionScore;
-                existingRecord.FinalComputedMark = studentScore?.FinalComputedStudentMark ?? existingRecord.FinalComputedMark;
+                existingRecord.FinalOutcome = outcomeToSave;
+                existingRecord.SharedTotalScore = sharedTotalToSave;
+                existingRecord.IndividualContributionScore = memberScore.IndScore;
+                existingRecord.FinalComputedMark = memberScore.FinalMark;
                 existingRecord.IsVerified = true;
                 existingRecord.VerifiedAtUtc = DateTime.UtcNow;
 

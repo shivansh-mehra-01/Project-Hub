@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const res = NextResponse.json({ authenticated: false, user: null }, { status: 401 });
+  const res = NextResponse.json({ authenticated: false, user: null }, { status: 200 });
   if (!refreshWasRace) {
     clearAuthCookies(res);
   }

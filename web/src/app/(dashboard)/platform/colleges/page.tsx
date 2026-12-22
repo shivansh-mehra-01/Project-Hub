@@ -3,7 +3,7 @@ import { CollegesView } from "@/features/platform/colleges/CollegesView";
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Colleges | Colabex Super Admin",
+  title: "Colleges | Collabex Super Admin",
   description: "Manage affiliated colleges, tenant status, capacity, and onboarding applications.",
 };
 

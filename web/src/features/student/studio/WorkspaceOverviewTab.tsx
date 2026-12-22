@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
   Clock,
@@ -14,12 +15,12 @@ import {
   Lightbulb,
   GraduationCap,
   UserCheck,
-  Layers,
   Calendar,
   FolderArchive,
   Flag,
-  Plus,
+  Lock,
 } from "lucide-react";
+import { evalApi } from "@/lib/api/evalApi";
 import type {
   ProjectMilestoneDto,
   ProjectProgressDto,
@@ -66,14 +67,35 @@ export function WorkspaceOverviewTab({
     progress?.completionPercentage ??
     (totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0);
 
+  const evalQuery = useQuery({
+    queryKey: ["eval", "marking-team", workspace.teamId],
+    queryFn: () => evalApi.getTeamMarkingWorkspace(workspace.teamId),
+    enabled: Boolean(workspace.teamId) && isExecutionUnlocked,
+    staleTime: 30_000,
+  });
+
+  const evalStages = evalQuery.data?.stages ?? [];
+  const evalSlotsTotal = evalStages.reduce((sum, sv) => sum + (sv.stage.submissionSlots?.length ?? 0), 0);
+  const evalSlotsSubmitted = evalStages.reduce(
+    (sum, sv) =>
+      sum +
+      (sv.stage.submissionSlots ?? []).filter((sl) =>
+        sv.submissions.some((s) => s.submissionSlotId === sl.id)
+      ).length,
+    0
+  );
+  const evalRepoUrl = evalStages
+    .flatMap((sv) => sv.submissions)
+    .find((s) => s.externalUrl && /^https?:\/\//i.test(s.externalUrl))?.externalUrl;
+
   const statusCounts = [
     { label: "Todo", count: progress?.todoTasks ?? tasks.filter((t) => t.status === "Todo").length },
     {
-      label: "In Progress",
+      label: "Active",
       count: progress?.inProgressTasks ?? tasks.filter((t) => t.status === "InProgress").length,
     },
     {
-      label: "In Review",
+      label: "Review",
       count: progress?.inReviewTasks ?? tasks.filter((t) => t.status === "InReview").length,
     },
     { label: "Done", count: completedTasks },
@@ -83,29 +105,43 @@ export function WorkspaceOverviewTab({
     },
   ];
 
-  const approvedMilestones = milestones.filter((m) => m.status === "Approved").length;
   const overdueMilestones = milestones.filter((m) => m.isOverdue && m.status !== "Approved");
   const revisionMilestones = milestones.filter((m) => m.status === "RevisionRequested");
-  const nextMilestone =
-    milestones.find((m) => m.status === "Pending" || m.status === "RevisionRequested") ||
-    milestones[0];
 
-  const uploadedArtifacts = artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
-  const totalDeliverableSlots = artifacts.length || 4;
+  const uploadedArtifacts = evalSlotsTotal > 0
+    ? evalSlotsSubmitted
+    : artifacts.filter((a) => Boolean(a.fileName || a.storageKey)).length;
+  const totalDeliverableSlots = evalSlotsTotal > 0 ? evalSlotsTotal : (artifacts.length || 0);
+  const displayRepoUrl = workspace.repoUrl || evalRepoUrl || null;
   const pendingInvites = invitations.filter((i) => i.status === "Pending");
   const latestLog =
     logs.length > 0 ? [...logs].sort((a, b) => b.weekNumber - a.weekNumber)[0] : null;
 
-  const feedbackItems = [
-    ...milestones
-      .filter((m) => Boolean(m.reviewFeedback))
-      .map((m) => ({
-        id: `m-${m.id}`,
-        source: `Milestone: ${m.title}`,
-        note: m.reviewFeedback!,
-        status: m.status,
-      })),
-  ].slice(0, 3);
+  const evalFeedbackItems = evalStages
+    .flatMap((sv) =>
+      sv.submissions
+        .filter((s) => Boolean(s.reviewFeedback))
+        .map((s) => ({
+          id: `e-${s.id}`,
+          source: `${sv.stage.title}`,
+          note: s.reviewFeedback!,
+          status: s.status === "RevisionRequested" ? "Revision" : s.status,
+        }))
+    )
+    .slice(0, 3);
+
+  const feedbackItems =
+    evalFeedbackItems.length > 0
+      ? evalFeedbackItems
+      : milestones
+          .filter((m) => Boolean(m.reviewFeedback))
+          .map((m) => ({
+            id: `m-${m.id}`,
+            source: `Milestone: ${m.title}`,
+            note: m.reviewFeedback!,
+            status: m.status,
+          }))
+          .slice(0, 3);
 
   const hasAlerts =
     overdueMilestones.length > 0 ||
@@ -267,16 +303,18 @@ export function WorkspaceOverviewTab({
                 <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
                   {uploadedArtifacts}
                 </span>
-                <span className="text-xs text-[#64748B]">of {totalDeliverableSlots} uploaded</span>
+                <span className="text-xs text-[#64748B]">
+                  {totalDeliverableSlots > 0 ? `of ${totalDeliverableSlots} uploaded` : "uploaded"}
+                </span>
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab("logs")}
+            onClick={() => onNavigateTab("reviews")}
             className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
           >
-            Open documents <ArrowRight className="h-3 w-3" />
+            Open submissions &amp; marks <ArrowRight className="h-3 w-3" />
           </button>
         </StudioCard>
       </div>
@@ -371,9 +409,9 @@ export function WorkspaceOverviewTab({
                 </svg>
                 <div>
                   <span className="block text-[11px] text-[#64748B]">Repository</span>
-                  {workspace.repoUrl ? (
+                  {displayRepoUrl ? (
                     <a
-                      href={workspace.repoUrl}
+                      href={displayRepoUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="font-semibold text-[#047857] hover:underline"
@@ -388,98 +426,53 @@ export function WorkspaceOverviewTab({
             </div>
           </StudioCard>
 
-          {/* Card 2: Unified Milestones & Mentor Feedback */}
+          {/* Card 2: Evaluation Progress & Review Feedback */}
           <StudioCard className="space-y-4">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div className="flex items-center gap-2">
                 <Flag className="h-4 w-4 text-[#047857]" />
                 <h3 className="text-sm font-semibold text-[#0F172A]">
-                  Milestones &amp; Review Feedback
+                  Evaluation Progress &amp; Feedback
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab("milestones")}
+                onClick={() => onNavigateTab("reviews")}
                 className="text-xs font-medium text-[#047857] hover:underline"
               >
                 View all →
               </button>
             </div>
 
-            {nextMilestone ? (
-              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#0F172A]">
-                    Next: {nextMilestone.title}
-                  </span>
-                  <StudioBadge tone={statusToTone(nextMilestone.status)}>
-                    {nextMilestone.status}
-                  </StudioBadge>
-                </div>
-                <p className="mt-1 text-xs text-[#475569]">{nextMilestone.description}</p>
-                <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[#64748B]">
-                  <span>Due {formatShortDate(nextMilestone.targetDateUtc)}</span>
-                  <span>•</span>
-                  <span>Min tasks: {nextMilestone.requiredTaskCompletionPercentage}%</span>
-                </div>
+            {evalStages.length > 0 ? (
+              <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+                {evalStages.map((sv, idx) => (
+                  <div key={sv.stage.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#0F172A]">
+                        {idx + 1}. {sv.stage.title}
+                      </p>
+                      <p className="text-[11px] text-[#64748B]">
+                        Due {formatShortDate(sv.stage.dueDateUtc)}
+                      </p>
+                    </div>
+                    {sv.areMarksVisibleToStudent ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono font-semibold text-emerald-700 shrink-0">
+                        <Lock className="h-3 w-3" />
+                        {sv.teamEarnedMarks}/{sv.stage.maxMarks}
+                      </span>
+                    ) : (
+                      <StudioBadge tone={sv.windowStatus === "Open" ? "sky" : "neutral"}>
+                        {sv.windowStatus}
+                      </StudioBadge>
+                    )}
+                  </div>
+                ))}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center py-3 text-center">
-                <svg
-                  viewBox="0 0 96 80"
-                  aria-hidden="true"
-                  className="mb-2 h-11 w-14"
-                >
-                  <path
-                    d="M16 58c-4-9-2-20 5-25 4 8 4 17 0 25h-5zm58 0c4-9 2-20-5-25-4 8-4 17 0 25h5z"
-                    fill="#D1FAE5"
-                  />
-                  <rect
-                    x="27"
-                    y="12"
-                    width="38"
-                    height="50"
-                    rx="6"
-                    fill="#ECFDF5"
-                    stroke="#047857"
-                    strokeWidth="2.5"
-                  />
-                  <rect x="38" y="8" width="16" height="8" rx="3" fill="#047857" />
-                  <path
-                    d="M35 28l3 3 5-6m-8 16l3 3 5-6"
-                    fill="none"
-                    stroke="#047857"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M47 29h11M47 42h11"
-                    stroke="#6EE7B7"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M68 25l6-6a3 3 0 0 1 4 4l-14 14-5 1 1-5 8-8z"
-                    fill="#047857"
-                  />
-                </svg>
-                <p className="text-sm font-semibold text-[#0F172A]">
-                  No milestones scheduled yet.
-                </p>
-                <p className="mt-1 text-xs text-[#64748B]">
-                  {isTeamLead
-                    ? "Add phase milestones in the Milestones tab."
-                    : "Your Team Lead hasn't scheduled any milestones yet."}
-                </p>
-                {isTeamLead && (
-                  <div className="mt-2.5">
-                    <StudioButton size="sm" onClick={() => onNavigateTab("milestones")}>
-                      <Plus className="h-3.5 w-3.5" /> Add Milestone
-                    </StudioButton>
-                  </div>
-                )}
-              </div>
+              <p className="text-xs text-[#64748B] py-2">
+                No evaluation stages published yet.
+              </p>
             )}
 
             <div className="border-t border-[#E2E8F0] pt-3.5">

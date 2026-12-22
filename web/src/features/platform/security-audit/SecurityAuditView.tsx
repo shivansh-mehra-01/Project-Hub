@@ -228,7 +228,7 @@ export const SecurityAuditView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `colabex-audit-log-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `collabex-audit-log-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -517,7 +517,7 @@ export const SecurityAuditView: React.FC = () => {
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Platform Audit Log</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Append-only historical record of administrative actions across the Colabex platform.
+                Append-only historical record of administrative actions across the Collabex platform.
               </p>
             </div>
             <div className="flex items-center gap-3">

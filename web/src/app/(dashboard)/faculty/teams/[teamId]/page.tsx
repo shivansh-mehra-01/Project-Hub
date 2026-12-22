@@ -3,7 +3,7 @@ import { FacultyTeamWorkspaceView } from "@/features/faculty/views/FacultyTeamWo
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Team Project Workspace | Colabex",
+  title: "Team Project Workspace | Collabex",
   description: "Dedicated project team supervision, deliverables vault, and proposal reviews.",
 };
 

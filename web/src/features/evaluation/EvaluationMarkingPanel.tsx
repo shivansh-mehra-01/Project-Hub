@@ -34,7 +34,17 @@ function formatDate(iso?: string | null): string {
 function markedByLabel(v: string): string {
   if (v === "Guide") return "Guide";
   if (v === "HodOrCoordinator") return "HOD / Coordinator";
-  return "Guide / Coordinator / HOD";
+  return "Guide / Coord / HOD";
+}
+
+function safeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function entryKey(stageId: string, itemId: string | null, studentId: string | null): string {
@@ -55,7 +65,6 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
 
   const [marksMap, setMarksMap] = useState<Record<string, string>>({});
   const [absentMap, setAbsentMap] = useState<Record<string, boolean>>({});
-  const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
   const [subFeedbackMap, setSubFeedbackMap] = useState<Record<string, string>>({});
   const [unlockReason, setUnlockReason] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -101,11 +110,9 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
     if (!workspace) return;
     const nextMarks: Record<string, string> = {};
     const nextAbsent: Record<string, boolean> = {};
-    const nextRemarks: Record<string, string> = {};
     const nextSubFb: Record<string, string> = {};
 
     for (const sv of workspace.stages) {
-      nextRemarks[sv.stage.id] = sv.stageRemarks ?? "";
       for (const sub of sv.submissions ?? []) {
         nextSubFb[sub.id] = sub.reviewFeedback ?? "";
       }
@@ -117,7 +124,6 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
     }
     setMarksMap(nextMarks);
     setAbsentMap(nextAbsent);
-    setRemarksMap(nextRemarks);
     setSubFeedbackMap(nextSubFb);
   }, [workspace]);
 
@@ -167,7 +173,6 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
     try {
       await evalApi.saveStageScores(workspace.teamId, st.id, {
         submit,
-        remarks: remarksMap[st.id] ?? "",
         entries,
       });
       await invalidateAll();
@@ -515,9 +520,9 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
                                       <Download className="w-3.5 h-3.5" /> {sub.fileName}
                                     </a>
                                   )}
-                                  {sub.externalUrl && (
+                                  {sub.externalUrl && safeExternalUrl(sub.externalUrl) && (
                                     <a
-                                      href={sub.externalUrl}
+                                      href={safeExternalUrl(sub.externalUrl)!}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline"
@@ -548,7 +553,7 @@ export const EvaluationMarkingPanel: React.FC<EvaluationMarkingPanelProps> = ({
                               )}
                             </td>
                             <td className="py-2.5 px-5 text-right">
-                              {sub && activeStageView.canCurrentUserReviewSubmission && (
+                              {sub && activeStageView.canCurrentUserReviewSubmission && activeStageView.stageStatus !== "Locked" && (
                                 <div className="flex items-center justify-end gap-2">
                                   <Input
                                     value={subFeedbackMap[sub.id] ?? ""}

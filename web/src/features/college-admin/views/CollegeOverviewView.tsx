@@ -68,7 +68,7 @@ export const CollegeOverviewView: React.FC = () => {
     } catch (err: any) {
       console.error("Failed to load college overview data:", err);
       setApiError(
-        err?.message || "Failed to load live institutional metrics from Colabex backend."
+        err?.message || "Failed to load live institutional metrics from Collabex backend."
       );
     } finally {
       setLoading(false);

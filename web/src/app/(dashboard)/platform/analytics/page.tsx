@@ -3,8 +3,8 @@ import { AnalyticsReportsView } from "@/features/platform/analytics/AnalyticsRep
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Analytics & Adoption | Colabex Super Admin",
-  description: "Track platform adoption, multi-tenant utilization, and institutional growth across Colabex.",
+  title: "Analytics & Adoption | Collabex Super Admin",
+  description: "Track platform adoption, multi-tenant utilization, and institutional growth across Collabex.",
 };
 
 export default function AnalyticsReportsPage() {

@@ -369,7 +369,7 @@ public class PlatformController : ControllerBase
             Email = principalEmail,
             EnrollmentOrEmployeeCode = $"EMP-{code}-001",
             Role = UserRole.CollegeAdmin,
-            PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+            PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
             PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
@@ -565,7 +565,7 @@ public class PlatformController : ControllerBase
         {
             existingUser.Role = UserRole.CollegeAdmin;
             existingUser.FullName = principalName;
-            existingUser.PasswordHash = PasswordHelper.HashPassword("Welcome@123");
+            existingUser.PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
             existingUser.PasswordChangedAtUtc = null;
             existingUser.IsActivated = false;
             existingUser.IsEmailVerified = false;
@@ -603,7 +603,7 @@ public class PlatformController : ControllerBase
             Email = principalEmail,
             EnrollmentOrEmployeeCode = $"EMP-{tenant.TenantCode}-001",
             Role = UserRole.CollegeAdmin,
-            PasswordHash = PasswordHelper.HashPassword("Welcome@123"),
+            PasswordHash = PasswordHelper.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
             PasswordChangedAtUtc = null,
             ActivationTokenHashed = activationTokenHash,
             ActivationTokenExpiresAtUtc = DateTime.UtcNow.AddHours(24),
@@ -874,20 +874,12 @@ public class PlatformController : ControllerBase
         var revokedSessions7d = await _context.UserSessions
             .CountAsync(s => s.IsRevoked && s.RevokedAtUtc != null && s.RevokedAtUtc >= cutoff7d);
 
-        var recentEvents = await _context.PlatformAuditLogs
+        var candidateEvents = await _context.PlatformAuditLogs
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(l => !l.IsDeleted && (
-                l.Action.Contains("Failed") ||
-                l.Action.Contains("Revoked") ||
-                l.Action.Contains("Suspended") ||
-                l.Action.Contains("Locked") ||
-                l.Action.Contains("Password") ||
-                l.Action.Contains("MFA") ||
-                l.MetadataJson.Contains("\"category\":\"Authentication\"") ||
-                l.MetadataJson.Contains("\"category\":\"Security\"")))
+            .Where(l => !l.IsDeleted)
             .OrderByDescending(l => l.OccurredAtUtc)
-            .Take(20)
+            .Take(200)
             .Select(l => new PlatformAuditLogDto
             {
                 Id = l.Id,
@@ -901,6 +893,19 @@ public class PlatformController : ControllerBase
                 OccurredAtUtc = l.OccurredAtUtc
             })
             .ToListAsync();
+
+        var recentEvents = candidateEvents
+            .Where(l =>
+                l.Action.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("Revoked", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("Suspended", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("Locked", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("Password", StringComparison.OrdinalIgnoreCase) ||
+                l.Action.Contains("MFA", StringComparison.OrdinalIgnoreCase) ||
+                (l.MetadataJson?.Contains("\"category\":\"Authentication\"", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (l.MetadataJson?.Contains("\"category\":\"Security\"", StringComparison.OrdinalIgnoreCase) ?? false))
+            .Take(20)
+            .ToList();
 
         return Ok(new PlatformSecuritySummaryDto
         {

@@ -163,18 +163,23 @@ const AppShellInner: React.FC<AppShellProps> = ({
     queryKey: ["auth", "me-profile"],
     queryFn: () => authApi.getProfile().catch(() => null),
     enabled: isAuthenticated,
-    staleTime: 60_000,
+    staleTime: 300_000,
+    refetchOnWindowFocus: false,
   });
   const displayAvatarUrl = authProfileQuery.data?.avatarUrl || currentPersona?.avatarUrl || null;
 
-  // Global real-time sync: mark all React Query caches stale on any SignalR update
+  // Global real-time sync: invalidate domain caches (never hammer auth/me-profile on every reconnect!)
   useTeamFormationRealtime(
     (evt) => {
       if (evt.eventType === "TeamChatMessage") return;
-      void queryClient.invalidateQueries();
+      void queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== "auth",
+      });
     },
     () => {
-      void queryClient.invalidateQueries();
+      void queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== "auth",
+      });
     },
     isAuthenticated
   );
@@ -240,98 +245,8 @@ const AppShellInner: React.FC<AppShellProps> = ({
     }
   }, []);
 
-  // Role-scoped notifications (strictly isolated by role & team with deep-linking paths)
-  const allNotifications = (() => {
-    if (effectiveRole === "Student" || effectiveRole === "TeamLead") {
-      return [
-        {
-          id: "n-s1",
-          title: "Weekly Logbook Accepted",
-          time: "10 mins ago",
-          desc: "Guide Prof. S. K. Verma approved Week 5 Logbook with remarks for Team 2026-CS-MIN-01.",
-          path: "/student?tab=logs",
-        },
-        {
-          id: "n-s2",
-          title: "Sprint Task Due",
-          time: "2 hours ago",
-          desc: "Task 'ESP32 firmware OTA integration' is due tomorrow for Team 2026-CS-MIN-01.",
-          path: "/student?tab=tasks",
-        },
-        {
-          id: "n-s3",
-          title: "Mid-Term Defense Scheduled",
-          time: "Yesterday",
-          desc: "Team 2026-CS-MIN-01 evaluation panel confirmed for May 04 at 10:30 AM (Room Lab-3).",
-          path: "/student?tab=submission",
-        },
-      ];
-    }
-    if (effectiveRole === "Faculty") {
-      return [
-        {
-          id: "n-f1",
-          title: "Friday Logbook Pending",
-          time: "10 mins ago",
-          desc: "Shivansh Mehra submitted Week 5 Logbook for review (Team 2026-CS-MIN-01).",
-          path: "/faculty",
-        },
-      ];
-    }
-    if (effectiveRole === "HOD") {
-      return [
-        {
-          id: "n-h1",
-          title: "Proposal Ready for Sign-Off",
-          time: "1 hour ago",
-          desc: "Team 2026-CS-MIN-03 guide allotment approved by Coordinator.",
-          path: "/hod/approvals?queue=proposals",
-        },
-        {
-          id: "n-h2",
-          title: "Department Evaluation Summary Ready",
-          time: "Yesterday",
-          desc: "Semester project evaluations and grade summaries are ready for review.",
-          path: "/hod/reports",
-        },
-      ];
-    }
-    if (effectiveRole === "CollegeAdmin") {
-      return [
-        {
-          id: "n-c1",
-          title: "Department Tracks Active",
-          time: "2 hours ago",
-          desc: "CSE & ECE departments have active project tracks and guide allocations.",
-          path: "/college/departments",
-        },
-        {
-          id: "n-c2",
-          title: "Directory Sync Complete",
-          time: "1 day ago",
-          desc: "1,280 student enrollments validated for AY 2025-26 Even Sem.",
-          path: "/college/settings",
-        },
-      ];
-    }
-    // SuperAdmin
-    return [
-      {
-        id: "n-a1",
-        title: "Tenant Partition Provisioned",
-        time: "30 mins ago",
-        desc: "SISTec Bhopal partition healthy on ap-south-1.",
-        path: "/platform/colleges",
-      },
-      {
-        id: "n-a2",
-        title: "Onboarding Application Received",
-        time: "3 hours ago",
-        desc: "New college submitted institutional onboarding application.",
-        path: "/platform/colleges?status=Pending Review",
-      },
-    ];
-  })();
+  // Notifications (empty until live backend notification feed is wired — zero fake demo items)
+  const allNotifications: Array<{ id: string; title: string; time: string; desc: string; path: string }> = [];
 
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
   const unreadNotifications = allNotifications.filter((n) => !readNotificationIds.includes(n.id));
@@ -1016,7 +931,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
               <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 border border-white/10 text-slate-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="font-mono text-[11px] tabular-nums text-slate-200">
-                  Production • ap-south-1
+                  Platform Console
                 </span>
               </div>
             ) : effectiveRole === "CollegeAdmin" ? (

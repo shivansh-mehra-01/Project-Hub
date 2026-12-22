@@ -5,20 +5,15 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { prefetchRouteData } from "@/lib/api/routePrefetch";
 import {
-  Building2,
   CheckCircle2,
   ChevronLeft,
-  Compass,
   Eye,
   EyeOff,
-  GraduationCap,
   KeyRound,
   Lock,
   Mail,
   ShieldCheck,
   TrendingUp,
-  UserCheck,
-  Users,
 } from "lucide-react";
 import { useProjectHubStore } from "@/mocks/ProjectHubStore";
 import {
@@ -57,52 +52,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedTestRole, setSelectedTestRole] = useState<string | null>(null);
-
-  const testRoleAccounts = [
-    {
-      role: "SuperAdmin",
-      label: "Super Admin",
-      email: "superadmin@collabex.in",
-      password: "Pass@1234",
-      icon: ShieldCheck,
-    },
-    {
-      role: "CollegeAdmin",
-      label: "College Admin",
-      email: "collegeadmin@sistec.ac.in",
-      password: "Pass@1234",
-      icon: Building2,
-    },
-    {
-      role: "HOD",
-      label: "HOD",
-      email: "hod@sistec.ac.in",
-      password: "Pass@1234",
-      icon: UserCheck,
-    },
-    {
-      role: "Coordinator",
-      label: "Coordinator",
-      email: "coordinator@sistec.ac.in",
-      password: "Pass@1234",
-      icon: Compass,
-    },
-    {
-      role: "Faculty",
-      label: "Faculty",
-      email: "faculty@sistec.ac.in",
-      password: "Pass@1234",
-      icon: GraduationCap,
-    },
-    {
-      role: "Student",
-      label: "Student",
-      email: "student@sistec.ac.in",
-      password: "Pass@1234",
-      icon: Users,
-    },
-  ];
 
   // OTP / Set Password State
   const [otpEmail, setOtpEmail] = useState("");
@@ -145,7 +94,7 @@ export default function LoginPage() {
     hydrateSessionUser(user);
     let targetPath = "/student";
     if (user.role === "SuperAdmin") {
-      targetPath = "/admin";
+      targetPath = "/platform/dashboard";
     } else if (user.role === "CollegeAdmin") {
       targetPath = "/college";
     } else if (user.role === "HOD") {
@@ -399,21 +348,19 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Minimal Single-Line 3-Item Feature Strip */}
-          <div className="border-t border-slate-200/80 pt-5 sm:pt-6 flex flex-wrap lg:flex-nowrap items-center gap-3 sm:gap-4 text-xs text-slate-500 font-medium">
-            <span className="inline-flex items-center gap-1.5 whitespace-normal sm:whitespace-nowrap">
+          {/* Minimal Feature Strip (wraps cleanly without clipping) */}
+          <div className="border-t border-slate-200/80 pt-5 sm:pt-6 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-slate-500 font-medium">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#047857] shrink-0" strokeWidth={2} />
-              <span>Manage Projects Efficiently</span>
+              <span>Team &amp; Project Tracking</span>
             </span>
-            <span className="hidden lg:inline-block h-3.5 w-px bg-slate-300" />
-            <span className="inline-flex items-center gap-1.5 whitespace-normal sm:whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <ShieldCheck className="w-3.5 h-3.5 text-[#047857] shrink-0" strokeWidth={2} />
-              <span>Ensure Evaluation Integrity</span>
+              <span>Structured Evaluation</span>
             </span>
-            <span className="hidden lg:inline-block h-3.5 w-px bg-slate-300" />
-            <span className="inline-flex items-center gap-1.5 whitespace-normal sm:whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <TrendingUp className="w-3.5 h-3.5 text-[#047857] shrink-0" strokeWidth={2} />
-              <span>Track Progress with Ease</span>
+              <span>Live Marksheets</span>
             </span>
           </div>
         </div>
@@ -523,8 +470,14 @@ export default function LoginPage() {
                   )}
                 </button>
 
-                {/* Forgot Password Link */}
-                <div className="flex items-center justify-end pt-1">
+                {/* Activate Account & Forgot Password Links */}
+                <div className="flex items-center justify-between pt-1">
+                  <a
+                    href="/onboarding"
+                    className="text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline min-h-[36px] flex items-center"
+                  >
+                    Activate account
+                  </a>
                   <button
                     type="button"
                     onClick={() => switchToOtp()}

@@ -60,7 +60,7 @@ public static class SuperAdminBootstrapper
                 platformTenant = new CollegeTenant
                 {
                     Id = Guid.NewGuid(),
-                    Name = "Colabex Platform Administration",
+                    Name = "Collabex Platform Administration",
                     TenantCode = PlatformTenantCode,
                     SsoDomain = "platform.internal",
                     LicenseTier = LicenseTier.Enterprise,

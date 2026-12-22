@@ -43,8 +43,6 @@ public interface IAppDbContext
     DbSet<VivaEvaluation> VivaEvaluations { get; }
     DbSet<IndividualStudentScore> IndividualStudentScores { get; }
     DbSet<TeamVivaDefenseSchedule> TeamVivaDefenseSchedules { get; }
-    DbSet<EvaluationRubric> EvaluationRubrics { get; }
-    DbSet<EvaluationRubricCriterion> EvaluationRubricCriteria { get; }
     DbSet<ExceptionAuditLog> ExceptionAuditLogs { get; }
     DbSet<ProjectClosureRecord> ProjectClosureRecords { get; }
     DbSet<StudentAcademicRecord> StudentAcademicRecords { get; }

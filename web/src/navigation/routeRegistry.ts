@@ -51,7 +51,6 @@ export type IconName =
   | "ShieldAlert"
   | "Briefcase"
   | "CreditCard"
-  | "Users"
   | "Boxes"
   | "HeartPulse"
   | "LifeBuoy"
@@ -95,7 +94,7 @@ export interface RouteDefinition {
 
 export const ROUTE_REGISTRY: RouteDefinition[] = [
   // =========================================================================
-  // 1. FINAL APPROVED SUPER ADMIN 8-SCREEN PLATFORM CONSOLE NAVIGATION
+  // 1. SUPER ADMIN PLATFORM CONSOLE NAVIGATION (7 PRIMARY SCREENS)
   // =========================================================================
 
   // --- PRIMARY SIDEBAR ITEMS ---
@@ -684,7 +683,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     iconName: "Briefcase",
     allowedRoles: ["Faculty"],
     coordinatorOnly: true,
-    description: "Cycle parameters, guide allocation, panel scheduling & exception overrides",
+    description: "Project windows, guide allocation, evaluation plan, marking & exception overrides",
     isSidebarItem: true,
     sidebarOrder: 8,
   },

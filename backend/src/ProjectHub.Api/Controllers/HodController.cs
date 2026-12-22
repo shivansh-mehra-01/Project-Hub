@@ -127,7 +127,7 @@ public class HodController : ControllerBase
             ReadyForVivaTeams = teams.Count(t => t.Status == ProjectStatus.ReadyForViva),
             CompletedTeams = teams.Count(t => t.Status == ProjectStatus.Completed),
             DraftTeams = teams.Count(t => t.Status == ProjectStatus.Draft),
-            ProjectsWithoutGuide = teams.Count(t => t.GuideUserId == null),
+            ProjectsWithoutGuide = teams.Count(t => t.GuideUserId == null && t.Status != ProjectStatus.Draft),
             PendingProposals = teams.Count(t => t.Status == ProjectStatus.PendingHOD || t.Status == ProjectStatus.PendingCoordinator || t.Status == ProjectStatus.PendingGuide),
             PendingGradeUnlocks = pendingGradeUnlocks,
             PendingExceptions = pendingExceptions,
@@ -909,6 +909,7 @@ public class HodController : ControllerBase
         var deptId = await ResolveDepartmentIdAsync();
 
         var query = _context.ProjectTeams
+            .AsSplitQuery()
             .Include(t => t.GuideUser)
             .Include(t => t.AcademicTrack)
             .Include(t => t.Members)
@@ -1879,7 +1880,7 @@ public class HodController : ControllerBase
             CompletedProjects = teams.Count(t => t.Status == ProjectStatus.Completed),
             ActiveProjects = teams.Count(t => t.Status == ProjectStatus.ActiveBuild),
             AtRiskProjects = teams.Count(t => t.Status == ProjectStatus.AtRisk || t.MissedLogStreak >= 2),
-            ProjectsWithoutGuide = teams.Count(t => t.GuideUserId == null),
+            ProjectsWithoutGuide = teams.Count(t => t.GuideUserId == null && t.Status != ProjectStatus.Draft),
             TotalStudents = studentsCount,
             TotalFaculty = faculty.Count,
             AverageFacultyLoad = avgLoad,

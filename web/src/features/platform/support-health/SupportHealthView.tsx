@@ -554,7 +554,7 @@ export const SupportHealthView: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">System Health</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Live operational verification of core Colabex platform services.
+              Live operational verification of core Collabex platform services.
             </p>
           </div>
 

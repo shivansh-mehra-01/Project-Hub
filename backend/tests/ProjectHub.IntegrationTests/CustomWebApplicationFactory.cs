@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ProjectHub.Application.Interfaces;
-using ProjectHub.Infrastructure.Data;
 using ProjectHub.Infrastructure.Persistence;
 
 namespace ProjectHub.IntegrationTests;
@@ -21,7 +20,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         builder.ConfigureServices(services =>
         {
             var descriptorsToRemove = services.Where(d =>
-                d.ServiceType == typeof(DbContextOptions<AppDbContext>) ||
                 d.ServiceType == typeof(DbContextOptions<ProjectHubDbContext>) ||
                 d.ServiceType == typeof(DbContextOptions)
             ).ToList();
@@ -37,13 +35,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 .BuildServiceProvider();
 
             services.AddDbContext<ProjectHubDbContext>((sp, options) =>
-            {
-                options.UseInMemoryDatabase(_inMemoryDbName)
-                       .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
-                       .UseInternalServiceProvider(inMemoryServiceProvider);
-            });
-
-            services.AddDbContext<AppDbContext>((sp, options) =>
             {
                 options.UseInMemoryDatabase(_inMemoryDbName)
                        .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))

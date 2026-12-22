@@ -1,4 +1,3 @@
-export * from "./HodPageHeader";
 export * from "./HodMetricCard";
 export * from "./HodTablePagination";
 export * from "./HodConfirmationDialog";

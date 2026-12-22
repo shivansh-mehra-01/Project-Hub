@@ -100,19 +100,6 @@ export const facultyApi = {
   downloadSubmissionReport: (submissionId: string) =>
     apiClient.getBlob(`/api/faculty/supervision/submissions/${submissionId}/download`),
 
-  // Phase 9: Evaluation & Viva Defense
-  getAssignedDefenseSessions: () =>
-    apiClient.get<import("./types").AssignedDefenseSessionDto[]>("/api/evaluation/assigned"),
-
-  submitAssessment: (data: import("./types").SubmitEvaluatorAssessmentRequest) =>
-    apiClient.post<{ success: boolean; evaluationId: string; sharedTotalScore: number; isLocked: boolean; isDraft: boolean }>("/api/evaluation/assessments/submit", data),
-
-  publishEvaluation: (teamId: string, data: import("./types").PublishEvaluationRequest) =>
-    apiClient.post<{ success: boolean; teamId: string; outcome: string; isPublished: boolean; teamStatus: string }>(`/api/evaluation/teams/${teamId}/publish`, data),
-
-  getRubrics: (departmentId?: string, trackId?: string) =>
-    apiClient.get<import("./types").EvaluationRubricDto[]>("/api/evaluation/rubrics", { params: { departmentId, trackId } }),
-
   // Phase 10: Project Closure & Academic Records
   getClosureReadiness: (teamId: string) =>
     apiClient.get<import("./types").ClosureReadinessDto>(`/api/closure/teams/${teamId}/readiness`),

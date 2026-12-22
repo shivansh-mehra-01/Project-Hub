@@ -189,6 +189,14 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid email or password." });
         }
 
+        if (!user.IsActivated)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                message = "Please activate your account using the link sent to your email (or use Forgot Password) before signing in."
+            });
+        }
+
         if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
         {
             return StatusCode(StatusCodes.Status429TooManyRequests, new
@@ -1042,7 +1050,7 @@ public class AuthController : ControllerBase
         return Ok(new
         {
             secret,
-            otpauthUri = TotpHelper.BuildOtpAuthUri(user.Email, "Colabex", secret)
+            otpauthUri = TotpHelper.BuildOtpAuthUri(user.Email, "Collabex", secret)
         });
     }
 

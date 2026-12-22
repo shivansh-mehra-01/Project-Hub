@@ -145,7 +145,7 @@ export const PlatformAdministratorsView: React.FC = () => {
         <div className="space-y-0.5">
           <p className="font-semibold text-slate-900">Predefined Role-Based Access Governance</p>
           <p className="text-slate-600 text-[11px] leading-relaxed">
-            Platform operators manage Colabex ecosystem operations. Super Admins have unrestricted platform governance and onboarding authority. Support Operators are scoped strictly to support desk tickets and service health monitoring without tenant configuration privileges.
+            Platform operators manage Collabex ecosystem operations. Super Admins have unrestricted platform governance and onboarding authority. Support Operators are scoped strictly to support desk tickets and service health monitoring without tenant configuration privileges.
           </p>
         </div>
       </div>

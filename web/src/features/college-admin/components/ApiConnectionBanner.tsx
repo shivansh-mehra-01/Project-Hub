@@ -12,7 +12,7 @@ interface ApiConnectionBannerProps {
 
 export const ApiConnectionBanner: React.FC<ApiConnectionBannerProps> = ({
   onRetry,
-  message = "Unable to connect to Colabex backend service. Institutional metrics and records cannot be loaded.",
+  message = "Unable to connect to Collabex backend service. Institutional metrics and records cannot be loaded.",
   error,
   isRetrying = false,
 }) => {

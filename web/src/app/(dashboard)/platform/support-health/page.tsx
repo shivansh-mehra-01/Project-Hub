@@ -3,7 +3,7 @@ import { SupportHealthView } from "@/features/platform/support-health/SupportHea
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Support & Health | Colabex Super Admin",
+  title: "Support & Health | Collabex Super Admin",
   description: "Platform support ticket management and real-time core services health status.",
 };
 

@@ -3,7 +3,7 @@ import { ApplicationDetailsView } from "@/features/platform/colleges/Application
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "Application Details | Colabex Super Admin",
+  title: "Application Details | Collabex Super Admin",
   description: "Review and process institutional onboarding application on Project Hub.",
 };
 

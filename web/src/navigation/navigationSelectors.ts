@@ -119,9 +119,9 @@ export const getBreadcrumbs = (pathname: string, role?: RoleType): BreadcrumbInf
   const route = findRouteByPath(pathname);
   if (!route) {
     return {
-      pageTitle: "Colabex",
+      pageTitle: "Collabex",
       breadcrumb: undefined,
-      group: "Colabex",
+      group: "Collabex",
     };
   }
 

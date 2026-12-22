@@ -3,7 +3,7 @@ import { PlatformProfileView } from "@/features/platform/profile/PlatformProfile
 import { PageLoadingState } from "@/design-system/patterns/PageStates";
 
 export const metadata = {
-  title: "My Profile | Colabex Super Admin",
+  title: "My Profile | Collabex Super Admin",
   description: "Personal account, authentication, active sessions, and preferences for the Super Admin.",
 };
 

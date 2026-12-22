@@ -95,6 +95,7 @@ public sealed class EmailOutboxWorker : BackgroundService
                             (m.Status == EmailOutboxStatus.Pending ||
                              (m.Status == EmailOutboxStatus.Processing && m.LockedUntilUtc < utcNow)) &&
                             m.ExpiresAtUtc <= utcNow)
+                .OrderBy(m => m.ExpiresAtUtc)
                 .Take(batchSize)
                 .ToListAsync(cancellationToken);
 
