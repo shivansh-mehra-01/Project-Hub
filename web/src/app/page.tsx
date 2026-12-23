@@ -197,7 +197,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-5 py-8 flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-3">
             <CollabexLogo variant="dark" size="sm" />
-            <span>© {new Date().getFullYear()} Collabex</span>
+            <span>© 2026 Collabex</span>
           </div>
           <div className="flex items-center gap-5">
             <Link href="/login" className="hover:text-white transition-colors">

@@ -173,13 +173,13 @@ public class CrossTenantAndAuthorizationTests : IClassFixture<CustomWebApplicati
         Assert.Equal(uniqueCode, result.Tenant.TenantCode);
         Assert.Equal("principal@lnct.ac.in", result.Tenant.PrincipalEmail);
 
-        // Verify the newly created CollegeAdmin cannot log in with a default demo password before activation
+        // Verify the newly created CollegeAdmin cannot log in before activation (blocked with 403 Forbidden)
         var loginRes = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
         {
             Email = "principal@lnct.ac.in",
             Password = "Pass@1234"
         });
-        Assert.Equal(HttpStatusCode.Unauthorized, loginRes.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, loginRes.StatusCode);
     }
 
     [Fact]
@@ -208,13 +208,13 @@ public class CrossTenantAndAuthorizationTests : IClassFixture<CustomWebApplicati
         Assert.True(result.Success);
         Assert.Equal("principal@bmsce.ac.in", result.AdminEmail);
 
-        // Verify unactivated principal cannot log in with a default demo password before activation
+        // Verify unactivated principal cannot log in before activation (blocked with 403 Forbidden)
         var loginRes = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
         {
             Email = "principal@bmsce.ac.in",
             Password = "Pass@1234"
         });
-        Assert.Equal(HttpStatusCode.Unauthorized, loginRes.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, loginRes.StatusCode);
     }
 
     [Fact]
